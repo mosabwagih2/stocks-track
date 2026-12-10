@@ -9,7 +9,7 @@ import { ErrorBox } from '@/femini/components/shared';
 import { Thumb } from '@/femini/components/Thumb';
 import { Spinner } from '@/femini/components/Spinner';
 import { C, CompareArea, HBars, Heatmap, Pareto, ShareRows, Sparkline, StateDonut } from '@/femini/components/charts';
-import { PERIODS, change, comparePeriods, exportExcel, lastDays, rangeDays, riskAlerts, type ExportSheet, type Period, type Range, type RiskAlert } from '@/femini/insights-tools';
+import { PERIODS, change, comparePeriods, exportExcel, lastDays, rangeDays, riskAlerts, shopRates, type AllRates, type ExportSheet, type Period, type Range, type RiskAlert } from '@/femini/insights-tools';
 import { useNavigate } from '@/femini/router';
 import { useToast } from '@/femini/components/toast';
 import { useSearchParams } from '@/femini/router';
@@ -21,7 +21,7 @@ import type { Derived } from '@/femini/hooks/data';
 import { FinancialReport, financialSheets } from '@/femini/components/FinancialReport';
 import { CollectionsView } from '@/femini/components/Collections';
 import { MarketView } from '@/femini/components/Market';
-import { useMarketData, useMarketView } from '@/femini/hooks/market';
+import { useAllRates, useMarketData, useMarketView } from '@/femini/hooks/market';
 import { marketDaily, marketDemand, MK_NAME, type Channel, type MkPiece, type Recipe } from '@/femini/domain/market';
 import { Deferred } from '@/femini/components/Deferred';
 import { WarehouseDayView } from '@/femini/components/WarehouseDay';
@@ -182,7 +182,8 @@ export default function Insights() {
     };
     return { ...cmp, curDays: mix(cmp.curDays, cmp.cur.from), prevDays: mix(cmp.prevDays, cmp.prev.from) };
   }, [cmp, d, chan, mk.data]);
-  const alerts = useMemo(() => (d && cmp ? riskAlerts(d, cmp) : []), [d, cmp]);
+  const rates = useAllRates(d);
+  const alerts = useMemo(() => (d && cmp ? riskAlerts(d, cmp, rates ?? undefined) : []), [d, cmp, rates]);
   const late = useMemo(() => (d ? lateDays(d.snap, d.today) : null), [d]);   // open warehouse days that have waited too long
   const toast = useToast();
   const sheetP = sp.get('sheet') as Kind | null; const sheet = sheetP && SHEETS.includes(sheetP) ? sheetP : null;
@@ -240,7 +241,7 @@ export default function Insights() {
           <Block id="team" n={5} title="الفريق" hint="الشحن المسجّل لكل موظف"><Deferred minHeight={420}><Team d={d} st={st} range={range} /></Deferred></Block>
         </div>
       )}
-      {sheet && <InsightSheet d={d} st={st} kind={sheet} range={null} onClose={() => setParam('sheet', null)} />}
+      {sheet && <InsightSheet d={d} st={st} kind={sheet} range={null} rates={rates ?? shopRates(d)} onClose={() => setParam('sheet', null)} />}
       {sec === 'market' && range && <MarketView d={d} from={range.from} to={range.to} />}
       {sec === 'collect' && range && <CollectionsView d={d} from={range.from} to={range.to} />}
       {sec === 'whday' && range && <WarehouseDayView d={d} from={range.from} to={range.to} />}
@@ -288,7 +289,7 @@ type Kind = 'rate' | 'pieces' | 'shipped' | 'cancelled' | 'blocked' | 'old' | 'n
 /** the item lists an alert opens straight from its address (?sheet=…), from this page or from the bell */
 const SHEETS: Kind[] = ['out', 'low', 'neg', 'dead'];
 /** The detail behind a card of the analytics: the orders or the items the number is made of. */
-function InsightSheet({ d, st, kind, range, onClose }: { d: Derived; st: Stats; kind: Kind; range: Range | null; onClose: () => void }) {
+function InsightSheet({ d, st, kind, range, rates = shopRates(d), onClose }: { d: Derived; st: Stats; kind: Kind; range: Range | null; rates?: AllRates; onClose: () => void }) {
   const pd = (o: Order) => d.pickupDate.get(o.pickupId) ?? '';
   const dateCol = { head: 'تاريخ البيك أب', cell: (o: Order) => <span className="num">{dmy(pd(o)) || '—'}</span> };
   const shipCol = { head: 'اتشحن', cell: (o: Order) => <span className="num">{o.shippedAt ? `${cairoDay(o.shippedAt)} · ${timeCairo(o.shippedAt)}` : '—'}</span> };
@@ -314,13 +315,13 @@ function InsightSheet({ d, st, kind, range, onClose }: { d: Derived; st: Stats; 
   if (kind === 'dead') return <ItemsDetail d={d} title="الأصناف الراكدة" hint={`رصيد جاهز لم يُطلب من ${STAGNANT_DAYS} يوم أو أكتر (بتاريخ البيك أب)، الأكبر رصيدًا أول.`} head={['جاهز', 'آخر طلب', 'من كام يوم']} empty="مفيش أصناف راكدة."
     rows={st.dead.map((x) => ({ sku: x.sku, cells: [fmt(x.ready), x.last || 'لم يُطلب أبدًا', x.idle === null ? '—' : `${x.idle} يوم`] }))} onClose={onClose} />;
   if (kind === 'out') {
-    const xs = d.snap.skus.filter((s) => qty(d.snap.balances, s.id, 'READY') <= 0 && (d.demand[s.id] ?? 0) > 0).sort((a, b) => (d.demand[b.id] ?? 0) - (d.demand[a.id] ?? 0));
-    return <ItemsDetail d={d} title="أصناف نفدت وعليها طلب مفتوح" hint="مفيش منها جاهز، وفي أوردرات مستنياها. الأكتر طلبًا أول." head={['الجاهز', 'مطلوب مفتوح']} empty="مفيش أصناف نفدت وعليها طلب."
-      rows={xs.map((s) => ({ sku: s.id, cells: [<b key="r" className="text-crit">{fmt(qty(d.snap.balances, s.id, 'READY'))}</b>, fmt(d.demand[s.id] ?? 0)] }))} onClose={onClose} />;
+    const xs = d.snap.skus.filter((s) => qty(d.snap.balances, s.id, 'READY') <= 0 && (rates.open[s.id] ?? 0) > 0).sort((a, b) => (rates.open[b.id] ?? 0) - (rates.open[a.id] ?? 0));
+    return <ItemsDetail d={d} title="أصناف نفدت وعليها طلب مفتوح" hint={`مفيش منها جاهز، وفي أوردرات مستنياها${rates.withMarket ? ' (فيندور، وأمازون ونون اللي لسه ماخرجتش)' : ''}. الأكتر طلبًا أول.`} head={['الجاهز', 'مطلوب مفتوح']} empty="مفيش أصناف نفدت وعليها طلب."
+      rows={xs.map((s) => ({ sku: s.id, cells: [<b key="r" className="text-crit">{fmt(qty(d.snap.balances, s.id, 'READY'))}</b>, fmt(rates.open[s.id] ?? 0)] }))} onClose={onClose} />;
   }
   if (kind === 'low') {
-    const xs = d.snap.skus.map((s) => { const r = qty(d.snap.balances, s.id, 'READY'); const v = d.velocity[s.id] ?? 0; return { s, r, v, c: v > 0 ? r / v : Infinity }; }).filter((x) => x.r > 0 && x.v > 0 && x.c < 3).sort((a, b) => a.c - b.c);
-    return <ItemsDetail d={d} title="أصناف تكفي أقل من 3 أيام" hint={`بسرعة السحب الحالية${d.velocityOK ? '' : ' (تقديرية)'}، الأقل أول.`} head={['الجاهز', 'سحب في اليوم', 'يكفي']} empty="مفيش أصناف قربت تخلص."
+    const xs = d.snap.skus.map((s) => { const r = qty(d.snap.balances, s.id, 'READY'); const v = rates.rate[s.id] ?? 0; return { s, r, v, c: v > 0 ? r / v : Infinity }; }).filter((x) => x.r > 0 && x.v > 0 && x.c < 3).sort((a, b) => a.c - b.c);
+    return <ItemsDetail d={d} title="أصناف تكفي أقل من 3 أيام" hint={`بسرعة السحب الحالية${rates.withMarket ? ' من فيندور وأمازون ونون' : ''}${d.velocityOK ? '' : ' (تقديرية)'}، الأقل أول.`} head={['الجاهز', 'سحب في اليوم', 'يكفي']} empty="مفيش أصناف قربت تخلص."
       rows={xs.map((x) => ({ sku: x.s.id, cells: [fmt(x.r), (Math.round(x.v * 10) / 10).toString(), <Pill key="c" tone={x.c < 1 ? 'crit' : 'warn'}>{x.c < 1 ? 'أقل من يوم' : `${Math.floor(x.c)} يوم`}</Pill>] }))} onClose={onClose} />;
   }
   // team: every shipped order with who scanned it

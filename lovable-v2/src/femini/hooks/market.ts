@@ -108,3 +108,15 @@ export function useMarketAutoPost(d: Derived | null) {
     })();
   }, [key, v, qc]);
 }
+
+/** pieces per day and open demand per item from every channel: the shop's pull plus Amazon / noon (their last 14 days, orders not out yet) */
+export function useAllRates(d: Derived | null) {
+  const mk = useMarketData(); const v = useMarketView(d, mk.data);
+  return useMemo(() => {
+    if (!d || !v) return null;
+    const rate: Record<string, number> = { ...d.velocity }; const open: Record<string, number> = { ...d.demand };
+    for (const [k, n] of Object.entries(v.dm.velocity)) rate[k] = (rate[k] ?? 0) + n;
+    for (const [k, n] of Object.entries(v.dm.pending)) open[k] = (open[k] ?? 0) + n;
+    return { rate, open, withMarket: true };
+  }, [d, v]);
+}

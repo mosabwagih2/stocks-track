@@ -181,7 +181,7 @@ const logV = (e: SupplyEntry, orig?: Row): Row => patch(orig, orig ? logL(orig) 
 
 function closeL(c: Row): DayClose & { id: string } {
   const s = c.snap ?? {};
-  return { id: String(c.id), date: String(c.date), at: iso(c.at), by: String(c.by ?? ''), auto: !!c.auto, status: c.status === 'reopened' ? 'reopened' : 'closed', summary: { requested: Number(s.pcsIn) || 0, shipped: Number(s.shipP) || 0, returned: Number(s.ret) || 0, received: Number(s.rcv) || 0, ready: Number(s.ready) || 0, damaged: Number(s.bad) || 0 }, ...(c.reopened?.at ? { reopenedAt: iso(c.reopened.at) } : {}) };
+  return { id: String(c.id), date: String(c.date), at: iso(c.at), by: String(c.by ?? ''), auto: !!c.auto, status: c.status === 'reopened' ? 'reopened' : 'closed', summary: { requested: Number(s.pcsIn) || 0, shipped: Number(s.shipP) || 0, returned: Number(s.ret) || 0, received: Number(s.rcv) || 0, ready: Number(s.ready) || 0, damaged: Number(s.bad) || 0, ...(s.mkShip !== undefined ? { mkShipped: Number(s.mkShip) || 0, mkReturned: Number(s.mkRet) || 0 } : {}) }, ...(c.reopened?.at ? { reopenedAt: iso(c.reopened.at) } : {}) };
 }
 function closeV(c: DayClose & { id?: string }, orig: Row | undefined, ctx: { id: string; actor: string }): Row {
   const L = (orig ? closeL(orig) : undefined) as (DayClose & { id?: string }) | undefined;
@@ -189,7 +189,7 @@ function closeV(c: DayClose & { id?: string }, orig: Row | undefined, ctx: { id:
     [['date'], (r, v) => { r.id ??= ctx.id; r.date = v.date; }],
     [['at'], (r, v) => { r.at = ms(v.at); }],
     [['by', 'auto'], (r, v) => { r.auto = v.auto; r.by = v.auto ? 'تلقائي' : v.by; }],
-    [['summary', 'report'], (r, v) => { r.snap = { date: v.date, ordIn: v.report?.requestedOrders ?? 0, pcsIn: v.summary.requested ?? 0, shipO: 0, shipP: v.summary.shipped ?? 0, ret: v.summary.returned ?? 0, rcv: v.summary.received ?? 0, bad: v.summary.damaged ?? 0, wash: 0, ready: v.summary.ready ?? 0 }; }],
+    [['summary', 'report'], (r, v) => { r.snap = { date: v.date, ordIn: v.report?.requestedOrders ?? 0, pcsIn: v.summary.requested ?? 0, shipO: 0, shipP: v.summary.shipped ?? 0, ret: v.summary.returned ?? 0, rcv: v.summary.received ?? 0, bad: v.summary.damaged ?? 0, wash: 0, ready: v.summary.ready ?? 0, ...(v.summary.mkShipped !== undefined ? { mkShip: v.summary.mkShipped, mkRet: v.summary.mkReturned ?? 0 } : {}) }; }],
     [['status', 'reopenedAt'], (r, v) => { r.status = v.status; if (v.status === 'reopened') r.reopened = { at: ms(v.reopenedAt ?? new Date().toISOString()), by: ctx.actor }; }],
   ]);
 }

@@ -3,6 +3,7 @@ import { AlertTriangle, Bell } from 'lucide-react';
 import { useDerived } from '@/femini/hooks/data';
 import { useNavigate } from '@/femini/router';
 import { comparePeriods, riskAlerts } from '@/femini/insights-tools';
+import { useAllRates } from '@/femini/hooks/market';
 import { cn } from '@/femini/cn';
 import { Pill } from './ui';
 
@@ -10,7 +11,8 @@ import { Pill } from './ui';
 export function Notifications() {
   const { d } = useDerived(); const nav = useNavigate();
   const [open, setOpen] = useState(false); const box = useRef<HTMLDivElement>(null);
-  const alerts = useMemo(() => (d ? riskAlerts(d, comparePeriods(d, 14)) : []), [d]);
+  const rates = useAllRates(d);
+  const alerts = useMemo(() => (d ? riskAlerts(d, comparePeriods(d, 14), rates ?? undefined) : []), [d, rates]);
   const urgent = alerts.filter((a) => a.level === 'crit').length;
   const important = alerts.filter((a) => a.level !== 'info').length;
   useEffect(() => {
