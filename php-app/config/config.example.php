@@ -26,4 +26,10 @@ return [
         'proxy_header' => null,
         'debug'        => false,
     ],
+    // Amazon / noon sales for the shortage forecast: the Apps Script web app of the sales report sheet, and its secret key.
+    // Leave empty until the script exists; the app then says the link is not set up.
+    'market' => [
+        'url' => '',
+        'key' => '',
+    ],
 ];

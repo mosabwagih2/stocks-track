@@ -51,6 +51,10 @@ export interface Repo {
   /** the channel's settlement sheet: which shipped orders were collected (the money came), and the amounts */
   importSettlement(i: { settle: Omit<import('@/femini/domain/settle').Settlement, 'id' | 'source' | 'at' | 'by'>; source: string; file?: File | null }): Promise<{ id: string; collected: number; returned: number; due: number }>;
   deleteSettlement(id: string): Promise<void>;
+  /** confirms (or changes) what an Amazon / noon code is made of; a change applies to orders from today */
+  saveRecipe(i: { ch: import('@/femini/domain/market').Channel; family: string; lines: import('@/femini/domain/market').RecipeLine[]; againstTitle?: boolean }): Promise<'new' | 'changed'>;
+  /** takes back the last confirmation or change of a code */
+  undoRecipe(id: string): Promise<void>;
   renameShipmentEmployee(doc: string, name: string): Promise<number>;
   exportBackup(): Promise<import('./backup').Backup>;
   restoreBackup(backup: import('./backup').Backup): Promise<void>;

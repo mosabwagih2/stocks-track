@@ -79,6 +79,8 @@ export interface Snapshot {
   archivedDrafts: OpDraft[];
   holds: import('./holds').Hold[];
   settles: import('./settle').Settlement[];
+  /** what each Amazon / noon code is made of */
+  recipes: import('./market').Recipe[];
   closes: DayClose[];
   autoClose: boolean;
   lastBackup: string | null;

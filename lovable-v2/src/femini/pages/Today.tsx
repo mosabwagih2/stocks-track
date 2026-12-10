@@ -2,6 +2,7 @@ import { serverEdition } from '@/femini/data';
 import { DateField } from '@/femini/components/DateField';
 import { dayClosed } from '@/femini/domain/reports';
 import { useMemo, useState } from 'react';
+import { MarketWaiting } from '@/femini/components/Market';
 import { useNavigate } from '@/femini/router';
 import { AlertTriangle, Info, Upload, ArrowDownToLine, Shuffle, ChevronRight, ChevronLeft, LockKeyhole, XCircle } from 'lucide-react';
 import { useAct, useDerived } from '@/femini/hooks/data';
@@ -152,6 +153,7 @@ export default function Today() {
       </section>
       <div className="grid gap-4">
         {backupDue(d.snap.lastBackup) && <Alert tone="warn" className="flex flex-wrap items-center justify-between gap-2"><span>{d.snap.lastBackup ? 'مرّ أكثر من أسبوع على آخر نسخة احتياطية؛ حان وقت نسخة حديثة.' : 'لم تؤخذ نسخة احتياطية بعد؛ احمِ شغلك بنسخة الآن.'}</span><Button size="sm" onClick={()=>nav('/settings')}>النسخ الاحتياطي</Button></Alert>}
+        {!historical && <MarketWaiting d={d} onOpen={() => nav('/insights?tab=market')} />}
         {dayClosed(d.snap,selected) && <Alert>اليوم مقفول؛ لا يمكن تسجيل عمليات بتاريخ هذا اليوم قبل فتحه من التقرير.</Alert>}
         <Card title="تدفق اليوم" hint="البيك أب هو الطلب. الخصم من المخزون يتم عند الشحن بالإسكان فقط.">
           {/* always there, also on a new day with no pickup yet: what is still waiting from earlier days */}

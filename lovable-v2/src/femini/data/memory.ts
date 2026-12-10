@@ -10,6 +10,7 @@ import { LOC_AR, skuPrefix } from '@/femini/domain/constants';
 import { buildOp, returnLines, type ReturnExtras, type ReturnMarks } from '@/femini/domain/ops';
 import { buildHoldOut, buildHoldSettle, HOLD_REASON_AR, outstanding, type Hold } from '@/femini/domain/holds';
 import { rowKey, supplyOnly, type Settlement } from '@/femini/domain/settle';
+import { recipeId, type Recipe } from '@/femini/domain/market';
 import { addDays, cairoDay, cairoToday } from '@/femini/domain/dates';
 import { clearPhotos, getPhoto, putPhoto, shrinkImage } from './photos';
 import { blobToDataUrl, squareImage } from './image';
@@ -22,7 +23,7 @@ import { dayReport } from '@/femini/domain/reports';
 interface Catalog { skus: Sku[]; models: Model[]; archived: Record<string, true | { by: string; at: string }>; names: Record<string, string>; colors: { code: string; ar: string }[]; sizes: string[]}
 export interface State {
   v: 2; mid: number; sid: number; moves: Move[]; pickups: Pickup[]; orders: Order[]; supplies: Supply[]; log: SupplyEntry[]; docs: Doc[]; seq: Record<string, number>; costs?: Record<string,{cost:number;price:number}>;
-  images: Record<string, string | null>; cat: Catalog; drafts?: OpDraft[]; shops?: string[]; files?: OriginalFile[]; archivedPickups?: { pickup: Pickup; orders: Order[]; by?: string; at?: string }[]; archivedDrafts?: OpDraft[]; closes?: DayClose[]; autoClose?: boolean; lastBackup?: string; holds?: Hold[]; settles?: Settlement[];
+  images: Record<string, string | null>; cat: Catalog; drafts?: OpDraft[]; shops?: string[]; files?: OriginalFile[]; archivedPickups?: { pickup: Pickup; orders: Order[]; by?: string; at?: string }[]; archivedDrafts?: OpDraft[]; closes?: DayClose[]; autoClose?: boolean; lastBackup?: string; holds?: Hold[]; settles?: Settlement[]; recipes?: Recipe[];
   /** server edition only: every day up to this date is closed (the server's single lock), and the next document id */
   lock?: string; did?: number;
 }
@@ -180,7 +181,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const colors = [...seed.colors, ...S.cat.colors];
       // copies, so React Query's structural sharing can see in-place edits of the demo state
       const c = structuredClone({ drafts: S.drafts ?? [], shops: S.shops ?? [], pickups: S.pickups, orders: S.orders, supplies: S.supplies, supplyLog: S.log, docs: S.docs, moves: S.moves.slice().reverse() });
-      return { today: cairoToday(), models, archivedModels, skus, archivedSkus, archivedSkuBy, balances: bal(), ...c, colors, sizes, files: structuredClone(S.files ?? []), archivedPickups: structuredClone(S.archivedPickups ?? []), archivedDrafts: structuredClone(S.archivedDrafts ?? []), holds: structuredClone(S.holds ?? []), settles: (S.settles ?? []).map((x) => supplyOnly(structuredClone(x))), closes: structuredClone(S.closes ?? []), autoClose: S.autoClose ?? true, lastBackup: S.lastBackup ?? null, costs: structuredClone(S.costs??{}), ...(backend ? { lock: S.lock ?? '' } : {}) };
+      return { today: cairoToday(), models, archivedModels, skus, archivedSkus, archivedSkuBy, balances: bal(), ...c, colors, sizes, files: structuredClone(S.files ?? []), archivedPickups: structuredClone(S.archivedPickups ?? []), archivedDrafts: structuredClone(S.archivedDrafts ?? []), holds: structuredClone(S.holds ?? []), settles: (S.settles ?? []).map((x) => supplyOnly(structuredClone(x))), recipes: structuredClone(S.recipes ?? []), closes: structuredClone(S.closes ?? []), autoClose: S.autoClose ?? true, lastBackup: S.lastBackup ?? null, costs: structuredClone(S.costs??{}), ...(backend ? { lock: S.lock ?? '' } : {}) };
     },
     async importPickup(i) {
       inWindow(i.date); unlocked(i.date);
@@ -560,6 +561,32 @@ export function createMemoryRepo(backend?: Backend): Repo {
       guard();
       const n = (S.settles ?? []).length; S.settles = (S.settles ?? []).filter((s) => s.id !== id);
       if (S.settles.length === n) fail('التسوية دي مش موجودة.');
+      save();
+    },
+    async saveRecipe({ ch, family, lines, againstTitle }) {
+      guard();
+      const clean = lines.map((l) => ({ model: String(l.model).trim(), color: String(l.color).trim().toUpperCase(), qty: Math.floor(Number(l.qty)) }));
+      if (!clean.length) fail('ضيف قطعة واحدة على الأقل.');
+      if (clean.some((l) => !l.model || !l.color || !(l.qty >= 1 && l.qty <= 99))) fail('كل قطعة لازم يبقى ليها موديل ولون وعدد من 1 لـ 99.');
+      const key = (l: { model: string; color: string }) => `${l.model}|${l.color}`;
+      if (new Set(clean.map(key)).size !== clean.length) fail('نفس الموديل واللون متكرر؛ زوّد العدد بدل ما تكرره.');
+      const id = recipeId(ch, family); S.recipes ??= [];
+      const v = { from: '', lines: clean, by: actor(), at: new Date().toISOString(), ...(againstTitle ? { againstTitle: true } : {}) };
+      const r = S.recipes.find((x) => x.id === id);
+      if (!r) { S.recipes.push({ id, ch, family, versions: [v] }); save(); return 'new'; }
+      const last = r.versions[r.versions.length - 1];
+      const same = (a: Recipe['versions'][0]['lines'], b: typeof clean) => a.length === b.length && a.every((x) => b.some((y) => key(y) === key(x) && y.qty === x.qty));
+      if (same(last.lines, clean)) fail('التركيبة زي ما هي؛ مفيش تغيير.');
+      // a change applies to orders from today; old orders keep what they were made of
+      const today = cairoToday();
+      if (last.from === today) r.versions[r.versions.length - 1] = { ...v, from: today }; else r.versions.push({ ...v, from: today });
+      save(); return 'changed';
+    },
+    async undoRecipe(id) {
+      guard();
+      const r = (S.recipes ?? []).find((x) => x.id === id); if (!r) fail('التركيبة دي مش موجودة.');
+      r!.versions.pop();
+      if (!r!.versions.length) S.recipes = (S.recipes ?? []).filter((x) => x.id !== id);
       save();
     },
     async pickupDelete(id) {

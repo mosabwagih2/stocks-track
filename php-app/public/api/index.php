@@ -12,6 +12,7 @@ use Femini\Auth\Auth;
 use Femini\Config;
 use Femini\Controllers\AuthController;
 use Femini\Controllers\FilesController;
+use Femini\Controllers\MarketController;
 use Femini\Controllers\RestoreController;
 use Femini\Controllers\SyncController;
 use Femini\Controllers\UsersController;
@@ -47,6 +48,7 @@ try {
     $router->add('POST', '/api/admin/restore',     [RestoreController::class, 'restore']);
     $router->add('GET',  '/api/admin/restore/points', [RestoreController::class, 'points']);
     $router->add('POST', '/api/admin/restore/undo', [RestoreController::class, 'undo']);
+    $router->add('GET',  '/api/market/sheets',     [MarketController::class, 'sheets']);
 
     Auth::checkOrigin($req);
     // Login is the only state-changing endpoint that does not need a session CSRF token yet.

@@ -1,7 +1,7 @@
 import { addDays, dayDiff, dmy, dmyText, plainText } from '@/femini/domain/dates';
 import { lineOf } from '@/femini/domain/lines';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { AlertTriangle, CalendarCheck, ArrowDownRight, ArrowLeft, ArrowUpRight, BarChart3, Bell, FileDown, FileSpreadsheet, PackageX, Sparkles, Store, Truck, Wallet } from 'lucide-react';
+import { AlertTriangle, CalendarCheck, ShoppingBag, ArrowDownRight, ArrowLeft, ArrowUpRight, BarChart3, Bell, FileDown, FileSpreadsheet, PackageX, Sparkles, Store, Truck, Wallet } from 'lucide-react';
 import { useDerived } from '@/femini/hooks/data';
 import { PageHead } from '@/femini/components/PageHead';
 import { Alert, Button, Card, Empty, Pill, Seg, Sheet, TableWrap, th, td } from '@/femini/components/ui';
@@ -20,6 +20,7 @@ import { cn, fmt, pct } from '@/femini/cn';
 import type { Derived } from '@/femini/hooks/data';
 import { FinancialReport, financialSheets } from '@/femini/components/FinancialReport';
 import { CollectionsView } from '@/femini/components/Collections';
+import { MarketView } from '@/femini/components/Market';
 import { Deferred } from '@/femini/components/Deferred';
 import { WarehouseDayView } from '@/femini/components/WarehouseDay';
 import { ShopSupplyView, shopSheets } from '@/femini/components/ShopSupply';
@@ -36,9 +37,10 @@ import { settleSummary, type SettleSummary } from '@/femini/domain/settle';
 const LINE_COLOR: Record<string, string> = { بانتي: C.accent, برا: C.scrap, شورت: C.factory, 'موديلات أخرى': C.dirty };
 const topN = (o: Record<string, number>, n: number) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n);
 
-type Sec = 'summary' | 'collect' | 'whday' | 'shop' | 'finance';
+type Sec = 'summary' | 'market' | 'collect' | 'whday' | 'shop' | 'finance';
 const SECTIONS: { id: Sec; label: string; icon: typeof BarChart3 }[] = [
   { id: 'summary', label: 'الملخص', icon: Sparkles },
+  { id: 'market', label: 'أمازون ونون', icon: ShoppingBag },
   { id: 'collect', label: 'التحصيل', icon: Wallet },
   { id: 'whday', label: 'تقفيل اليوم', icon: CalendarCheck },
   { id: 'shop', label: 'توريد المحل', icon: Store },
@@ -189,6 +191,7 @@ export default function Insights() {
         </div>
       )}
       {sheet && <InsightSheet d={d} st={st} kind={sheet} range={null} onClose={() => setParam('sheet', null)} />}
+      {sec === 'market' && range && <MarketView d={d} from={range.from} to={range.to} />}
       {sec === 'collect' && range && <CollectionsView d={d} from={range.from} to={range.to} />}
       {sec === 'whday' && range && <WarehouseDayView d={d} from={range.from} to={range.to} />}
       {sec === 'shop' && range && <ShopSupplyView d={d} from={range.from} to={range.to} />}
