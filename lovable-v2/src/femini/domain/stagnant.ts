@@ -10,8 +10,10 @@ import { qty } from './ledger';
 export const STAGNANT_DAYS = 14;
 export interface Stagnant { sku: string; ready: number; /** the last pickup day it was requested on, '' if it never was */ last: string; /** days since then, null if never */ idle: number | null }
 
-export function stagnantSkus(skus: { id: string }[], balances: Balances, orders: Order[], pickupDate: Map<string, string>, today: string, days = STAGNANT_DAYS): Stagnant[] {
+/** `alsoAsked`: the last day each item was asked for elsewhere (Amazon / noon), so an item that sells there is not stagnant */
+export function stagnantSkus(skus: { id: string }[], balances: Balances, orders: Order[], pickupDate: Map<string, string>, today: string, days = STAGNANT_DAYS, alsoAsked: Record<string, string> = {}): Stagnant[] {
   const last: Record<string, string> = {};
+  for (const [s, day] of Object.entries(alsoAsked)) if (day <= today && (!last[s] || day > last[s])) last[s] = day;
   for (const o of orders) {
     if (o.status === 'cancelled') continue;
     const pd = pickupDate.get(o.pickupId); if (!pd || pd > today) continue;

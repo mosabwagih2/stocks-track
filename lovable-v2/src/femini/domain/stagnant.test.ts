@@ -19,4 +19,9 @@ describe('stagnant items', () => {
     expect(r.map((x) => x.sku)).toEqual(['a']);   // e was asked 5 days ago; a only by a cancelled recent order and an old one
     expect(r[0].last).toBe('2026-10-20');
   });
+  it('an item asked on Amazon / noon is not stagnant; an old marketplace request still is', () => {
+    const r = stagnantSkus([{ id: 'a' }, { id: 'c' }, { id: 'e' }], bal, [o('P1', ['a'])], pd, '2026-11-10', 14, { a: '2026-11-08', e: '2026-10-01', c: '2026-11-20' });
+    // a sold on Amazon 2 days ago; e last asked on noon 40 days ago; c's "request" is after today (ignored) so never asked
+    expect(r.map((x) => [x.sku, x.last])).toEqual([['c', ''], ['e', '2026-10-01']]);
+  });
 });
