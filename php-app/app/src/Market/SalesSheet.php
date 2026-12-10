@@ -12,7 +12,8 @@ use Femini\Http\HttpError;
  * The sheet stays private: a Google Apps Script web app attached to it returns its tabs as JSON when called with a secret key.
  * The address and the key live in config.php (never in the browser):
  *   'market' => ['url' => 'https://script.google.com/macros/s/…/exec', 'key' => 'a long random string'],
- * The script answers {"amazon": [[header…], [row…]…], "noon": [[header…]…]} (the raw cells of each tab, header row first).
+ * The script answers {"amazon": [[header…], [row…]…], "noon": […], "refund": […]} (the raw cells of each tab, header row first;
+ * refund is Amazon's returns tab, optional).
  *
  * A cron job reads it every 10 minutes (tools/market-refresh.php); the copy is kept in storage and pages read that copy.
  */
@@ -59,7 +60,7 @@ final class SalesSheet
             throw new HttpError(502, 'market_bad_answer', 'شيت المبيعات رد بحاجة مش مفهومة' . (is_array($got) && is_string($got['error'] ?? null) ? ': ' . mb_substr($got['error'], 0, 120) : '.'));
         }
         $data = ['at' => gmdate('c')];
-        foreach (['amazon', 'noon'] as $tab) {
+        foreach (['amazon', 'noon', 'refund'] as $tab) {
             $rows = $got[$tab] ?? null;
             if (is_array($rows)) {
                 $data[$tab] = array_values(array_filter($rows, 'is_array'));

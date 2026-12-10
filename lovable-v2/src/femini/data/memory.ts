@@ -10,7 +10,7 @@ import { LOC_AR, skuPrefix } from '@/femini/domain/constants';
 import { buildOp, returnLines, type ReturnExtras, type ReturnMarks } from '@/femini/domain/ops';
 import { buildHoldOut, buildHoldSettle, HOLD_REASON_AR, outstanding, type Hold } from '@/femini/domain/holds';
 import { rowKey, supplyOnly, type Settlement } from '@/femini/domain/settle';
-import { recipeId, type Recipe } from '@/femini/domain/market';
+import { MK_NAME, recipeId, sumPieces, type Channel, type MkPost, type PieceQty, type Recipe } from '@/femini/domain/market';
 import { addDays, cairoDay, cairoToday } from '@/femini/domain/dates';
 import { clearPhotos, getPhoto, putPhoto, shrinkImage } from './photos';
 import { blobToDataUrl, squareImage } from './image';
@@ -23,7 +23,7 @@ import { dayReport } from '@/femini/domain/reports';
 interface Catalog { skus: Sku[]; models: Model[]; archived: Record<string, true | { by: string; at: string }>; names: Record<string, string>; colors: { code: string; ar: string }[]; sizes: string[]}
 export interface State {
   v: 2; mid: number; sid: number; moves: Move[]; pickups: Pickup[]; orders: Order[]; supplies: Supply[]; log: SupplyEntry[]; docs: Doc[]; seq: Record<string, number>; costs?: Record<string,{cost:number;price:number}>;
-  images: Record<string, string | null>; cat: Catalog; drafts?: OpDraft[]; shops?: string[]; files?: OriginalFile[]; archivedPickups?: { pickup: Pickup; orders: Order[]; by?: string; at?: string }[]; archivedDrafts?: OpDraft[]; closes?: DayClose[]; autoClose?: boolean; lastBackup?: string; holds?: Hold[]; settles?: Settlement[]; recipes?: Recipe[];
+  images: Record<string, string | null>; cat: Catalog; drafts?: OpDraft[]; shops?: string[]; files?: OriginalFile[]; archivedPickups?: { pickup: Pickup; orders: Order[]; by?: string; at?: string }[]; archivedDrafts?: OpDraft[]; closes?: DayClose[]; autoClose?: boolean; lastBackup?: string; holds?: Hold[]; settles?: Settlement[]; recipes?: Recipe[]; mkposts?: MkPost[];
   /** server edition only: every day up to this date is closed (the server's single lock), and the next document id */
   lock?: string; did?: number;
 }
@@ -181,7 +181,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const colors = [...seed.colors, ...S.cat.colors];
       // copies, so React Query's structural sharing can see in-place edits of the demo state
       const c = structuredClone({ drafts: S.drafts ?? [], shops: S.shops ?? [], pickups: S.pickups, orders: S.orders, supplies: S.supplies, supplyLog: S.log, docs: S.docs, moves: S.moves.slice().reverse() });
-      return { today: cairoToday(), models, archivedModels, skus, archivedSkus, archivedSkuBy, balances: bal(), ...c, colors, sizes, files: structuredClone(S.files ?? []), archivedPickups: structuredClone(S.archivedPickups ?? []), archivedDrafts: structuredClone(S.archivedDrafts ?? []), holds: structuredClone(S.holds ?? []), settles: (S.settles ?? []).map((x) => supplyOnly(structuredClone(x))), recipes: structuredClone(S.recipes ?? []), closes: structuredClone(S.closes ?? []), autoClose: S.autoClose ?? true, lastBackup: S.lastBackup ?? null, costs: structuredClone(S.costs??{}), ...(backend ? { lock: S.lock ?? '' } : {}) };
+      return { today: cairoToday(), models, archivedModels, skus, archivedSkus, archivedSkuBy, balances: bal(), ...c, colors, sizes, files: structuredClone(S.files ?? []), archivedPickups: structuredClone(S.archivedPickups ?? []), archivedDrafts: structuredClone(S.archivedDrafts ?? []), holds: structuredClone(S.holds ?? []), settles: (S.settles ?? []).map((x) => supplyOnly(structuredClone(x))), recipes: structuredClone(S.recipes ?? []), mkposts: structuredClone(S.mkposts ?? []), closes: structuredClone(S.closes ?? []), autoClose: S.autoClose ?? true, lastBackup: S.lastBackup ?? null, costs: structuredClone(S.costs??{}), ...(backend ? { lock: S.lock ?? '' } : {}) };
     },
     async importPickup(i) {
       inWindow(i.date); unlocked(i.date);
@@ -581,6 +581,47 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const today = cairoToday();
       if (last.from === today) r.versions[r.versions.length - 1] = { ...v, from: today }; else r.versions.push({ ...v, from: today });
       save(); return 'changed';
+    },
+    async postMarketShip({ ch, items }) {
+      const today = cairoToday(); unlocked(today);
+      S.mkposts ??= [];
+      const done = new Set(S.mkposts.map((p) => p.id));
+      const fresh = items.filter((x) => !done.has(x.id) && x.pieces.length && x.pieces.every((p) => Number.isInteger(p.qty) && p.qty > 0));
+      if (!fresh.length) return null;
+      const skus = new Set(allSkus().map((k) => k.id));
+      const bad = fresh.flatMap((x) => x.pieces).find((p) => !skus.has(p.sku)); if (bad) fail(`الصنف ${bad.sku} مش في الكتالوج`);
+      const lines = sumPieces(fresh.map((x) => x.pieces));
+      const no = docNo('MKS'); const at = new Date().toISOString();
+      // out of READY even when the system shows fewer: the sheet says they left (the balance goes negative until a count fixes it)
+      post(lines.map((l) => ({ date: today, sku: l.sku, qty: l.qty, from: 'READY' as const, to: 'EXT_CH' as const, type: 'MKS', doc: no, by: actor(), note: `خروج ${MK_NAME[ch]} من شيت المبيعات` })));
+      const total = lines.reduce((a, l) => a + l.qty, 0);
+      S.docs.push({ no, type: 'MKS', date: today, by: actor(), status: 'done', hdr: { ch, auto: true, orders: new Set(fresh.map((x) => x.order)).size, sheetLines: fresh.length, pieces: total, moves: lines.map((l) => ({ sku: l.sku, qty: l.qty, from: 'READY', to: 'EXT_CH' })) }, lines, attachment: null });
+      for (const x of fresh) S.mkposts.push({ id: x.id, ch, order: x.order, item: x.item, code: x.code, date: x.date, qty: x.qty, pieces: x.pieces, doc: no, at, ret: null });
+      save(); return { doc: no, lines: fresh.length, pieces: total };
+    },
+    async receiveMarketReturn({ id, pieces: got, note }) {
+      const today = cairoToday(); unlocked(today);
+      const p = (S.mkposts ?? []).find((x) => x.id === id); if (!p) fail('السطر ده مش متسجل خروجه');
+      if (p!.ret) fail('المرتجع ده اتسجل قبل كده');
+      const TO = ['READY', 'DIRTY', 'SCRAP'];
+      const rows = got.filter((x) => x.qty > 0);
+      if (!rows.length) fail('اكتب القطع اللي وصلت');
+      if (rows.some((x) => !Number.isInteger(x.qty) || !TO.includes(x.to))) fail('كل قطعة لازم يبقى ليها عدد صحيح ومكان (جاهز، نضافة، هالك)');
+      const skus = new Set(allSkus().map((k) => k.id)); const bad = rows.find((x) => !skus.has(x.sku)); if (bad) fail(`الصنف ${bad.sku} مش في الكتالوج`);
+      const no = docNo('MKR'); const at = new Date().toISOString(); const ch = MK_NAME[p!.ch];
+      post(rows.map((x) => ({ date: today, sku: x.sku, qty: x.qty, from: 'EXT_CH' as const, to: x.to as 'READY' | 'DIRTY' | 'SCRAP', type: 'MKR', doc: no, by: actor(), note: `مرتجع ${ch} · ${p!.order}${note ? ` · ${note}` : ''}` })));
+      const total = rows.reduce((a, x) => a + x.qty, 0);
+      S.docs.push({ no, type: 'MKR', date: today, by: actor(), status: 'done', hdr: { ch: p!.ch, order: p!.order, code: p!.code, line: id, note, pieces: total, moves: rows.map((x) => ({ sku: x.sku, qty: x.qty, from: 'EXT_CH', to: x.to })) }, lines: rows.map((x) => ({ sku: x.sku, qty: x.qty })), attachment: null });
+      p!.ret = { how: 'received', doc: no, at, by: actor(), pieces: rows, note };
+      save(); return { doc: no, pieces: total };
+    },
+    async closeMarketReturn({ id, note }) {
+      guard();
+      const p = (S.mkposts ?? []).find((x) => x.id === id); if (!p) fail('السطر ده مش متسجل خروجه');
+      if (p!.ret) fail('المرتجع ده اتقفل قبل كده');
+      if (!note.trim()) fail('اكتب السبب');
+      p!.ret = { how: 'none', doc: null, at: new Date().toISOString(), by: actor(), pieces: [], note: note.trim() };
+      save();
     },
     async undoRecipe(id) {
       guard();

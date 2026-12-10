@@ -5,6 +5,7 @@ import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { whenIdle } from '@/femini/components/Deferred';
 import { BarChart3, Boxes, ClipboardList, FileText, Package, ReceiptText, Settings as Cog, LayoutGrid, Menu, PanelRightClose, PanelRightOpen, X } from 'lucide-react';
 import { useDerived } from '@/femini/hooks/data';
+import { useMarketAutoPost } from '@/femini/hooks/market';
 import { qty } from '@/femini/domain/ledger';
 import { lateDays } from '@/femini/domain/warehouseDay';
 import { LateDot } from '@/femini/components/LateDot';
@@ -35,6 +36,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     return () => mo.disconnect();
   }, []);
   const { d } = useDerived();
+  useMarketAutoPost(d);   // Amazon / noon lines that left go out of the stock by themselves
   const path = useRouterState({ select: (state) => state.location.pathname });
   const isToday = path === '/';
   const [menu, setMenu] = useState(false);

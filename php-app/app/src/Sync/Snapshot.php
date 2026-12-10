@@ -53,6 +53,7 @@ final class Snapshot
             'holds'    => $live($data['coll']['holds']),
             'settles'  => $live($data['coll']['settles']),
             'mkrec'    => $live($data['coll']['mkrec']),
+            'mkpost'   => $live($data['coll']['mkpost']),
             'audit'    => array_slice($data['audit'], -300),
             'roles'    => self::rolesForApp(),
             'users'    => self::usersForApp($user),

@@ -150,7 +150,7 @@ export function titleIssues(title: string, lines: RecipeLine[]): string[] {
 
 /** raw values of one sheet, header row first (what the Sheets API or an export gives) */
 export type Grid = unknown[][];
-export interface MarketSheets { amazon?: Grid; noon?: Grid }
+export interface MarketSheets { amazon?: Grid; noon?: Grid; refund?: Grid }
 
 const cell = (r: unknown[], i: number) => (i < 0 ? '' : String(r[i] ?? '').trim());
 function header(g: Grid, need: string[], name: string) {
@@ -285,14 +285,15 @@ export interface MkDemand {
   span: number;
 }
 
-/** What the marketplaces ask of each catalog piece over the last `days` days up to `today`. */
-export function marketDemand(pieces: MkPiece[], today: string, days: number): MkDemand {
+/** What the marketplaces ask of each catalog piece over the last `days` days up to `today`. Orders waiting to leave since before
+ * `pendingFrom` are not counted as on the shelf: the sheet was not refreshed for them. */
+export function marketDemand(pieces: MkPiece[], today: string, days: number, pendingFrom = ''): MkDemand {
   const from = new Date(Date.parse(today + 'T00:00:00Z') - (days - 1) * 864e5).toISOString().slice(0, 10);
   const byCh: Record<Channel, Record<string, number>> = { AMAZON: {}, NOON: {} };
   const tot: Record<string, number> = {}; const pending: Record<string, number> = {}; let first = '';
   for (const p of pieces) {
     if (p.state === 'cancel') continue;
-    if (p.state === 'pending') pending[p.sku] = (pending[p.sku] ?? 0) + p.qty;
+    if (p.state === 'pending' && p.date >= pendingFrom) pending[p.sku] = (pending[p.sku] ?? 0) + p.qty;
     if (p.date < from || p.date > today) continue;
     byCh[p.ch][p.sku] = (byCh[p.ch][p.sku] ?? 0) + p.qty; tot[p.sku] = (tot[p.sku] ?? 0) + p.qty;
     if (!first || p.date < first) first = p.date;
@@ -303,27 +304,131 @@ export function marketDemand(pieces: MkPiece[], today: string, days: number): Mk
 }
 
 export interface ChannelCount {
-  /** orders (an order may have several lines) that were not cancelled, and the units they asked for */
-  orders: number; units: number;
+  /** orders (an order may have several lines) that were not cancelled, and the catalog pieces they asked for */
+  orders: number; pieces: number;
+  /** lines (not cancelled) whose code has no confirmed recipe yet: their pieces are not in `pieces` */
+  unknown: number;
   /** orders by where they are now; an order whose lines differ is counted where most of its lines are */
   byState: Record<MkState, number>;
 }
 /** How many orders each channel brought between from and to (by order day), each channel on its own. */
-export function channelCounts(lines: MkLine[], from: string, to: string): Record<Channel, ChannelCount> {
+export function channelCounts(lines: MkLine[], from: string, to: string, recipes: Map<string, Recipe> = new Map()): Record<Channel, ChannelCount> {
   const out = {} as Record<Channel, ChannelCount>;
   for (const ch of MK_CHANNELS) {
     const orders = new Map<string, MkLine[]>();
     for (const l of lines) if (l.ch === ch && l.date >= from && l.date <= to) orders.set(l.order, [...(orders.get(l.order) ?? []), l]);
     const byState: Record<MkState, number> = { cancel: 0, pending: 0, out: 0, done: 0, back: 0 };
-    let units = 0; let live = 0;
+    let pieces = 0; let live = 0; let unknown = 0;
     for (const ls of orders.values()) {
       const n: Partial<Record<MkState, number>> = {}; for (const l of ls) n[l.state] = (n[l.state] ?? 0) + 1;
       const st = (Object.entries(n) as [MkState, number][]).sort((a, b) => b[1] - a[1])[0][0];
       byState[st]++;
       const kept = ls.filter((l) => l.state !== 'cancel');
-      if (kept.length) { live++; units += kept.reduce((a, l) => a + l.qty, 0); }
+      if (kept.length) live++;
+      for (const l of kept) { const v = versionFor(recipes.get(recipeId(l.ch, l.family)), l.date); if (v) pieces += piecesOf(v.lines) * l.qty; else unknown++; }
     }
-    out[ch] = { orders: live, units, byState };
+    out[ch] = { orders: live, pieces, unknown, byState };
   }
   return out;
+}
+
+// ---------------------------------------------------------------- stock moves from the sheet
+
+/** one catalog piece and how many */
+export interface PieceQty { sku: string; qty: number }
+
+/**
+ * What the stock system did with one sheet line (kept on the server, one row per line, so the same line is never posted twice
+ * even if two people have the page open): the pieces that left (MKS document), and later what came back (MKR) or that nothing
+ * will come back.
+ */
+export interface MkPost {
+  id: string; ch: Channel; order: string; item: string; code: string; date: string; qty: number;
+  pieces: PieceQty[]; doc: string; at: string;
+  ret?: { how: 'received' | 'none'; doc: string | null; at: string; by: string; pieces: (PieceQty & { to: string })[]; note: string } | null;
+}
+export const postId = (ch: Channel, item: string) => `${ch}|${item}`;
+
+/** the states in which the pieces have left the warehouse (coming back still means they left first) */
+const LEFT: MkState[] = ['out', 'done', 'back'];
+
+export interface ToShip { id: string; line: MkLine; pieces: PieceQty[] }
+/** Lines that left the warehouse and are not in the stock yet, turned into pieces with their recipe (the code's version of that day). */
+export function toShip(lines: MkLine[], recipes: Map<string, Recipe>, posted: Set<string>, hasSku: (id: string) => boolean): { ready: ToShip[]; waiting: MkLine[]; missing: string[] } {
+  const ready: ToShip[] = []; const waiting: MkLine[] = []; const missing = new Set<string>();
+  for (const l of lines) {
+    if (!LEFT.includes(l.state) || posted.has(postId(l.ch, l.item))) continue;
+    const v = versionFor(recipes.get(recipeId(l.ch, l.family)), l.date);
+    if (!v || !l.size) { waiting.push(l); continue; }
+    const pieces = v.lines.map((x) => ({ sku: `${x.model}-${x.color}-${l.size}`, qty: x.qty * l.qty }));
+    const bad = pieces.filter((p) => !hasSku(p.sku));
+    if (bad.length) { bad.forEach((p) => missing.add(p.sku)); waiting.push(l); continue; }
+    ready.push({ id: postId(l.ch, l.item), line: l, pieces });
+  }
+  return { ready, waiting, missing: [...missing] };
+}
+
+/** pieces of several lines added up per catalog piece */
+export function sumPieces(list: PieceQty[][]): PieceQty[] {
+  const m = new Map<string, number>(); for (const ps of list) for (const p of ps) m.set(p.sku, (m.get(p.sku) ?? 0) + p.qty);
+  return [...m.entries()].map(([sku, qty]) => ({ sku, qty })).sort((a, b) => a.sku.localeCompare(b.sku));
+}
+
+/** one line of Amazon's returns tab (one return request) */
+export interface RefundRow { order: string; sku: string; qty: number; type: string; tracking: string; requested: string; reason: string }
+
+/** Amazon "Refund" tab. A request with neither a return label (tracking) nor a customer return type is a refund only: nothing comes back. */
+export function parseRefund(g: Grid): RefundRow[] {
+  const ix = header(g, ['Order ID', 'Merchant SKU', 'Return quantity', 'Return type'], 'المرتجعات');
+  const h = (g[0] ?? []).map((x) => String(x).trim());
+  const tr = h.indexOf('Tracking ID'); const rq = h.indexOf('Return request date'); const rs = h.indexOf('Return reason');
+  const out: RefundRow[] = [];
+  for (const r of g.slice(1)) {
+    const order = cell(r, ix['Order ID']); const sku = cell(r, ix['Merchant SKU']);
+    if (!order || !sku) continue;
+    out.push({ order, sku, qty: Math.max(1, Math.floor(Number(cell(r, ix['Return quantity'])) || 1)), type: cell(r, ix['Return type']), tracking: cell(r, tr), requested: cell(r, rq), reason: cell(r, rs) });
+  }
+  return out;
+}
+
+export type ReturnKind = 'rto' | 'customer';
+export const RETURN_KIND_AR: Record<ReturnKind, string> = { rto: 'رجع من غير ما يتسلّم', customer: 'رجع بعد ما اتسلّم' };
+
+export interface ExpectedReturn {
+  id: string; ch: Channel; order: string; code: string; kind: ReturnKind;
+  /** how many of the line's sold units come back (a partial return is fewer than the line had) */
+  qty: number; of: number;
+  /** the pieces expected back: what left for this line, in proportion */
+  pieces: PieceQty[];
+  /** where the sheet says it is: still on its way, or back */
+  status: string; date: string; reason: string;
+}
+
+/**
+ * Returns to wait for: lines that left (posted) and that the sheet says come back, not handled yet. Every one is confirmed by
+ * hand when it arrives. Amazon: "Returned / Returning / Rejected" (never delivered) and the Refund tab (after delivery, one per
+ * order and code however many requests it has, only with a return label or a customer return). noon: "Could Not Be
+ * Delivered" and "CIR".
+ */
+export function expectedReturns(lines: MkLine[], refunds: RefundRow[], posts: Map<string, MkPost>): ExpectedReturn[] {
+  const out = new Map<string, ExpectedReturn>();
+  const byOrderSku = new Map<string, MkLine>();
+  for (const l of lines) if (l.ch === 'AMAZON') byOrderSku.set(`${l.order}|${l.sku}`, l);
+  const add = (l: MkLine, kind: ReturnKind, qty: number, status: string, date: string, reason: string) => {
+    const p = posts.get(postId(l.ch, l.item)); if (!p || p.ret) return;
+    const q = Math.min(Math.max(1, qty), p.qty);
+    const prev = out.get(p.id); if (prev && prev.qty >= q) return;
+    out.set(p.id, { id: p.id, ch: l.ch, order: l.order, code: l.sku, kind, qty: q, of: p.qty, pieces: p.pieces.map((x) => ({ sku: x.sku, qty: Math.round((x.qty * q) / p.qty) })).filter((x) => x.qty > 0), status, date, reason });
+  };
+  for (const l of lines) {
+    if (l.state !== 'back') continue;
+    const s = l.status.toLowerCase();
+    add(l, l.ch === 'NOON' && s === 'cir' ? 'customer' : 'rto', l.qty, l.status, l.date, '');
+  }
+  for (const r of refunds) {
+    if (!r.tracking && !/c-returns/i.test(r.type)) continue;   // a refund without a return: nothing comes back
+    const l = byOrderSku.get(`${r.order}|${r.sku}`); if (!l) continue;
+    add(l, 'customer', r.qty, 'Refund', r.requested, r.reason);
+  }
+  return [...out.values()].sort((a, b) => a.date.localeCompare(b.date));
 }

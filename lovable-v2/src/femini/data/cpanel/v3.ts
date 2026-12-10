@@ -14,7 +14,7 @@
 import type { DayClose, Doc, Move, OpDraft, Order, OriginalFile, Pickup, Sku, Supply, SupplyEntry } from '@/femini/domain/types';
 import type { Hold } from '@/femini/domain/holds';
 import type { Settlement } from '@/femini/domain/settle';
-import type { Recipe } from '@/femini/domain/market';
+import type { MkPost, Recipe } from '@/femini/domain/market';
 import { cairoDay } from '@/femini/domain/dates';
 import type { State } from '../memory';
 
@@ -26,7 +26,7 @@ export const COLLS = {
   sup_items: (r: Row) => String(r.id), sup_log: (r: Row) => String(r.id), closes: (r: Row) => String(r.id),
   shops: (r: unknown) => String(r), emps: (r: unknown) => String(r), archPk: (r: Row) => String(r.p?.id),
   archDocs: (r: Row) => String(r.d?.id), oldOrd: (r: Row) => String(r.ref), holds: (r: Row) => String(r.no),
-  settles: (r: Row) => String(r.id), mkrec: (r: Row) => String(r.id),
+  settles: (r: Row) => String(r.id), mkrec: (r: Row) => String(r.id), mkpost: (r: Row) => String(r.id),
 } as const;
 export type Coll = keyof typeof COLLS;
 
@@ -66,7 +66,7 @@ export function mirrorFromBoot(b: Boot): Mirror {
   const m = emptyMirror(); const s = b.state ?? {};
   const lists: Record<Coll, unknown[]> = {
     docs: s.docs ?? [], orders: s.orders ?? [], pickups: s.pickups ?? [], sup_items: s.sup?.items ?? [], sup_log: s.sup?.log ?? [], closes: s.closes ?? [],
-    shops: s.shops ?? [], emps: s.emps ?? [], archPk: s.archPk ?? [], archDocs: s.archDocs ?? [], oldOrd: s.oldOrd ?? [], holds: s.holds ?? [], settles: s.settles ?? [], mkrec: s.mkrec ?? [],
+    shops: s.shops ?? [], emps: s.emps ?? [], archPk: s.archPk ?? [], archDocs: s.archDocs ?? [], oldOrd: s.oldOrd ?? [], holds: s.holds ?? [], settles: s.settles ?? [], mkrec: s.mkrec ?? [], mkpost: s.mkpost ?? [],
   };
   for (const c of Object.keys(COLLS) as Coll[]) for (const r of lists[c]) m.rows[c].set(COLLS[c](r as Row), r as Row);
   for (const mv of s.moves ?? []) { m.moves.push(mv); m.moveIds.add(mv.id); }
@@ -251,6 +251,7 @@ export function toLovable(m: Mirror): State {
     holds: rows<Hold>('holds').map((h) => structuredClone(h)),
     settles: rows<Settlement>('settles').map((x) => structuredClone(x)),
     recipes: rows<Recipe>('mkrec').map((x) => structuredClone(x)),
+    mkposts: rows<MkPost>('mkpost').map((x) => structuredClone(x)),
     lock: typeof meta.lock === 'string' ? meta.lock : '',
     did: Number(meta.did) || 1,
   };
@@ -295,6 +296,7 @@ export function toPush(S: State, m: Mirror, actor: string, now = Date.now()): Pu
   sync('holds', S.holds ?? [], (h) => h.no, (h) => structuredClone(h));
   sync('settles', S.settles ?? [], (x) => x.id, (x) => structuredClone(x));
   sync('mkrec', S.recipes ?? [], (x) => x.id, (x) => structuredClone(x));
+  sync('mkpost', S.mkposts ?? [], (x) => x.id, (x) => structuredClone(x));
   sync('archPk', S.archivedPickups ?? [], (a) => a.pickup.id, (a, orig) => ({ ...(orig ?? (a.by ? { by: a.by, at: a.at } : {})), p: pickupV(a.pickup, orig?.p), orders: a.orders.map((o) => orderV(o, (orig?.orders ?? []).find((x: Row) => x.ref === o.ref))) }));
   sync('archDocs', S.archivedDrafts ?? [], (d) => d.id, (d, orig) => (orig ?? { d: m.rows.docs.get(d.id) ?? draftV(d, undefined, { actor, now }), at: now, by: actor }), (r) => isOwnedArchDoc(r as Row));
   let cn = Math.max(0, ...[...m.rows.closes.keys()].map((k) => Number(String(k).replace(/\D/g, '')) || 0));
@@ -351,6 +353,6 @@ export function stateFromPull(p: Pulled): Row {
     v: 3, moves: [...(p.moves ?? [])].sort((a, b) => a.id - b.id), mid: mv('mid'), docs: live('docs'), did: mv('did'), seq: mv('seq') ?? {},
     pickups: live('pickups'), orders: live('orders'), emps: live('emps'), sup: { log: live('sup_log'), items: live('sup_items'), eid: mv('sup_eid') },
     st: mv('st') ?? {}, costs: mv('costs') ?? {}, alias: mv('alias') ?? {}, img: mv('img') ?? {}, cat: mv('cat'), lock: mv('lock') ?? '', bk: mv('bk'),
-    shops: live('shops'), closes: live('closes'), archPk: live('archPk'), archDocs: live('archDocs'), oldOrd: live('oldOrd'), holds: live('holds'), settles: live('settles'), mkrec: live('mkrec'),
+    shops: live('shops'), closes: live('closes'), archPk: live('archPk'), archDocs: live('archDocs'), oldOrd: live('oldOrd'), holds: live('holds'), settles: live('settles'), mkrec: live('mkrec'), mkpost: live('mkpost'),
   };
 }

@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Check, Minus, Plus, RefreshCw, Undo2 } from 'lucide-react';
+import { Check, Minus, PackageCheck, Plus, RefreshCw, Undo2, X } from 'lucide-react';
 import type { Derived } from '@/femini/hooks/data';
 import { useAct } from '@/femini/hooks/data';
-import { COVER_DAYS, MARKET_DAYS, MarketNotSet, TARGET_DAYS, useMarketData, useMarketView } from '@/femini/hooks/market';
+import { canPostMarket, COVER_DAYS, MARKET_DAYS, MarketNotSet, TARGET_DAYS, useMarketData, useMarketView } from '@/femini/hooks/market';
 import { repo } from '@/femini/data';
-import { channelCounts, MK_NAME, MK_STATE_AR, piecesOf, propose, recipeId, titleIssues, titlePieces, type Channel, type MkLine, type Recipe, type RecipeLine, type Unconfirmed } from '@/femini/domain/market';
+import { channelCounts, MK_NAME, MK_STATE_AR, RETURN_KIND_AR, piecesOf, propose, recipeId, titleIssues, titlePieces, type Channel, type MkLine, type ExpectedReturn, type MkPost, type Recipe, type RecipeLine, type Unconfirmed } from '@/femini/domain/market';
 import { skuLabel } from '@/femini/domain/orders';
 import { addDays, dayDiff, timeCairo } from '@/femini/domain/dates';
 import { fmt } from '@/femini/cn';
@@ -56,7 +56,7 @@ export function RecipeSheet({ d, ch, family, title, example, sizes, start, notes
       {current && <Alert>التعديل بيمشي على الأوردرات من النهارده. الأوردرات القديمة بتفضل على التركيبة القديمة.</Alert>}
       {notes.map((n) => <Alert key={n} tone="warn">{n}</Alert>)}
       <div className="grid gap-2">
-        <div className="text-sm font-semibold">القطع في كل وحدة بتتباع (نفس مقاس الكود)</div>
+        <div className="text-sm font-semibold">القطع اللي جوا الكود ده (نفس مقاس الكود)</div>
         {lines.map((l, i) => {
           const m = d.modelMap.get(l.model);
           return (
@@ -71,7 +71,7 @@ export function RecipeSheet({ d, ch, family, title, example, sizes, start, notes
         })}
         <div><Button size="sm" onClick={() => setLines((ls) => [...ls, { model: '', color: '', qty: 1 }])}><Plus className="size-4" /> قطعة</Button></div>
       </div>
-      <div className="text-sm">الإجمالي: <b className="font-mono">{total}</b> قطعة في كل وحدة{tp !== null && <> · اسم المنتج بيقول <b className="font-mono">{tp}</b></>}</div>
+      <div className="text-sm">الإجمالي: <b className="font-mono">{total}</b> قطعة في الكود{tp !== null && <> · اسم المنتج بيقول <b className="font-mono">{tp}</b></>}</div>
       {unknown.length > 0 && <Alert tone="crit">مش موجود في الكتالوج: {unknown.map((l) => lineText(d, l)).join('، ')}. ضيفه في الكتالوج الأول أو اختار غيره.</Alert>}
       {dup && <Alert tone="crit">نفس الموديل واللون متكرر؛ زوّد العدد بدل ما تكرره.</Alert>}
       {tp !== null && tp !== total && <Alert tone="crit">العدد لازم يبقى {tp} قطعة زي اسم المنتج.</Alert>}
@@ -116,7 +116,9 @@ export function MarketView({ d, from, to }: { d: Derived; from: string; to: stri
         <Button size="sm" disabled={busy} onClick={refresh}><RefreshCw className="size-4" /> تحديث من الشيت</Button>
       </div>
 
-      <ChannelsCard lines={mk.data.lines} from={from} to={to} />
+      <ChannelsCard lines={mk.data.lines} from={from} to={to} recipes={v.recipes} />
+      <MovesCard d={d} posts={[...v.posts.values()]} waiting={v.ship.waiting.length} ready={v.ship.ready.length} missing={v.ship.missing} stale={v.stale.length} />
+      <ReturnsCard d={d} returns={v.returns} />
 
       <Card title={`أكواد محتاجة تأكيد (${fmt(v.waiting.length)})`} hint={v.waiting.length ? `${fmt(waitingLines)} سطر مبيعات مستنيين، مش داخلين في الحساب لحد ما تتأكد · اضغط على الكود` : undefined}>
         {v.waiting.length ? <TableWrap maxHeight="22rem"><table className="text-sm"><thead><tr>{['الكود', 'القناة', 'مستني', 'السيستم فهمه', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>
@@ -170,10 +172,10 @@ export function MarketView({ d, from, to }: { d: Derived; from: string; to: stri
 }
 
 /** Amazon and noon each on its own: how many orders each brought in the period, and where they are now */
-function ChannelsCard({ lines, from, to }: { lines: MkLine[]; from: string; to: string }) {
+function ChannelsCard({ lines, from, to, recipes }: { lines: MkLine[]; from: string; to: string; recipes: Map<string, Recipe> }) {
   const days = dayDiff(from, to) + 1;
-  const cur = channelCounts(lines, from, to);
-  const prev = channelCounts(lines, addDays(from, -days), addDays(from, -1));
+  const cur = channelCounts(lines, from, to, recipes);
+  const prev = channelCounts(lines, addDays(from, -days), addDays(from, -1), recipes);
   const states = ['pending', 'out', 'done', 'back', 'cancel'] as const;
   const chs: Channel[] = ['AMAZON', 'NOON'];
   const delta = (a: number, b: number) => (b ? `${a >= b ? '+' : ''}${Math.round(((a - b) / b) * 100)}%` : '—');
@@ -181,7 +183,8 @@ function ChannelsCard({ lines, from, to }: { lines: MkLine[]; from: string; to: 
     <div className="grid gap-3 sm:grid-cols-2">
       {chs.map((ch) => <div key={ch} className="rounded-2xl border border-line p-3">
         <div className="flex items-center justify-between gap-2">{chPill(ch)}<span className="text-xs text-muted">قبلها {fmt(prev[ch].orders)} · {delta(cur[ch].orders, prev[ch].orders)}</span></div>
-        <div className="mt-2 flex items-baseline gap-2"><b className="font-mono text-3xl">{fmt(cur[ch].orders)}</b><span className="text-sm text-muted">أوردر · {fmt(cur[ch].units)} وحدة</span></div>
+        <div className="mt-2 flex items-baseline gap-2"><b className="font-mono text-3xl">{fmt(cur[ch].orders)}</b><span className="text-sm text-muted">أوردر · {fmt(cur[ch].pieces)} قطعة</span></div>
+        {cur[ch].unknown > 0 && <div className="mt-1 text-xs text-warn">{fmt(cur[ch].unknown)} سطر كوده لسه متأكدش: قطعه مش محسوبة لحد ما يتأكد</div>}
       </div>)}
     </div>
     <TableWrap className="mt-3"><table className="text-sm"><thead><tr><th className={th}>حالة الأوردر</th>{chs.map((ch) => <th key={ch} className={th}>{MK_NAME[ch]}</th>)}</tr></thead><tbody>
@@ -190,11 +193,98 @@ function ChannelsCard({ lines, from, to }: { lines: MkLine[]; from: string; to: 
   </Card>;
 }
 
+/** what the sheet moved in the stock: lines posted out per channel, and what still waits */
+function MovesCard({ d, posts, waiting, ready, missing, stale }: { d: Derived; posts: MkPost[]; waiting: number; ready: number; missing: string[]; stale: number }) {
+  const chs: Channel[] = ['AMAZON', 'NOON'];
+  const sum = (ch: Channel) => { const ps = posts.filter((p) => p.ch === ch); return { lines: ps.length, pieces: ps.reduce((a, p) => a + p.pieces.reduce((b, x) => b + x.qty, 0), 0), back: ps.filter((p) => p.ret?.how === 'received').reduce((a, p) => a + (p.ret?.pieces ?? []).reduce((b, x) => b + x.qty, 0), 0) }; };
+  const docs = d.snap.docs.filter((x) => x.type === 'MKS' || x.type === 'MKR').slice(-1)[0];
+  return <Card title="حركات المخزن من الشيت" hint="اللي الشيت بيقول إنه خرج بيتخصم من الجاهز لوحده (مرة واحدة لكل سطر)، والمرتجع بيدخل بإيدك لما يوصل">
+    <div className="grid gap-3 sm:grid-cols-2">
+      {chs.map((ch) => { const s = sum(ch); return <div key={ch} className="rounded-2xl border border-line p-3">
+        {chPill(ch)}
+        <div className="mt-2 text-sm"><b className="font-mono text-2xl">{fmt(s.pieces)}</b> قطعة خرجت · {fmt(s.lines)} سطر</div>
+        <div className="text-xs text-muted">رجع واتسجل: {fmt(s.back)} قطعة</div>
+      </div>; })}
+    </div>
+    {ready > 0 && <Alert className="mt-3">{fmt(ready)} سطر خرجوا ولسه هيتسجلوا{canPostMarket() ? ' دلوقتي…' : '. هيتسجلوا أول ما حد من المخزن يفتح السيستم.'}</Alert>}
+    {waiting > 0 && <Alert tone="warn" className="mt-3">{fmt(waiting)} سطر خرجوا ومش متسجلين لسه: كودهم محتاج تأكيد{missing.length ? <> أو قطعة مش في الكتالوج (<bdi dir="ltr" className="font-mono">{missing.slice(0, 6).join('، ')}{missing.length > 6 ? '…' : ''}</bdi>)</> : null}.</Alert>}
+    {stale > 0 && <Alert tone="warn" className="mt-3">{fmt(stale)} سطر في الشيت لسه «ماخرجش» من أكتر من 3 أيام. غالبًا التقرير ما اتحدثش: نزّل تقرير جديد والصقه في الشيت، عشان اللي خرج يتخصم.</Alert>}
+    {docs && <div className="mt-3 text-xs text-muted">آخر مستند: <bdi className="font-mono">{docs.no}</bdi> · {docs.date} · {docs.by}</div>}
+  </Card>;
+}
+
+/** returns to wait for, each confirmed by hand when it arrives */
+function ReturnsCard({ d, returns }: { d: Derived; returns: ExpectedReturn[] }) {
+  const [open, setOpen] = useState<ExpectedReturn | null>(null);
+  const [close, setClose] = useState<ExpectedReturn | null>(null);
+  const [ch, setCh] = useState<Channel | 'ALL'>('ALL');
+  const list = returns.filter((r) => ch === 'ALL' || r.ch === ch);
+  return <Card title={`مرتجعات متوقعة (${fmt(returns.length)})`} hint="بتتسجل بإيدك لما القطع توصل فعلًا · اضغط على المرتجع"
+    action={<div className="flex gap-1">{(['ALL', 'AMAZON', 'NOON'] as const).map((x) => <Button key={x} size="sm" variant={ch === x ? 'primary' : 'ghost'} onClick={() => setCh(x)}>{x === 'ALL' ? 'الكل' : MK_NAME[x]}</Button>)}</div>}>
+    {list.length ? <TableWrap maxHeight="24rem"><table className="text-sm"><thead><tr>{['القناة', 'الأوردر', 'الكود', 'النوع', 'راجع', 'الحالة', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>
+      {list.map((r) => <tr key={r.id} className="cursor-pointer hover:bg-lav" onClick={() => setOpen(r)}>
+        <td className={td}>{chPill(r.ch)}</td>
+        <td className={td}><bdi dir="ltr" className="whitespace-nowrap font-mono text-xs">{r.order}</bdi></td>
+        <td className={td}><bdi dir="ltr" className="whitespace-nowrap font-mono text-xs">{r.code}</bdi></td>
+        <td className={td}><Pill tone={r.kind === 'rto' ? 'info' : 'warn'}>{RETURN_KIND_AR[r.kind]}</Pill></td>
+        <td className={td + ' whitespace-nowrap'}>{r.qty < r.of ? <Pill tone="warn">{r.qty} من {r.of}</Pill> : <span className="font-mono">{r.qty}</span>} · {fmt(r.pieces.reduce((a, x) => a + x.qty, 0))} قطعة</td>
+        <td className={td + ' text-xs text-muted'}><bdi dir="ltr">{r.status}</bdi>{r.date ? ` · ${r.date}` : ''}</td>
+        <td className={td}><div className="flex gap-1"><Button size="sm" variant="primary" onClick={(e) => { e.stopPropagation(); setOpen(r); }}><PackageCheck className="size-4" />وصل</Button><Button size="sm" variant="ghost" title="مش هيرجع" onClick={(e) => { e.stopPropagation(); setClose(r); }}><X className="size-4" /></Button></div></td>
+      </tr>)}
+    </tbody></table></TableWrap> : <Empty>مفيش مرتجعات مستنية.</Empty>}
+    {open && <ReceiveSheet d={d} r={open} onClose={() => setOpen(null)} />}
+    {close && <CloseReturnSheet r={close} onClose={() => setClose(null)} />}
+  </Card>;
+}
+
+const RET_TO: [string, string][] = [['READY', 'جاهز'], ['DIRTY', 'محتاج نضافة'], ['SCRAP', 'هالك']];
+/** a return that arrived: the pieces as they came (what left by default), each to ready, to clean or scrap */
+function ReceiveSheet({ d, r, onClose }: { d: Derived; r: ExpectedReturn; onClose: () => void }) {
+  const act = useAct();
+  const def = r.kind === 'rto' ? 'READY' : 'DIRTY';
+  const [rows, setRows] = useState(r.pieces.map((p) => ({ sku: p.sku, qty: p.qty, to: def })));
+  const [note, setNote] = useState(''); const [add, setAdd] = useState('');
+  const total = rows.reduce((a, x) => a + (x.qty || 0), 0); const expected = r.pieces.reduce((a, x) => a + x.qty, 0);
+  const set = (i: number, p: Partial<(typeof rows)[0]>) => setRows((xs) => xs.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const save = async () => { const ok = await act(() => repo.receiveMarketReturn({ id: r.id, pieces: rows.filter((x) => x.qty > 0), note: note.trim() }), (x) => `اتسجل ${x.doc}: ${x.pieces} قطعة رجعت`); if (ok) onClose(); };
+  return <Sheet title="استلام مرتجع" onClose={onClose} wide footer={<Button variant="primary" disabled={!total} onClick={save}><Check className="size-4" />تسجيل اللي وصل ({total} قطعة)</Button>}>
+    <div className="flex flex-wrap items-center gap-2">{chPill(r.ch)}<bdi dir="ltr" className="font-mono">{r.order}</bdi><Pill tone={r.kind === 'rto' ? 'info' : 'warn'}>{RETURN_KIND_AR[r.kind]}</Pill></div>
+    <div className="text-sm text-muted"><bdi dir="ltr" className="font-mono">{r.code}</bdi> · {r.qty < r.of ? `مرتجع جزئي: ${r.qty} من ${r.of}` : `${r.qty}`}{r.reason ? ` · ${r.reason}` : ''}</div>
+    <Alert>المتوقع {expected} قطعة (اللي خرج للأوردر ده). عدّل حسب اللي وصل فعلًا: لو وصلت قطعة غير اللي اتبعتت، شيل دي وضيف اللي وصلت.</Alert>
+    <TableWrap><table className="text-sm"><thead><tr>{['الصنف', 'العدد', 'يروح فين', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>
+      {rows.map((x, i) => <tr key={x.sku + i}>
+        <td className={td}>{skuLabel(d.skuMap, x.sku)}</td>
+        <td className={td}><input type="number" min={0} max={999} value={x.qty} className="w-20 text-center" onChange={(e) => set(i, { qty: Math.max(0, Math.floor(+e.target.value || 0)) })} /></td>
+        <td className={td}><select value={x.to} onChange={(e) => set(i, { to: e.target.value })}>{RET_TO.map(([k, a]) => <option key={k} value={k}>{a}</option>)}</select></td>
+        <td className={td}><Button size="sm" variant="ghost" aria-label="شيل" onClick={() => setRows((xs) => xs.filter((_, j) => j !== i))}><Minus className="size-4" /></Button></td>
+      </tr>)}
+    </tbody></table></TableWrap>
+    <div className="flex flex-wrap items-end gap-2">
+      <Field label="قطعة وصلت ومش في القايمة" className="min-w-56 flex-1"><input list="mk-skus" dir="ltr" value={add} onChange={(e) => setAdd(e.target.value.trim().toUpperCase())} placeholder="PAN3-BEG-M" /><datalist id="mk-skus">{d.snap.skus.map((k) => <option key={k.id} value={k.id}>{skuLabel(d.skuMap, k.id)}</option>)}</datalist></Field>
+      <Button size="sm" disabled={!d.skuMap.has(add)} onClick={() => { setRows((xs) => [...xs, { sku: add, qty: 1, to: def }]); setAdd(''); }}><Plus className="size-4" />ضيف</Button>
+    </div>
+    <Field label="ملاحظة (اختياري)"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="مثلًا: البانتي الأحمر ما رجعش" /></Field>
+  </Sheet>;
+}
+
+/** a return that will not come back (refund only, lost…): closed with a reason, no stock moves */
+function CloseReturnSheet({ r, onClose }: { r: ExpectedReturn; onClose: () => void }) {
+  const act = useAct(); const [note, setNote] = useState('');
+  return <Sheet title="مرتجع مش هيرجع" onClose={onClose} footer={<Button variant="primary" disabled={!note.trim()} onClick={async () => { const ok = await act(() => repo.closeMarketReturn({ id: r.id, note }).then(() => true), 'اتقفل المرتجع من غير حركة مخزن'); if (ok) onClose(); }}>قفل المرتجع</Button>}>
+    <div className="flex flex-wrap items-center gap-2">{chPill(r.ch)}<bdi dir="ltr" className="font-mono">{r.order}</bdi></div>
+    <Alert>القطع هتفضل محسوبة إنها خرجت (مع {MK_NAME[r.ch]})، ومش هتدخل المخزن.</Alert>
+    <Field label="السبب (إجباري)"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="مثلًا: استرداد فلوس بس، العميل ما رجّعش القطعة" /></Field>
+  </Sheet>;
+}
+
 /** Today: a card when marketplace codes wait for a person */
 export function MarketWaiting({ d, onOpen }: { d: Derived; onOpen: () => void }) {
   const mk = useMarketData();
   const v = useMarketView(d, mk.data);
-  if (!v || !v.waiting.length) return null;
+  if (!v || (!v.waiting.length && !v.returns.length)) return null;
   const lines = v.waiting.reduce((a, w) => a + w.lines, 0);
-  return <Alert tone="warn"><div className="flex flex-wrap items-center justify-between gap-2"><span><b>{fmt(v.waiting.length)} كود جديد من أمازون ونون محتاج تأكيد</b> · {fmt(lines)} سطر مبيعات مستنيين</span><Button size="sm" variant="primary" onClick={onOpen}>أكّدهم</Button></div></Alert>;
+  return <>
+    {v.waiting.length > 0 && <Alert tone="warn"><div className="flex flex-wrap items-center justify-between gap-2"><span><b>{fmt(v.waiting.length)} كود جديد من أمازون ونون محتاج تأكيد</b> · {fmt(lines)} سطر مبيعات مستنيين</span><Button size="sm" variant="primary" onClick={onOpen}>أكّدهم</Button></div></Alert>}
+    {v.returns.length > 0 && <Alert><div className="flex flex-wrap items-center justify-between gap-2"><span><b>{fmt(v.returns.length)} مرتجع أمازون ونون مستني</b> · سجّله لما يوصل</span><Button size="sm" onClick={onOpen}>المرتجعات</Button></div></Alert>}
+  </>;
 }

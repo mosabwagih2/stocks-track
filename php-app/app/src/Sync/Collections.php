@@ -32,6 +32,7 @@ final class Collections
         'oldOrd'    => 'ref',     // old pickups (before the system started): a reference for returns, never orders
         'holds'     => 'no',      // pieces out on a hold, with their event log (out / return / write-off)
         'settles'   => 'id',      // the channel's settlement sheets (تسوية): which shipped orders were collected, and the amounts
+        'mkpost'    => 'id',      // one Amazon / noon sheet line and what the stock did with it (MKS out, MKR back), so it is never posted twice
         'mkrec'     => 'id',      // what each Amazon / noon code is made of ("AMAZON|FC-BND5-PAN3-BWBRG" → pieces), confirmed by a person
     ];
 

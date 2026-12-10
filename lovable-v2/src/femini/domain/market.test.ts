@@ -107,17 +107,65 @@ describe('recipes and demand', () => {
 
 describe('each channel on its own', () => {
   it('counts orders (not lines) per channel in the period', async () => {
-    const { channelCounts } = await import('./market');
+    const { channelCounts, recipeId } = await import('./market');
     const l = (o: Partial<import('./market').MkLine>) => ({ ch: 'AMAZON' as const, order: 'A1', item: 'i', sku: '', family: 'F', size: 'L', qty: 1, state: 'done' as const, status: '', date: '2026-12-05', title: '', ...o });
     const c = channelCounts([
-      l({}), l({ qty: 2 }),                                  // one Amazon order, two lines, 3 units
+      l({}), l({ qty: 2 }),                                  // one Amazon order, two lines of a 5-piece code: 15 pieces
       l({ order: 'A2', state: 'cancel' }),                   // cancelled: not an order
       l({ order: 'A3', state: 'pending', date: '2026-11-01' }), // outside the period
       l({ ch: 'NOON', order: 'N1', state: 'back' }), l({ ch: 'NOON', order: 'N2' }),
-    ], '2026-12-01', '2026-12-10');
-    expect(c.AMAZON).toMatchObject({ orders: 1, units: 3 });
+    ], '2026-12-01', '2026-12-10', new Map([[recipeId('AMAZON', 'F'), { id: recipeId('AMAZON', 'F'), ch: 'AMAZON' as const, family: 'F', versions: [{ from: '', lines: [{ model: 'BR1', color: 'BLK', qty: 3 }, { model: 'BR1', color: 'WHT', qty: 2 }], by: 'x', at: '' }] }]]));
+    expect(c.AMAZON).toMatchObject({ orders: 1, pieces: 15, unknown: 0 });
     expect(c.AMAZON.byState).toMatchObject({ done: 1, cancel: 1, pending: 0 });
-    expect(c.NOON).toMatchObject({ orders: 2, units: 2 });
+    expect(c.NOON).toMatchObject({ orders: 2, pieces: 0, unknown: 2 });   // noon's code is not confirmed yet
     expect(c.NOON.byState).toMatchObject({ back: 1, done: 1 });
+  });
+});
+
+describe('stock moves from the sheet', () => {
+  it('posts lines that left, once, with their recipe; waits for unconfirmed codes', async () => {
+    const { toShip, recipeId, sumPieces } = await import('./market');
+    const rec = { id: recipeId('AMAZON', 'FC-BND3-SH1-BGR'), ch: 'AMAZON' as const, family: 'FC-BND3-SH1-BGR', versions: [{ from: '', lines: [{ model: 'SH1', color: 'BLK', qty: 1 }, { model: 'SH1', color: 'GRY', qty: 1 }, { model: 'SH1', color: 'RED', qty: 1 }], by: 'x', at: '' }] };
+    const recs = new Map([[rec.id, rec]]);
+    const l = (o: Partial<import('./market').MkLine>) => ({ ch: 'AMAZON' as const, order: 'A1', item: 'i1', sku: 'FC-BND3-SH1-BGR-L', family: 'FC-BND3-SH1-BGR', size: 'L', qty: 1, state: 'done' as const, status: '', date: '2026-12-01', title: '', ...o });
+    const has = (id: string) => /^SH1-(BLK|GRY|RED)-L$/.test(id);
+    const r = toShip([l({}), l({ item: 'i2', qty: 2, state: 'back' }), l({ item: 'i3', state: 'pending' }), l({ item: 'i4', state: 'cancel' }), l({ item: 'i5', family: 'FC-X' }), l({ item: 'i6', size: 'M' })], recs, new Set(['AMAZON|i1']), has);
+    expect(r.ready.map((x) => x.id)).toEqual(['AMAZON|i2']);   // i1 posted before, i3 not out, i4 cancelled
+    expect(r.ready[0].pieces).toEqual([{ sku: 'SH1-BLK-L', qty: 2 }, { sku: 'SH1-GRY-L', qty: 2 }, { sku: 'SH1-RED-L', qty: 2 }]);
+    expect(r.waiting.map((x) => x.item)).toEqual(['i5', 'i6']);   // no recipe; a piece not in the catalog
+    expect(r.missing).toEqual(['SH1-BLK-M', 'SH1-GRY-M', 'SH1-RED-M']);
+    expect(sumPieces([[{ sku: 'A', qty: 1 }], [{ sku: 'A', qty: 2 }, { sku: 'B', qty: 1 }]])).toEqual([{ sku: 'A', qty: 3 }, { sku: 'B', qty: 1 }]);
+  });
+  it('expected returns: never delivered, after delivery, partial, refund-only and repeated requests', async () => {
+    const { expectedReturns, parseRefund } = await import('./market');
+    const l = (o: Partial<import('./market').MkLine>) => ({ ch: 'AMAZON' as const, order: 'A1', item: 'i1', sku: 'FC-BND5-BR1-BWBRG-Large', family: 'FC-BND5-BR1-BWBRG', size: 'L', qty: 1, state: 'done' as const, status: 'Shipped - Delivered to Buyer', date: '2026-12-01', title: '', ...o });
+    const post = (id: string, qty: number, ret: import('./market').MkPost['ret'] = null): [string, import('./market').MkPost] => [id, { id, ch: id.startsWith('NOON') ? 'NOON' : 'AMAZON', order: '', item: id.split('|')[1], code: '', date: '', qty, pieces: [{ sku: 'BR1-BLK-L', qty: 5 * qty }, { sku: 'BR1-WHT-L', qty: 5 * qty }].map((p) => ({ ...p, qty: p.qty / 5 })), doc: 'MKS-0001', at: '', ret }];
+    const lines = [
+      l({}),                                                                   // delivered, then a refund with a label, asked 3 times
+      l({ order: 'A2', item: 'i2', qty: 2 }),                                  // 2 sold, 1 returned: partial
+      l({ order: 'A3', item: 'i3' }),                                          // refund only (Amazon CS, no label): nothing comes back
+      l({ order: 'A4', item: 'i4', state: 'back', status: 'Shipped - Returned to Seller' }),
+      l({ order: 'A5', item: 'i5', state: 'back', status: 'Shipped - Returned to Seller' }),   // already received
+      l({ ch: 'NOON', order: 'N1', item: 'N1-1', sku: 'FC-BUN3-BR1-BGR-L', state: 'back', status: 'CIR' }),
+      l({ ch: 'NOON', order: 'N2', item: 'N2-1', sku: 'FC-BUN3-BR1-BGR-L', state: 'back', status: 'Could Not Be Delivered' }),
+      l({ order: 'A6', item: 'i6', state: 'back', status: 'Shipped - Returned to Seller' }),   // never posted (code not confirmed): nothing to wait for
+    ];
+    const refunds = parseRefund([
+      ['Order ID', 'Return request date', 'Tracking ID', 'Merchant SKU', 'Return quantity', 'Return type', 'Return reason'],
+      ['A1', '9-Nov-26', 'AEG1', 'FC-BND5-BR1-BWBRG-Large', '1', 'C-Returns', 'size'],
+      ['A1', '11-Nov-26', '', 'FC-BND5-BR1-BWBRG-Large', '1', 'Amazon CS', 'size'],
+      ['A1', '16-Nov-26', 'AEG2', 'FC-BND5-BR1-BWBRG-Large', '1', 'Amazon CS', 'size'],
+      ['A2', '7-Dec-26', 'AEG3', 'FC-BND5-BR1-BWBRG-Large', '1', 'C-Returns', 'smaller'],
+      ['A3', '7-Dec-26', '', 'FC-BND5-BR1-BWBRG-Large', '1', 'Amazon CS', 'refund'],
+    ]);
+    const posts = new Map([post('AMAZON|i1', 1), post('AMAZON|i2', 2), post('AMAZON|i3', 1), post('AMAZON|i4', 1), post('AMAZON|i5', 1, { how: 'received', doc: 'MKR-0001', at: '', by: 'x', pieces: [], note: '' }), post('NOON|N1-1', 1), post('NOON|N2-1', 1)]);
+    const ex = expectedReturns(lines, refunds, posts);
+    const byId = Object.fromEntries(ex.map((x) => [x.id, x]));
+    expect(Object.keys(byId).sort()).toEqual(['AMAZON|i1', 'AMAZON|i2', 'AMAZON|i4', 'NOON|N1-1', 'NOON|N2-1']);
+    expect(byId['AMAZON|i1']).toMatchObject({ kind: 'customer', qty: 1, of: 1 });
+    expect(byId['AMAZON|i2']).toMatchObject({ kind: 'customer', qty: 1, of: 2, pieces: [{ sku: 'BR1-BLK-L', qty: 1 }, { sku: 'BR1-WHT-L', qty: 1 }] });
+    expect(byId['AMAZON|i4'].kind).toBe('rto');
+    expect(byId['NOON|N1-1'].kind).toBe('customer');
+    expect(byId['NOON|N2-1'].kind).toBe('rto');
   });
 });

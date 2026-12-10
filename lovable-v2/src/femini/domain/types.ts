@@ -81,6 +81,8 @@ export interface Snapshot {
   settles: import('./settle').Settlement[];
   /** what each Amazon / noon code is made of */
   recipes: import('./market').Recipe[];
+  /** Amazon / noon sheet lines and what the stock did with them */
+  mkposts: import('./market').MkPost[];
   closes: DayClose[];
   autoClose: boolean;
   lastBackup: string | null;

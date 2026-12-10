@@ -30,6 +30,7 @@ final class Permissions
         'FSD' => 'internal', 'CLN' => 'internal', 'LOS' => 'internal', 'SHP' => 'ship', 'SRT' => 'ship',
         'CNT' => 'count', 'CXL' => 'cancel', 'SWP' => 'count',
         'HLD' => 'internal', 'MOV' => 'internal',
+        'MKS' => 'scan', 'MKR' => 'returns',
     ];
 
     public const DEFAULT_ROLES = [

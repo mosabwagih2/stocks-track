@@ -131,6 +131,9 @@ there. `php-app/tests/` has the PHP test scripts (run on a server with PHP).
 | «تقفيل يوم المخزن» (orders by the day they left, money from any settlement day) | `domain/warehouseDay.ts`, `components/WarehouseDay.tsx`, Insights tab `whday` |
 | Linking unlinked pickup lines (order card and scan upload) | `components/OrderSheets.tsx` `LinkLines` |
 | Scan upload blocked when stock would go negative (buttons to size swap / count) | `components/OrderSheets.tsx` `UploadSheet` (`neg`) |
+| Amazon / noon from the sales sheet (Apps Script → `GET /api/market/sheets`, cron `tools/market-refresh.php` every 10 min, `market` in config.php) | `domain/market.ts`, `hooks/market.ts`, `components/Market.tsx`, `php-app/app/src/Market/SalesSheet.php` |
+| Marketplace codes confirmed once per channel (recipes, collection `mkrec`) | `RecipeSheet` in `components/Market.tsx`, `repo.saveRecipe` |
+| Marketplace exits posted automatically (doc `MKS`, READY→EXT_CH, one `mkpost` row per sheet line so nothing posts twice) and returns received by hand (doc `MKR`, EXT_CH→READY/DIRTY/SCRAP). These two types do NOT go through `buildOp`; they have no reversal (the scan/receipt/return reversals check their own type) | `repo.postMarketShip` / `receiveMarketReturn` / `closeMarketReturn` in `data/memory.ts`, `useMarketAutoPost` mounted in `components/Shell.tsx` |
 
 ## 6. Open items
 - «شيل المخزون اللون» (item 3 of an earlier list) is waiting for the owner to explain it.
