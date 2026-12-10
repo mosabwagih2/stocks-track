@@ -74,7 +74,7 @@ describe('recipes and demand', () => {
   const r = (ch: 'AMAZON' | 'NOON', family: string, versions: Recipe['versions']): Recipe => ({ id: recipeId(ch, family), ch, family, versions });
   const v = (from: string, lines: Recipe['versions'][0]['lines']) => ({ from, lines, by: 'Mosab', at: '' });
   const skus = new Set(['PAN3-BLK-L', 'PAN3-WHT-L', 'PAN3-BEG-L', 'PAN3-RED-L', 'PAN3-GRY-L', 'SH1-GRY-L']);
-  const line = (o: Partial<import('./market').MkLine>) => ({ ch: 'AMAZON' as const, order: 'o', item: 'i', sku: '', family: 'FC-BND5-PAN3-BWBRG', size: 'L', qty: 1, state: 'done' as const, status: '', date: '2026-12-08', title: '', ...o });
+  const line = (o: Partial<import('./market').MkLine>) => ({ ch: 'AMAZON' as const, order: 'o', item: 'i', sku: '', family: 'FC-BND5-PAN3-BWBRG', size: 'L', qty: 1, state: 'done' as const, status: '', date: '2026-12-08', shipped: '', title: '', ...o });
 
   it('picks the version by the order day', () => {
     const rec = r('AMAZON', 'X', [v('', [{ model: 'A', color: 'BLK', qty: 1 }]), v('2026-12-01', [{ model: 'B', color: 'BLK', qty: 1 }])]);
@@ -108,7 +108,7 @@ describe('recipes and demand', () => {
 describe('each channel on its own', () => {
   it('counts orders (not lines) per channel in the period', async () => {
     const { channelCounts, recipeId } = await import('./market');
-    const l = (o: Partial<import('./market').MkLine>) => ({ ch: 'AMAZON' as const, order: 'A1', item: 'i', sku: '', family: 'F', size: 'L', qty: 1, state: 'done' as const, status: '', date: '2026-12-05', title: '', ...o });
+    const l = (o: Partial<import('./market').MkLine>) => ({ ch: 'AMAZON' as const, order: 'A1', item: 'i', sku: '', family: 'F', size: 'L', qty: 1, state: 'done' as const, status: '', date: '2026-12-05', shipped: '', title: '', ...o });
     const c = channelCounts([
       l({}), l({ qty: 2 }),                                  // one Amazon order, two lines of a 5-piece code: 15 pieces
       l({ order: 'A2', state: 'cancel' }),                   // cancelled: not an order
@@ -127,7 +127,7 @@ describe('stock moves from the sheet', () => {
     const { toShip, recipeId, sumPieces } = await import('./market');
     const rec = { id: recipeId('AMAZON', 'FC-BND3-SH1-BGR'), ch: 'AMAZON' as const, family: 'FC-BND3-SH1-BGR', versions: [{ from: '', lines: [{ model: 'SH1', color: 'BLK', qty: 1 }, { model: 'SH1', color: 'GRY', qty: 1 }, { model: 'SH1', color: 'RED', qty: 1 }], by: 'x', at: '' }] };
     const recs = new Map([[rec.id, rec]]);
-    const l = (o: Partial<import('./market').MkLine>) => ({ ch: 'AMAZON' as const, order: 'A1', item: 'i1', sku: 'FC-BND3-SH1-BGR-L', family: 'FC-BND3-SH1-BGR', size: 'L', qty: 1, state: 'done' as const, status: '', date: '2026-12-01', title: '', ...o });
+    const l = (o: Partial<import('./market').MkLine>) => ({ ch: 'AMAZON' as const, order: 'A1', item: 'i1', sku: 'FC-BND3-SH1-BGR-L', family: 'FC-BND3-SH1-BGR', size: 'L', qty: 1, state: 'done' as const, status: '', date: '2026-12-01', shipped: '', title: '', ...o });
     const has = (id: string) => /^SH1-(BLK|GRY|RED)-L$/.test(id);
     const r = toShip([l({}), l({ item: 'i2', qty: 2, state: 'back' }), l({ item: 'i3', state: 'pending' }), l({ item: 'i4', state: 'cancel' }), l({ item: 'i5', family: 'FC-X' }), l({ item: 'i6', size: 'M' })], recs, new Set(['AMAZON|i1']), has);
     expect(r.ready.map((x) => x.id)).toEqual(['AMAZON|i2']);   // i1 posted before, i3 not out, i4 cancelled
@@ -138,7 +138,7 @@ describe('stock moves from the sheet', () => {
   });
   it('expected returns: never delivered, after delivery, partial, refund-only and repeated requests', async () => {
     const { expectedReturns, parseRefund } = await import('./market');
-    const l = (o: Partial<import('./market').MkLine>) => ({ ch: 'AMAZON' as const, order: 'A1', item: 'i1', sku: 'FC-BND5-BR1-BWBRG-Large', family: 'FC-BND5-BR1-BWBRG', size: 'L', qty: 1, state: 'done' as const, status: 'Shipped - Delivered to Buyer', date: '2026-12-01', title: '', ...o });
+    const l = (o: Partial<import('./market').MkLine>) => ({ ch: 'AMAZON' as const, order: 'A1', item: 'i1', sku: 'FC-BND5-BR1-BWBRG-Large', family: 'FC-BND5-BR1-BWBRG', size: 'L', qty: 1, state: 'done' as const, status: 'Shipped - Delivered to Buyer', date: '2026-12-01', shipped: '', title: '', ...o });
     const post = (id: string, qty: number, ret: import('./market').MkPost['ret'] = null): [string, import('./market').MkPost] => [id, { id, ch: id.startsWith('NOON') ? 'NOON' : 'AMAZON', order: '', item: id.split('|')[1], code: '', date: '', qty, pieces: [{ sku: 'BR1-BLK-L', qty: 5 * qty }, { sku: 'BR1-WHT-L', qty: 5 * qty }].map((p) => ({ ...p, qty: p.qty / 5 })), doc: 'MKS-0001', at: '', ret }];
     const lines = [
       l({}),                                                                   // delivered, then a refund with a label, asked 3 times
@@ -167,5 +167,28 @@ describe('stock moves from the sheet', () => {
     expect(byId['AMAZON|i4'].kind).toBe('rto');
     expect(byId['NOON|N1-1'].kind).toBe('customer');
     expect(byId['NOON|N2-1'].kind).toBe('rto');
+  });
+});
+
+describe('per day, for the home page', () => {
+  it('orders and pieces per channel per day; the day flow with earlier orders still waiting', async () => {
+    const { marketDaily, marketDayFlow, recipeId } = await import('./market');
+    const rec = { id: recipeId('NOON', 'F'), ch: 'NOON' as const, family: 'F', versions: [{ from: '', lines: [{ model: 'SH1', color: 'BLK', qty: 3 }], by: '', at: '' }] };
+    const recs = new Map([[rec.id, rec]]);
+    const l = (o: Partial<import('./market').MkLine>) => ({ ch: 'NOON' as const, order: 'N1', item: 'N1-1', sku: 'F-L', family: 'F', size: 'L', qty: 1, state: 'out' as const, status: '', date: '2026-12-09', shipped: '2026-12-10', title: '', ...o });
+    const lines = [
+      l({}),                                                                                   // ordered the 9th, left the 10th
+      l({ order: 'N2', item: 'N2-1', date: '2026-12-10', shipped: '', state: 'pending' }),
+      l({ order: 'N3', item: 'N3-1', date: '2026-12-10', state: 'cancel' }),
+      l({ ch: 'AMAZON', order: 'A1', item: 'a1', family: 'G', date: '2026-12-10', shipped: '', state: 'done' }),   // Amazon: no shipping day, its order day stands in
+      l({ order: 'N4', item: 'N4-1', date: '2026-12-08', shipped: '', state: 'pending' }),    // earlier, still waiting
+      l({ order: 'N5', item: 'N5-1', date: '2026-12-01', shipped: '', state: 'pending' }),    // stale: the sheet was not refreshed
+    ];
+    const rows = marketDaily(lines, recs, '2026-12-09', 2);
+    expect(rows[0]).toMatchObject({ day: '2026-12-09', req: { NOON: 1, AMAZON: 0 }, pcs: { NOON: 3 }, ship: { NOON: 0 } });
+    expect(rows[1]).toMatchObject({ day: '2026-12-10', req: { NOON: 1, AMAZON: 1 }, ship: { NOON: 1, AMAZON: 1 }, shipPcs: { NOON: 3, AMAZON: 0 } });
+    const f = marketDayFlow(lines, recs, '2026-12-10');
+    expect(f.NOON).toMatchObject({ orders: 1, left: 0, waiting: 1, cancelled: 1, waitPieces: 3, older: 1, stale: 1 });
+    expect(f.AMAZON).toMatchObject({ orders: 1, left: 1, waiting: 0 });
   });
 });

@@ -26,6 +26,8 @@ export interface MkLine {
   qty: number; state: MkState; status: string;
   /** Cairo day of the order */
   date: string;
+  /** the day it left the warehouse when the sheet says (noon); '' when it does not (Amazon: the order day stands in) */
+  shipped: string;
   /** the product name on the channel (Amazon only) */
   title: string;
 }
@@ -196,7 +198,7 @@ export function parseAmazon(g: Grid): MkLine[] {
     const { family, size } = splitSku(sku);
     // a cancelled line has quantity 0; it still counts as one line that was cancelled
     const q = Math.max(0, Math.floor(Number(cell(r, ix.quantity)) || 0));
-    out.set(item, { ch: 'AMAZON', order, item, sku, family, size, qty: q || (state === 'cancel' ? 1 : 0), state, status: cell(r, ix['order-status']), date: iso ? cairoDay(iso) : '', title: cell(r, name) });
+    out.set(item, { ch: 'AMAZON', order, item, sku, family, size, qty: q || (state === 'cancel' ? 1 : 0), state, status: cell(r, ix['order-status']), date: iso ? cairoDay(iso) : '', shipped: '', title: cell(r, name) });
   }
   return [...out.values()].filter((l) => l.qty > 0 && l.date);
 }
@@ -212,7 +214,7 @@ export function parseNoon(g: Grid): MkLine[] {
     const order = item.replace(/-\d+$/, '');
     const { family, size } = splitSku(sku);
     const status = cell(r, ix.status);
-    out.set(item, { ch: 'NOON', order, item, sku, family, size, qty: 1, state: noonState(status, cell(r, shipped)), status, date: mdy(cell(r, ix.order_timestamp)), title: '' });
+    out.set(item, { ch: 'NOON', order, item, sku, family, size, qty: 1, state: noonState(status, cell(r, shipped)), status, date: mdy(cell(r, ix.order_timestamp)), shipped: mdy(cell(r, shipped)), title: '' });
   }
   return [...out.values()].filter((l) => l.date);
 }
@@ -431,4 +433,65 @@ export function expectedReturns(lines: MkLine[], refunds: RefundRow[], posts: Ma
     add(l, 'customer', r.qty, 'Refund', r.requested, r.reason);
   }
   return [...out.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// ---------------------------------------------------------------- per day, for the home page
+
+/** one order of a channel: its lines, and the state most of them are in */
+interface MkOrder { ch: Channel; order: string; date: string; shipped: string; state: MkState; lines: MkLine[] }
+function ordersOf(lines: MkLine[]): MkOrder[] {
+  const m = new Map<string, MkLine[]>();
+  for (const l of lines) { const k = `${l.ch}|${l.order}`; m.set(k, [...(m.get(k) ?? []), l]); }
+  return [...m.values()].map((ls) => {
+    const n: Partial<Record<MkState, number>> = {}; for (const l of ls) n[l.state] = (n[l.state] ?? 0) + 1;
+    const state = (Object.entries(n) as [MkState, number][]).sort((a, b) => b[1] - a[1])[0][0];
+    return { ch: ls[0].ch, order: ls[0].order, date: ls[0].date, shipped: ls.find((l) => l.shipped)?.shipped ?? '', state, lines: ls };
+  });
+}
+/** catalog pieces of some lines by their confirmed recipe (codes not confirmed yet count nothing) */
+function piecesOfLines(ls: MkLine[], recipes: Map<string, Recipe>) {
+  let n = 0; for (const l of ls) { if (l.state === 'cancel') continue; const v = versionFor(recipes.get(recipeId(l.ch, l.family)), l.date); if (v) n += piecesOf(v.lines) * l.qty; }
+  return n;
+}
+
+export interface MkDayRow { day: string; req: Record<Channel, number>; pcs: Record<Channel, number>; ship: Record<Channel, number>; shipPcs: Record<Channel, number> }
+/**
+ * Orders asked (by order day) and orders that left (noon: the day it was shipped; Amazon: its order day, the sheet has no
+ * shipping day) per channel for each day from `from`, `days` days. Cancelled orders count nowhere.
+ */
+export function marketDaily(lines: MkLine[], recipes: Map<string, Recipe>, from: string, days: number): MkDayRow[] {
+  const z = () => ({ AMAZON: 0, NOON: 0 });
+  const rows = new Map<string, MkDayRow>();
+  for (let i = 0; i < days; i++) { const day = new Date(Date.parse(from + 'T00:00:00Z') + i * 864e5).toISOString().slice(0, 10); rows.set(day, { day, req: z(), pcs: z(), ship: z(), shipPcs: z() }); }
+  for (const o of ordersOf(lines)) {
+    if (o.state === 'cancel') continue;
+    const p = piecesOfLines(o.lines, recipes);
+    const r = rows.get(o.date); if (r) { r.req[o.ch]++; r.pcs[o.ch] += p; }
+    if (LEFT.includes(o.state)) { const s = rows.get(o.shipped || o.date); if (s) { s.ship[o.ch]++; s.shipPcs[o.ch] += p; } }
+  }
+  return [...rows.values()];
+}
+
+export interface MkDayFlow {
+  /** orders of that day (not cancelled), how many left, how many still wait, how many were cancelled, and their pieces */
+  orders: number; left: number; waiting: number; cancelled: number; pieces: number; leftPieces: number; waitPieces: number;
+  /** orders of earlier days still waiting to leave (recent ones: older than 3 days are counted as a sheet not refreshed) */
+  older: number; olderPieces: number; stale: number;
+}
+/** what each channel did on one day, for the "today" flow */
+export function marketDayFlow(lines: MkLine[], recipes: Map<string, Recipe>, day: string): Record<Channel, MkDayFlow> {
+  const staleFrom = new Date(Date.parse(day + 'T00:00:00Z') - 3 * 864e5).toISOString().slice(0, 10);
+  const out = {} as Record<Channel, MkDayFlow>;
+  for (const ch of MK_CHANNELS) out[ch] = { orders: 0, left: 0, waiting: 0, cancelled: 0, pieces: 0, leftPieces: 0, waitPieces: 0, older: 0, olderPieces: 0, stale: 0 };
+  for (const o of ordersOf(lines)) {
+    const f = out[o.ch]; const p = piecesOfLines(o.lines, recipes);
+    if (o.date === day) {
+      if (o.state === 'cancel') { f.cancelled++; continue; }
+      f.orders++; f.pieces += p;
+      if (o.state === 'pending') { f.waiting++; f.waitPieces += p; } else { f.left++; f.leftPieces += p; }
+    } else if (o.date < day && o.state === 'pending') {
+      if (o.date >= staleFrom) { f.older++; f.olderPieces += p; } else f.stale++;
+    }
+  }
+  return out;
 }

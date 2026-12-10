@@ -3,6 +3,8 @@ import { DateField } from '@/femini/components/DateField';
 import { dayClosed } from '@/femini/domain/reports';
 import { useMemo, useState } from 'react';
 import { MarketWaiting } from '@/femini/components/Market';
+import { useMarketData } from '@/femini/hooks/market';
+import { marketDaily, marketDayFlow, MK_NAME, type Channel, type Recipe } from '@/femini/domain/market';
 import { useNavigate } from '@/femini/router';
 import { AlertTriangle, Info, Upload, ArrowDownToLine, Shuffle, ChevronRight, ChevronLeft, LockKeyhole, XCircle } from 'lucide-react';
 import { useAct, useDerived } from '@/femini/hooks/data';
@@ -31,6 +33,9 @@ import { DayCloseReport } from '@/femini/components/DayCloseReport';
 import { Deferred } from '@/femini/components/Deferred';
 
 type FlowKey = 'all' | 'done' | 'wait' | 'blocked' | 'older';
+type ChanPick = 'ALL' | 'VENDOOR' | 'AMAZON' | 'NOON';
+const CHANS: [ChanPick, string][] = [['ALL', 'الكل'], ['VENDOOR', 'فيندور'], ['AMAZON', 'أمازون'], ['NOON', 'نون']];
+const CHAN_NAMES: Record<ChanPick, [string, string]> = { ALL: ['المطلوب (كل القنوات)', 'خرج (كل القنوات)'], VENDOOR: ['المطلوب (بيك أب)', 'تم الشحن (الإسكان)'], AMAZON: ['طلبات أمازون', 'خرج لأمازون'], NOON: ['طلبات نون', 'خرج لنون'] };
 
 function FlowSheet({ d, w, orders, onClose, onOrder }: { d: Derived; w: FlowKey; orders: Order[]; onClose: () => void; onOrder: (ref: string) => void }) {
   const nav = useNavigate();
@@ -84,6 +89,19 @@ export default function Today() {
   const [range, setRangeState] = useState<number>(() => { try { return Number(localStorage.getItem('femini-today-range')) || 14; } catch { return 14; } });
   const setRange = (v: string) => { setRangeState(Number(v)); try { localStorage.setItem('femini-today-range', v); } catch { /* private mode */ } };
   const daily = useDaily(d, range);
+  // Amazon and noon from the sales sheet, beside the shop's pickups: which channel the orders chart shows
+  const mk = useMarketData();
+  const [chan, setChanState] = useState<ChanPick>(() => { try { const v = localStorage.getItem('femini-today-chan'); return (CHANS.some(([k]) => k === v) ? v : 'ALL') as ChanPick; } catch { return 'ALL'; } });
+  const setChan = (v: ChanPick) => { setChanState(v); try { localStorage.setItem('femini-today-chan', v); } catch { /* private mode */ } };
+  const recipes = useMemo(() => new Map<string, Recipe>((d?.snap.recipes ?? []).map((r) => [r.id, r])), [d]);
+  const mkDaily = useMemo(() => (d && mk.data ? marketDaily(mk.data.lines, recipes, addDays(d.today, -(range - 1)), range) : null), [d, mk.data, recipes, range]);
+  const chart = useMemo(() => daily.map((r, i) => {
+    const m = mkDaily?.[i]; const mm = (k: 'req' | 'pcs' | 'ship' | 'shipPcs', ch: Channel) => (m ? m[k][ch] : 0);
+    const c = mkDaily ? chan : 'VENDOOR';   // without the sheet, only the shop's orders
+    const pick = (k: 'req' | 'pcs' | 'ship' | 'shipPcs') => (c === 'VENDOOR' ? r[k] : c === 'AMAZON' || c === 'NOON' ? mm(k, c) : r[k] + mm(k, 'AMAZON') + mm(k, 'NOON'));
+    return { day: r.day, req: pick('req'), pcs: pick('pcs'), ship: pick('ship'), shipPcs: pick('shipPcs'), v: r, m };
+  }), [daily, mkDaily, chan]);
+  const mkFlow = useMemo(() => (d && mk.data ? marketDayFlow(mk.data.lines, recipes, date || d.today) : null), [d, mk.data, recipes, date]);
   const [stockRange, setStockRangeState] = useState<number>(() => { try { return Number(localStorage.getItem('femini-stock-range')) || 14; } catch { return 14; } });
   const setStockRange = (v: string) => { setStockRangeState(Number(v)); try { localStorage.setItem('femini-stock-range', v); } catch { /* private mode */ } };
   const stockDaily = useStockDaily(d, stockRange);
@@ -155,7 +173,7 @@ export default function Today() {
         {backupDue(d.snap.lastBackup) && <Alert tone="warn" className="flex flex-wrap items-center justify-between gap-2"><span>{d.snap.lastBackup ? 'مرّ أكثر من أسبوع على آخر نسخة احتياطية؛ حان وقت نسخة حديثة.' : 'لم تؤخذ نسخة احتياطية بعد؛ احمِ شغلك بنسخة الآن.'}</span><Button size="sm" onClick={()=>nav('/settings')}>النسخ الاحتياطي</Button></Alert>}
         {!historical && <MarketWaiting d={d} onOpen={() => nav('/insights?tab=market')} />}
         {dayClosed(d.snap,selected) && <Alert>اليوم مقفول؛ لا يمكن تسجيل عمليات بتاريخ هذا اليوم قبل فتحه من التقرير.</Alert>}
-        <Card title="تدفق اليوم" hint="البيك أب هو الطلب. الخصم من المخزون يتم عند الشحن بالإسكان فقط.">
+        <Card title="تدفق اليوم" hint="فيندور: البيك أب هو الطلب والخصم بالإسكان. أمازون ونون: من شيت المبيعات، والخصم لما الشيت يقول إن الأوردر خرج.">
           {/* always there, also on a new day with no pickup yet: what is still waiting from earlier days */}
           <div className={cn('grid gap-3', total ? 'mb-4 grid-cols-2 md:grid-cols-5' : 'mb-2 grid-cols-1 sm:grid-cols-2 md:grid-cols-5')}>
             <Kpi label="متأخر من أيام سابقة" value={fmt(x.older.length)} sub={x.older.length ? `${fmt(x.pcs(x.older))} قطعة · من ${dmy(x.oldDay)}${x.olderBlk.length ? ` · ${x.olderBlk.length} متوقف` : ''}` : 'مفيش حاجة متأخرة'} tone={x.olderBlk.length ? 'crit' : x.older.length ? 'warn' : 'good'} onClick={x.older.length ? () => setFlow('older') : undefined}>{x.olderDays.length > 1 && <Sparkline data={x.olderDays.map((k) => x.olderBy[k])} labels={x.olderDays} color={C.scrap} />}</Kpi>
@@ -175,12 +193,28 @@ export default function Today() {
               <div className="mt-3 grid gap-1">{x.pickups.map((p) => { const po = x.orders.filter((o) => o.pickupId === p.id); return <div key={p.id} className="flex justify-between rounded-lg px-2 py-1.5 hover:bg-lav"><span><b>{p.label}</b> <span className="text-muted">· {channelName(p.channel)}</span></span><span><span className="num">{po.filter((o) => o.status === 'shipped').length}</span> من <span className="num">{po.length}</span> مشحون</span></div>; })}</div>
             </>
           )}
+          {mkFlow && <div className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-2">
+            {(['AMAZON', 'NOON'] as Channel[]).map((ch) => { const f = mkFlow[ch]; return (
+              <button key={ch} type="button" onClick={() => nav('/insights?tab=market')} className="rounded-2xl border border-line p-3 text-start transition-colors hover:bg-lav">
+                <div className="flex items-center justify-between gap-2"><Pill tone={ch === 'AMAZON' ? 'warn' : 'info'}>{MK_NAME[ch]}</Pill><span className="text-xs text-muted">{historical ? 'طلبات اليوم ده' : 'طلبات النهارده'}</span></div>
+                <div className="mt-2 flex items-baseline gap-2"><b className="num text-3xl">{fmt(f.orders)}</b><span className="text-sm text-muted">أوردر · {fmt(f.pieces)} قطعة</span></div>
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs"><span className="text-ready">خرج {fmt(f.left)}</span><span className={f.waiting ? 'text-warn' : 'text-muted'}>لسه ماخرجش {fmt(f.waiting)}</span>{f.cancelled > 0 && <span className="text-muted">ملغي {fmt(f.cancelled)}</span>}</div>
+                {f.older > 0 && <div className="mt-1 text-xs text-warn">من أيام سابقة لسه ماخرجش: {fmt(f.older)} أوردر · {fmt(f.olderPieces)} قطعة</div>}
+                {f.stale > 0 && <div className="mt-1 text-xs text-muted">{fmt(f.stale)} أوردر «ماخرجش» من أكتر من 3 أيام: حدّث التقرير في الشيت</div>}
+              </button>
+            ); })}
+          </div>}
         </Card>
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           <div className="grid content-start gap-4">
           <Deferred minHeight={400}>
-          <Card title="حركة الأوردرات والشحن" action={<div className="flex flex-wrap gap-2"><Seg value={metric} onChange={setMetric} options={[['orders', 'أوردرات'], ['pieces', 'قطع']]} /><Seg label="الفترة" value={String(range)} onChange={setRange} options={DAYS} /></div>}>
-            <FlowArea data={daily} metric={metric} />
+          <Card title="حركة الأوردرات والشحن" hint={chan === 'VENDOOR' ? undefined : 'أمازون ونون بيوم الطلب؛ الخروج: نون بيوم الشحن، وأمازون بيوم الطلب (الشيت مفيهوش يوم الشحن). القطع من التركيبات المتأكدة بس.'} action={<div className="flex flex-wrap gap-2"><Seg label="القناة" value={chan} onChange={setChan} options={mk.data ? CHANS : CHANS.slice(0, 2)} /><Seg value={metric} onChange={setMetric} options={[['orders', 'أوردرات'], ['pieces', 'قطع']]} /><Seg label="الفترة" value={String(range)} onChange={setRange} options={DAYS} /></div>}>
+            <FlowArea data={chart} metric={metric} names={CHAN_NAMES[mk.data ? chan : 'VENDOOR']} extra={chan === 'ALL' && mk.data ? (row) => {
+              const k = metric === 'orders' ? 'req' : 'pcs';
+              const v = row ? row.v[k] : chart.reduce((a, r) => a + r.v[k], 0);
+              const m = (ch: Channel) => (row ? (row.m ? row.m[k][ch] : 0) : chart.reduce((a, r) => a + (r.m ? r.m[k][ch] : 0), 0));
+              return [{ name: 'فيندور', value: v, color: C.muted }, { name: 'أمازون', value: m('AMAZON'), color: C.dirty }, { name: 'نون', value: m('NOON'), color: C.factory }];
+            } : undefined} />
           </Card>
           </Deferred>
           <Deferred minHeight={320}>
