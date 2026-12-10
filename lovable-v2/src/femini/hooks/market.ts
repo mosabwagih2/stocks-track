@@ -28,10 +28,10 @@ async function load(fresh: boolean): Promise<MarketData> {
   return { at: body.at ?? new Date().toISOString(), lines: parseMarket(body) };
 }
 
-/** Amazon and noon sales from the sheet (kept 10 minutes; the refresh button asks the server to read it again). */
+/** Amazon and noon sales from the sheet. The server reads it every 10 minutes (cron); an open page asks for that copy every 10 minutes too. */
 export function useMarketData() {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: MARKET_KEY, queryFn: () => load(false), staleTime: 10 * 60_000, retry: (n, e) => !(e instanceof MarketNotSet) && n < 1, refetchOnWindowFocus: false });
+  const q = useQuery({ queryKey: MARKET_KEY, queryFn: () => load(false), staleTime: 10 * 60_000, refetchInterval: 10 * 60_000, retry: (n, e) => !(e instanceof MarketNotSet) && n < 1, refetchOnWindowFocus: false });
   const refresh = async () => { const data = await load(true); qc.setQueryData(MARKET_KEY, data); return data; };
   return { ...q, refresh };
 }

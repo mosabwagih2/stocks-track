@@ -103,3 +103,11 @@ php tools/import_backup.php /path/to/femini-backup-2026-11-05.json admin
 | الرفع بيفشل لملفات كبيرة | زوّد `upload_max_filesize` و`post_max_size` من Select PHP Version ← Options، و`app.max_upload` في config. |
 | الصور المصغّرة مش بتظهر | فعّل إضافة `gd`. |
 | الساعة غلط | `app.timezone` في config (الافتراضي `Africa/Cairo`). |
+
+## 8) مبيعات أمازون ونون (شيت المبيعات)
+- في `config.php`: `'market' => ['url' => 'لينك Apps Script اللي بيخلص بـ /exec', 'key' => 'نفس كلمة السر اللي في السكريبت']`.
+- cPanel ← **Cron Jobs**، كل 10 دقايق (السيرفر بيقرا الشيت حتى لو محدش فاتح الموقع):
+  ```
+  */10 * * * * /usr/local/bin/php /home/whynaqgj/stocks-track/php-app/tools/market-refresh.php >/dev/null 2>&1
+  ```
+- من غير `market` في الإعدادات السكريبت مش بيعمل حاجة. لو الكرون وقف، الصفحة بتقرا الشيت بنفسها لما النسخة تبقى أقدم من 10 دقايق.
