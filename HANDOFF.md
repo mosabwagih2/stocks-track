@@ -136,6 +136,9 @@ there. `php-app/tests/` has the PHP test scripts (run on a server with PHP).
 | Amazon / noon from the sales sheet (Apps Script → `GET /api/market/sheets`, cron `tools/market-refresh.php` every 10 min, `market` in config.php) | `domain/market.ts`, `hooks/market.ts`, `components/Market.tsx`, `php-app/app/src/Market/SalesSheet.php` |
 | Marketplace codes confirmed once per channel (recipes, collection `mkrec`) | `RecipeSheet` in `components/Market.tsx`, `repo.saveRecipe` |
 | Marketplace exits posted automatically (doc `MKS`, READY→EXT_CH, one `mkpost` row per sheet line so nothing posts twice) and returns received by hand (doc `MKR`, EXT_CH→READY/DIRTY/SCRAP). These two types do NOT go through `buildOp`; they have no reversal (the scan/receipt/return reversals check their own type) | `repo.postMarketShip` / `receiveMarketReturn` / `closeMarketReturn` in `data/memory.ts`, `useMarketAutoPost` mounted in `components/Shell.tsx` |
+| Whole demand (shop + Amazon + noon) in the shared data: `d.rateAll`, `d.openAll`, `d.pullAll` (stock page, item card, Today's low, model order, catalog removal, alerts, decisions); `d.velocity` / `d.demand` / `d.pull` stay the shop's | `hooks/data.tsx` (reads the sheet through `hooks/marketSource.ts`), `insights-tools.ts` `shopRates` |
+| Who shipped Amazon / noon: an order that left on a day counts for the person who scanned the shop's orders that day; two people or nobody → the supervisor (Abdallah). noon by its shipping day, Amazon by its order day | `domain/market.ts` `marketShippers` / `scannersOf`, `d.mkShippers`; Today's team, Insights team, day close report, Team › أوردرات الفريق |
+| Server daily shortage report counts Amazon / noon with the app's rules | `php-app/app/src/Market/MarketDemand.php`, `Ops/Tick.php` `shortages` |
 
 | **Operations features (server edition only, `php-app/app/src/Ops/`, routes in `public/api/index.php`, `Controllers/OpsController.php`)** | |
 | Notices (bell, Telegram, phone push) | `Ops/Notify.php` (`notices` table, dedupe), `Ops/Telegram.php`, `Ops/WebPush.php` (VAPID + aes128gcm, no packages), `public/sw.js`; app: `components/Notifications.tsx`, `components/OpsSettings.tsx` |
@@ -156,6 +159,7 @@ there. `php-app/tests/` has the PHP test scripts (run on a server with PHP).
 - A push to the live branch also deploys: cPanel's Git pull through the UAPI (`VersionControl/update`), waits for
   `/api/health` to report the new commit, then applies database updates (`/api/deploy/migrate`). It needs the GitHub
   secrets `CPANEL_HOST`, `CPANEL_USER`, `CPANEL_TOKEN`, `DEPLOY_KEY` (environment `live`); without them it only prints a notice.
+  The four secrets are set (2026-12-11); `deploy.key` is in the server's config.php. A failed check never deploys.
 - Work goes on a branch first (e.g. `features/ops-upgrade`); merge to `add-lovable-v2` only with the owner's OK.
 
 ## 7. Open items
