@@ -3,7 +3,7 @@ import { Notifications } from '@/femini/components/Notifications';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { whenIdle } from '@/femini/components/Deferred';
-import { BarChart3, Boxes, ClipboardList, FileText, Package, ReceiptText, Search, Settings as Cog, LayoutGrid, Menu, PanelRightClose, PanelRightOpen, UserCheck, X } from 'lucide-react';
+import { AlarmClock, BarChart3, Boxes, ClipboardList, FileText, Package, ReceiptText, Search, Settings as Cog, LayoutGrid, Menu, PanelRightClose, PanelRightOpen, UserCheck, X } from 'lucide-react';
 import { serverEdition } from '@/femini/data';
 import { CommandPalette, openPalette } from '@/femini/components/CommandPalette';
 import { useActivityReport } from '@/femini/components/ActivityReport';
@@ -29,8 +29,10 @@ const NAV = [
 /** server edition only: pages that need the server (php-app/app/src/Ops) */
 // the decisions sit on top of Insights' summary, tickets are a tab of Orders, and the ledger a tab of Files
 const TEAM_NAV = { to: '/team', label: 'الحضور والفريق', icon: UserCheck } as const;
+/** open orders from an earlier pickup, with their number always in view (the same list as Today's «متأخر من أيام سابقة») */
+const LATE_NAV = { to: '/late', label: 'أوردرات متأخرة', icon: AlarmClock } as const;
 type NavItem = { to: string; label: string; icon: typeof TEAM_NAV.icon };
-const MENU: NavItem[] = serverEdition ? NAV.filter((n) => n.to !== '/ledger').flatMap((n): NavItem[] => (n.to === '/files' ? [TEAM_NAV, n] : [n])) : [...NAV];
+const MENU: NavItem[] = serverEdition ? NAV.filter((n) => n.to !== '/ledger').flatMap((n): NavItem[] => (n.to === '/files' ? [TEAM_NAV, n] : n.to === '/' ? [n, LATE_NAV] : [n])) : [...NAV];
 
 export default function Shell({ children }: { children: ReactNode }) {
   useEffect(() => startAccount(), []);   // the signed-in account's name is who did each operation
@@ -79,6 +81,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   const badge: Record<string, number> = {};
   if (d) {
     badge['/orders'] = d.blocked.size;
+    badge['/late'] = d.late.length;
     badge['/stock'] = d.snap.skus.filter((s) => qty(d.snap.balances, s.id, 'READY') < 0).length;
   }
   return (

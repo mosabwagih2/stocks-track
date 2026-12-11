@@ -69,7 +69,7 @@ function FlowSheet({ d, w, orders, onClose, onOrder }: { d: Derived; w: FlowKey;
             <TableWrap><table className="text-sm"><thead><tr><th className={th}>الصنف</th><th className={th}>جاهز</th><th className={th}>{w === 'blocked' || w === 'older' ? 'ناقص' : 'مطلوب'}</th><th className={th}>أوردرات</th></tr></thead>
               <tbody>{byVariant.map(([s, e]) => <tr key={s}><td className={td}>{skuLabel(d.skuMap, s)}</td><td className={td + ' font-mono'}>{fmt(qty(d.snap.balances, s, 'READY'))}</td><td className={td}>{w === 'blocked' || w === 'older' ? <Pill tone="crit">{e.q}</Pill> : <span className="font-mono">{e.q}</span>}</td><td className={td + ' font-mono'}>{e.n}</td></tr>)}</tbody></table></TableWrap>
           )}
-          <Button onClick={() => { onClose(); nav(w === 'older' ? '/orders?f=wait' : '/orders'); }}>عرضها في صفحة الأوردرات</Button>
+          <Button onClick={() => { onClose(); nav(w === 'older' ? '/late' : '/orders'); }}>{w === 'older' ? 'صفحة الأوردرات المتأخرة' : 'عرضها في صفحة الأوردرات'}</Button>
         </>
       )}
     </Sheet>
@@ -114,7 +114,7 @@ export default function Today() {
     const done = orders.filter((o) => o.status === 'shipped'); const open = orders.filter((o) => o.status === 'open');
     const blk = open.filter((o) => d.blocked.has(o.ref)); const wait = open.filter((o) => !d.blocked.has(o.ref));
     const pcs = (a: Order[]) => a.reduce((s, o) => s + o.lines.length, 0);
-    const older = d.open.filter((o) => (d.pickupDate.get(o.pickupId) ?? d.today) < d.today);
+    const older = d.late;   // the same list as the side menu's «أوردرات متأخرة» and /late
     const oldDay = older.map((o) => d.pickupDate.get(o.pickupId)!).sort()[0];
     const olderBy: Record<string, number> = {}; for (const o of older) { const k = d.pickupDate.get(o.pickupId)!; olderBy[k] = (olderBy[k] ?? 0) + 1; }
     const olderDays = Object.keys(olderBy).sort(); const olderBlk = older.filter((o) => d.blocked.has(o.ref));

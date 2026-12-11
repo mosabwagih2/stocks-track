@@ -43,3 +43,9 @@ export function findByCode(orders: Order[], code: string): Order | undefined {
   if (!c) return undefined;
   return orders.find((o) => o.ref.toLowerCase() === c || o.waybill.replace(/\s/g, '').toLowerCase() === c);
 }
+
+/** Open orders whose pickup day is before `today` (late), the oldest pickup first, then by order code. Pure. */
+export function lateOrders(open: Order[], pickupDate: Map<string, string>, today: string): Order[] {
+  const day = (o: Order) => pickupDate.get(o.pickupId) ?? today;
+  return open.filter((o) => day(o) < today).sort((a, b) => day(a).localeCompare(day(b)) || a.ref.localeCompare(b.ref, 'en', { numeric: true }));
+}

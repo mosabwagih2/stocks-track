@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { repo } from '@/femini/data';
 import { useToast } from '@/femini/components/toast';
-import { allocate } from '@/femini/domain/orders';
+import { allocate, lateOrders } from '@/femini/domain/orders';
 import { addDays, cairoToday } from '@/femini/domain/dates';
 import { friendlyError } from '@/femini/data/errors';
 import type { Balances, Model, Order, Snapshot, Sku } from '@/femini/domain/types';
@@ -46,6 +46,8 @@ export interface Derived {
   /** orders the channel's settlement sheets say were collected (the money came), and returned per the courier */
   collected: Map<string, import('@/femini/domain/settle').Collected>; settleReturned: Map<string, string>;
   open: Order[];
+  /** open orders from a pickup before today (late), the oldest pickup first: Today's «متأخر من أيام سابقة», the side menu and /late */
+  late: Order[];
   blocked: ReturnType<typeof allocate>['blocked'];
   demand: Record<string, number>;
   /** pieces per day per sku over the last VELOCITY_DAYS days */
@@ -81,6 +83,7 @@ export function useDerived(): { d: Derived | null; isLoading: boolean; error: un
     const pickupDate = new Map(data.pickups.map((p) => [p.id, p.date]));
     const open = data.orders.filter((o) => o.status === 'open');
     const { blocked, demand } = allocate(open, data.pickups, data.balances);
+    const late = lateOrders(open, pickupDate, today);
     // withdrawal rate = pieces picked up in the last VELOCITY_DAYS days ÷ days from the first pickup in that window to today;
     // the model order (pull) still looks at the last 14 days
     const from = addDays(today, -13); const vFrom = addDays(today, -(VELOCITY_DAYS - 1)); const dset = new Set<string>(); const velocity: Record<string, number> = {}; const pull: Record<string, number> = {};
@@ -108,7 +111,7 @@ export function useDerived(): { d: Derived | null; isLoading: boolean; error: un
     const mkShippers = (a: string, b: string) => (lines.length ? marketShippers(lines, recipes, a, b, scanners, supervisor) : []);
     const modelOrder = orderModels(data.models.map((m) => m.code), pullAll, stockOf(data.skus, data.balances));
     const { collected, returned: settleReturned } = collectedOf(data.settles ?? []);
-    return { snap: data, today, skuMap, modelMap, orderMap, archivedOrders, pickupDate, collected, settleReturned, open, blocked, demand, velocity, velocityOK: days >= 3, days, modelsByPull, modelOrder, pull, rateAll, openAll, pullAll, mkOn: lines.length > 0, mkShippers, mkWindow: (a: string, b: string) => marketWindow(lines, a, b) };
+    return { snap: data, today, skuMap, modelMap, orderMap, archivedOrders, pickupDate, collected, settleReturned, open, late, blocked, demand, velocity, velocityOK: days >= 3, days, modelsByPull, modelOrder, pull, rateAll, openAll, pullAll, mkOn: lines.length > 0, mkShippers, mkWindow: (a: string, b: string) => marketWindow(lines, a, b) };
   }, [data, today, mk.data]);
   return { d, isLoading, error };
 }

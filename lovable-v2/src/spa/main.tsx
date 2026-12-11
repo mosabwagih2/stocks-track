@@ -19,6 +19,7 @@ import Insights from '@/femini/pages/Insights';
 import Files from '@/femini/pages/Files';
 import Settings from '@/femini/pages/Settings';
 import Team from '@/femini/pages/Team';
+import Late from '@/femini/pages/Late';
 import { serverEdition } from '@/femini/data';
 import { initInstall } from '@/femini/components/InstallApp';
 
@@ -46,7 +47,7 @@ const routeTree = root.addChildren([
   ...(serverEdition ? [createRoute({ getParentRoute: () => root, path: '/ledger', beforeLoad: () => { throw redirect({ href: '/files?tab=lg' }); } })] : [page('/ledger', Ledger, 'السجل')]),
   page('/insights', Insights, 'التحليلات'), page('/files', Files, 'الملفات'), page('/settings', Settings, 'الإعدادات'),
   // server-only pages (php-app/app/src/Ops)
-  page('/team', Team, 'الحضور والفريق'),
+  page('/team', Team, 'الحضور والفريق'), page('/late', Late, 'أوردرات متأخرة'),
   // old addresses (and links already sent in notifications): the decisions are on Insights, tickets in Orders, the ledger in Files
   createRoute({ getParentRoute: () => root, path: '/desk', beforeLoad: () => { throw redirect({ href: '/insights' }); } }),
   createRoute({ getParentRoute: () => root, path: '/tickets', beforeLoad: ({ location }) => { const q = new URLSearchParams(location.searchStr); q.set('tab', 'tickets'); throw redirect({ href: `/orders?${q}` }); } }),
