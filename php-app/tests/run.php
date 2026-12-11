@@ -19,7 +19,6 @@ use Femini\Database;
 UserRepository::create('admin', 'المدير', 'admin', 'Qx7-Lunar-Tide-91');
 UserRepository::create('packer', 'موظف شحن', 'pack', 'Rb4-Silver-Reed-62');
 UserRepository::create('sup', 'مشرف', 'sup', 'Mv9-Amber-Gate-35');
-UserRepository::create('factory', 'المصنع', 'factory', 'Fk2-Cotton-Loom-57');
 
 // ---- server
 $port = 8700 + random_int(0, 99);
@@ -585,6 +584,7 @@ ok('a supply-log entry written in the admin\'s name is refused', $s === 403 && $
 $packer->autoDoc = true;
 
 // ================= production orders (mfg): pickup makes the day's order, the factory only moves its state and writes notes
+UserRepository::create('factory', 'المصنع', 'factory', 'Fk2-Cotton-Loom-57');   // here, so the user counts above stay as they were
 $factory = new Client($port);
 ok('the factory logs in (role created by default)', $factory->login('factory', 'Fk2-Cotton-Loom-57') === 200);
 $mfgDay = date('Y-m-d');
