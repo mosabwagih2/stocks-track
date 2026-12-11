@@ -39,7 +39,7 @@ export function EventTable({ events, onOpen, showDate = false }: { events: DocEv
               <td className={td + ' whitespace-nowrap font-mono'}>{e.doc.replace(' (عكس)', '')}</td>
               <td className={td + ' whitespace-nowrap'}>{e.by}</td>
               <td className={td + ' whitespace-nowrap text-muted'}>{SHORT[e.from] ?? e.from} ← {SHORT[e.to] ?? e.to}</td>
-              <td className={td + ' num font-semibold'}>{fmt(e.pieces)}</td>
+              <td className={td + ' font-mono tabular-nums font-semibold'}>{fmt(e.pieces)}</td>
             </tr>
           );
         })}</tbody>

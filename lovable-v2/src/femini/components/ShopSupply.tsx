@@ -65,7 +65,7 @@ export function ShopSupplyView({ d, from, to }: { d: Derived; from: string; to: 
 
       {shops.length > 1 && <Card title="حسب المحل" hint="كل الوقت">
         <TableWrap><table className="text-sm"><thead><tr>{['المحل', 'اتورّد', 'مرتجع', 'الصافي', 'الصافي بسعر التوريد'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
-          <tbody>{shops.map(([s, v]) => <tr key={s}><td className={td}>{s}</td><td className={td + ' num'}>{fmt(v.out)}</td><td className={td + ' num'}>{fmt(v.back)}</td><td className={td + ' num font-semibold'}>{fmt(v.out - v.back)}</td><td className={td + ' num'}>{money(v.outValue - v.backValue)}</td></tr>)}</tbody></table></TableWrap>
+          <tbody>{shops.map(([s, v]) => <tr key={s}><td className={td}>{s}</td><td className={td + ' font-mono tabular-nums'}>{fmt(v.out)}</td><td className={td + ' font-mono tabular-nums'}>{fmt(v.back)}</td><td className={td + ' font-mono tabular-nums font-semibold'}>{fmt(v.out - v.back)}</td><td className={td + ' font-mono tabular-nums'}>{money(v.outValue - v.backValue)}</td></tr>)}</tbody></table></TableWrap>
       </Card>}
 
       {kpi && !openDoc && <Sheet title={kpi === 'out' ? 'التوريدات في الفترة' : kpi === 'back' ? 'المرتجعات في الفترة' : 'التوريد والمرتجع في الفترة'} onClose={() => setKpi(null)} wide>

@@ -43,10 +43,10 @@ export function TicketsPanel() {
               <tr key={t.id} className="cursor-pointer hover:bg-lav" onClick={() => setOpen(t.id)}>
                 <td className={td}><b className="num">{t.no}</b><div className="max-w-[260px] truncate text-xs text-muted">{t.title}</div></td>
                 <td className={td}>{data.types[t.type] ?? t.type}</td>
-                <td className={td + ' num text-xs'} dir="ltr">{t.refs.join(' ')}</td>
+                <td className={td + ' font-mono tabular-nums text-xs'} dir="ltr">{t.refs.join(' ')}</td>
                 <td className={td}>{data.follow[t.follow] ?? t.follow}</td>
                 <td className={td}>{t.ownerName}</td>
-                <td className={td + ' num text-xs'}>{fmtDateTime(t.updatedAt)}{t.status === 'open' && ageDays(t.updatedAt) >= 3 ? <> <Pill tone="warn">{ageDays(t.updatedAt)} يوم</Pill></> : null}</td>
+                <td className={td + ' font-mono tabular-nums text-xs'}>{fmtDateTime(t.updatedAt)}{t.status === 'open' && ageDays(t.updatedAt) >= 3 ? <> <Pill tone="warn">{ageDays(t.updatedAt)} يوم</Pill></> : null}</td>
                 <td className={td}>{t.status === 'open' ? <Pill tone="info">مفتوحة</Pill> : <Pill tone="good">{data.outcomes[t.outcome ?? ''] ?? 'مقفولة'}</Pill>}</td>
               </tr>))}
             </tbody>

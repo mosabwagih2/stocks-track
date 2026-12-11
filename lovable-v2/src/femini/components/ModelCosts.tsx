@@ -31,7 +31,7 @@ export function ModelCosts() {
       </div>
       <Button className="my-3" variant="primary" disabled={!ok} onClick={() => act(() => repo.setModelCosts(model, Number(price), Number(price)), 'تم حفظ سعر التوريد')}>حفظ السعر</Button>
       <TableWrap><table><thead><tr>{['الموديل', 'سعر التوريد'].map((h) => <th className={th} key={h}>{h}</th>)}</tr></thead>
-        <tbody>{rows.map(([code, c]) => <tr key={code}><td className={td}>{code}</td><td className={td + ' num'}>{fmt(supplyPrice(c))}</td></tr>)}</tbody></table></TableWrap>
+        <tbody>{rows.map(([code, c]) => <tr key={code}><td className={td}>{code}</td><td className={td + ' font-mono tabular-nums'}>{fmt(supplyPrice(c))}</td></tr>)}</tbody></table></TableWrap>
     </Card>
   );
 }

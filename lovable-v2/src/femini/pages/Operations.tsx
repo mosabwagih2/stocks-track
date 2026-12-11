@@ -287,7 +287,7 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet }: { d: Derived; hdr:
                     <tbody>{Object.entries(cnt).map(([sku, n]) => {
                       const c = m[sku] ?? {}; const as = c.as && c.as !== sku ? c.as : ''; const dd = c.d ?? 0, xx = c.x ?? 0, ll = as ? 0 : c.l ?? 0;
                       return <tr key={sku} className={lineHit(ref, sku) ? 'bg-accent/10' : ''}>
-                        <td className={td}>{label(sku)}{as && <div className="text-xs font-medium text-accent">رجع: {label(as)}</div>}</td><td className={td + ' num'}>{n}</td>
+                        <td className={td}>{label(sku)}{as && <div className="text-xs font-medium text-accent">رجع: {label(as)}</div>}</td><td className={td + ' font-mono tabular-nums'}>{n}</td>
                         <td className={td}><b className="num text-good">{n - dd - xx - ll}</b></td>
                         <td className={td}><Stepper v={dd} max={n - xx - ll} on={(v) => setMark(ref, sku, { d: v })} label="نضافة" /></td>
                         <td className={td}><Stepper v={xx} max={n - dd - ll} on={(v) => setMark(ref, sku, { x: v })} label="هالك" /></td>

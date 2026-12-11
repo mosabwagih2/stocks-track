@@ -59,11 +59,11 @@ export function CountReport({ d }: { d: Derived }) {
           <TableWrap><table className="text-sm"><thead><tr>{['الرقم', 'التاريخ', 'سجّلها', 'الحالة', 'اتعدّ', 'مطابق', 'زيادة', 'عجز', 'الصافي'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
             <tbody>{r.counts.map((c) => (
               <tr key={c.doc.no} className="cursor-pointer hover:bg-lav" onClick={() => setOpen(c.doc.no)}>
-                <td className={td + ' font-mono text-accent'}>{c.doc.no}</td><td className={td + ' num'}>{dmy(c.doc.date)}</td><td className={td}>{c.doc.by}</td><td className={td}>{LOC_AR[c.state] ?? c.state}</td>
-                <td className={td + ' num'}>{fmt(c.items)}</td><td className={td + ' num'}>{fmt(c.matched)}</td>
+                <td className={td + ' font-mono text-accent'}>{c.doc.no}</td><td className={td + ' font-mono tabular-nums'}>{dmy(c.doc.date)}</td><td className={td}>{c.doc.by}</td><td className={td}>{LOC_AR[c.state] ?? c.state}</td>
+                <td className={td + ' font-mono tabular-nums'}>{fmt(c.items)}</td><td className={td + ' font-mono tabular-nums'}>{fmt(c.matched)}</td>
                 <td className={td}>{c.more.pieces ? <Pill tone="warn">+{fmt(c.more.pieces)} · {fmt(c.more.items)} صنف</Pill> : <span className="text-muted">—</span>}</td>
                 <td className={td}>{c.less.pieces ? <Pill tone="crit">−{fmt(c.less.pieces)} · {fmt(c.less.items)} صنف</Pill> : <span className="text-muted">—</span>}</td>
-                <td className={td + ' num font-semibold'}>{money(c.more.value - c.less.value)}</td>
+                <td className={td + ' font-mono tabular-nums font-semibold'}>{money(c.more.value - c.less.value)}</td>
               </tr>))}</tbody></table></TableWrap>
         </Card>
 
@@ -74,7 +74,7 @@ export function CountReport({ d }: { d: Derived }) {
 
         {models.length > 0 && <Card title="حسب الموديل" hint="الموديلات اللي فيها فرق، الأكتر عجزًا أول">
           <TableWrap><table className="text-sm"><thead><tr>{['الموديل', 'أصناف اتعدّت', 'زيادة', 'عجز', 'الصافي بسعر التوريد'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
-            <tbody>{models.map(([m, x]) => <tr key={m}><td className={td + ' font-mono font-semibold'}>{m}</td><td className={td + ' num'}>{fmt(x.items)}</td><td className={td + ' num'}>{x.more ? `+${fmt(x.more)}` : '—'}</td><td className={td + ' num'}>{x.less ? `−${fmt(x.less)}` : '—'}</td><td className={cn(td, 'num font-semibold', x.value < 0 ? 'text-crit' : '')}>{money(x.value)}</td></tr>)}</tbody></table></TableWrap>
+            <tbody>{models.map(([m, x]) => <tr key={m}><td className={td + ' font-mono font-semibold'}>{m}</td><td className={td + ' font-mono tabular-nums'}>{fmt(x.items)}</td><td className={td + ' font-mono tabular-nums'}>{x.more ? `+${fmt(x.more)}` : '—'}</td><td className={td + ' font-mono tabular-nums'}>{x.less ? `−${fmt(x.less)}` : '—'}</td><td className={cn(td, 'num font-semibold', x.value < 0 ? 'text-crit' : '')}>{money(x.value)}</td></tr>)}</tbody></table></TableWrap>
         </Card>}
       </>}
       {cur && <CountSheet d={d} c={cur} cost={cost} onClose={() => setOpen(null)} />}
@@ -97,7 +97,7 @@ function CountSheet({ d, c, cost, onClose }: { d: Derived; c: CountDoc; cost: (s
       {!rows.length ? <Empty>مفيش أصناف هنا.</Empty> : (
         <TableWrap className="max-h-[60vh]"><table className="text-sm"><thead><tr>{['الصنف', 'على السيستم', 'اتعدّ', 'الفرق', 'القيمة بسعر التوريد'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
           <tbody>{rows.map((l) => <tr key={l.sku}>
-            <td className={td}>{skuLabel(d.skuMap, l.sku)}</td><td className={td + ' num'}>{l.system ?? '—'}</td><td className={td + ' num'}>{l.counted ?? '—'}</td>
+            <td className={td}>{skuLabel(d.skuMap, l.sku)}</td><td className={td + ' font-mono tabular-nums'}>{l.system ?? '—'}</td><td className={td + ' font-mono tabular-nums'}>{l.counted ?? '—'}</td>
             <td className={td}>{l.diff === 0 ? <Pill tone="good">مطابق</Pill> : <Pill tone={l.diff < 0 ? 'crit' : 'warn'}>{signed(l.diff)}</Pill>}</td>
             <td className={cn(td, 'num', l.diff < 0 && 'text-crit')}>{l.diff ? money(l.diff * cost(l.sku)) : '—'}</td></tr>)}</tbody></table></TableWrap>
       )}

@@ -158,10 +158,10 @@ function TeamReport() {
             <thead><tr><th className={th}>الاسم</th><th className={th}>المواعيد</th><th className={th}>حضور</th><th className={th}>تأخير</th><th className={th}>خروج بدري</th><th className={th}>غياب</th><th className={th}>الساعات</th><th className={th}>بالبصمة</th></tr></thead>
             <tbody>{data.totals.map((t) => (
               <tr key={t.user} className={who === t.user ? 'bg-accent-soft' : ''} onClick={() => setWho(who === t.user ? '' : t.user)}>
-                <td className={td}><b>{t.name}</b></td><td className={td + ' num text-xs'}>{t.plan.start}–{t.plan.end}</td>
-                <td className={td + ' num'}>{t.days}</td><td className={td}>{t.late ? <Pill tone="warn">{t.late} · {mins(t.lateMin)}</Pill> : '0'}</td>
-                <td className={td + ' num'}>{t.early}</td><td className={td}>{t.absent ? <Pill tone="crit">{t.absent}</Pill> : '0'}</td>
-                <td className={td}>{mins(t.worked)}</td><td className={td + ' num'}>{t.bio}</td>
+                <td className={td}><b>{t.name}</b></td><td className={td + ' font-mono tabular-nums text-xs'}>{t.plan.start}–{t.plan.end}</td>
+                <td className={td + ' font-mono tabular-nums'}>{t.days}</td><td className={td}>{t.late ? <Pill tone="warn">{t.late} · {mins(t.lateMin)}</Pill> : '0'}</td>
+                <td className={td + ' font-mono tabular-nums'}>{t.early}</td><td className={td}>{t.absent ? <Pill tone="crit">{t.absent}</Pill> : '0'}</td>
+                <td className={td}>{mins(t.worked)}</td><td className={td + ' font-mono tabular-nums'}>{t.bio}</td>
               </tr>))}
             </tbody>
           </table>
@@ -225,8 +225,8 @@ function ActivityLog() {
             <thead><tr><th className={th}>الحساب</th><th className={th}>من</th><th className={th}>آخر نشاط</th><th className={th}>وقت فعلي على الشاشة</th><th className={th}>الجهاز</th><th className={th}>الحركات</th></tr></thead>
             <tbody>{data.sessions.map((s) => (
               <tr key={s.sid} className="cursor-pointer hover:bg-lav" onClick={() => setOpen(s)}>
-                <td className={td}><b>{s.name}</b></td><td className={td + ' num'}>{fmtDateTime(s.start)}</td><td className={td + ' num'}>{fmtDateTime(s.last)}</td>
-                <td className={td}>{fmtDur(s.active)}</td><td className={td + ' text-xs'}>{s.device}<span className="text-muted"> · {s.ip}</span></td><td className={td + ' num'}>{s.n}</td>
+                <td className={td}><b>{s.name}</b></td><td className={td + ' font-mono tabular-nums'}>{fmtDateTime(s.start)}</td><td className={td + ' font-mono tabular-nums'}>{fmtDateTime(s.last)}</td>
+                <td className={td}>{fmtDur(s.active)}</td><td className={td + ' text-xs'}>{s.device}<span className="text-muted"> · {s.ip}</span></td><td className={td + ' font-mono tabular-nums'}>{s.n}</td>
               </tr>))}
             </tbody>
           </table>
@@ -353,9 +353,9 @@ function TeamOrders() {
             <tbody>{rows.map(([k, x]) => (
               <tr key={k}>
                 <td className={td}><b>{k}</b></td>
-                <td className={td + ' num'}>{x.orders.length} <span className="text-xs text-muted">({total ? Math.round((x.orders.length / total) * 100) : 0}%)</span></td>
-                <td className={td + ' num'}>{x.pieces}</td><td className={td + ' num'}>{x.days.size}</td>
-                <td className={td + ' num'}>{Math.round(x.orders.length / Math.max(1, x.days.size))}</td>
+                <td className={td + ' font-mono tabular-nums'}>{x.orders.length} <span className="text-xs text-muted">({total ? Math.round((x.orders.length / total) * 100) : 0}%)</span></td>
+                <td className={td + ' font-mono tabular-nums'}>{x.pieces}</td><td className={td + ' font-mono tabular-nums'}>{x.days.size}</td>
+                <td className={td + ' font-mono tabular-nums'}>{Math.round(x.orders.length / Math.max(1, x.days.size))}</td>
                 <td className={td}><Button size="sm" onClick={() => setOpen(k)}>الأوردرات</Button></td>
               </tr>))}
             </tbody>
@@ -369,7 +369,7 @@ function TeamOrders() {
             <table className="w-full text-sm">
               <thead><tr>{['البوليصة', 'رقم الأوردر', 'اتشحن', 'قطع'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
               <tbody>{[...sel.orders].sort((a, b) => b.shippedAt!.localeCompare(a.shippedAt!)).map((o) => (
-                <tr key={o.ref}><td className={td + ' font-mono'}>{o.ref}</td><td className={td + ' font-mono'}>{o.waybill}</td><td className={td + ' num'}>{fmtDateTime(o.shippedAt!)}</td><td className={td + ' num'}>{o.lines.length}</td></tr>))}
+                <tr key={o.ref}><td className={td + ' font-mono'}>{o.ref}</td><td className={td + ' font-mono'}>{o.waybill}</td><td className={td + ' font-mono tabular-nums'}>{fmtDateTime(o.shippedAt!)}</td><td className={td + ' font-mono tabular-nums'}>{o.lines.length}</td></tr>))}
               </tbody>
             </table>
           </TableWrap>
