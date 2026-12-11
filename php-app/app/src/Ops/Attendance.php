@@ -195,7 +195,7 @@ final class Attendance
         $utc = gmdate('Y-m-d H:i:s');
 
         $name = (string)Database::value('SELECT name FROM users WHERE id = ?', [$userId]);
-        $where = $at === null ? '' : ($at['far'] ? " · بعيد عن المكان (~{$at['dist']} م)" : ' · من مكان الشغل');
+        $where = $at === null ? '' : ($at['far'] ? '📍 بعيد عن مكان الشغل (~' . self::dist($at['dist']) . ')' : 'من مكان الشغل');
         $managers = array_values(array_diff(Notify::usersWith('team'), [$userId]));
         $entry = ['t' => gmdate('c'), 'via' => $via, 'bio' => $bio] + ($at === null ? [] : ['dist' => $at['dist'], 'acc' => $at['acc'], 'far' => $at['far']]);
 
@@ -219,9 +219,16 @@ final class Attendance
                     Database::run('UPDATE attendance SET in_at = ?, in_bio = ?, plan = ?, late_min = ? WHERE id = ?', [$utc, $bio ? 1 : 0, $planTxt, $late, $row['id']]);
                 }
                 $msg = 'اتسجّل حضورك الساعة ' . $now->format('H:i') . ($late ? " (متأخر $late دقيقة)" : '') . '.';
-                // every check in reaches the managers (bell, Telegram, phone); late or far says so in the title
-                Notify::send($managers, $late ? 'late' : 'att', "$name سجّل حضور {$now->format('H:i')}" . ($late ? " · متأخر $late د" : ''),
-                    ($isOff ? 'يوم إجازة' : "الميعاد {$plan['start']}") . $where . ($bio ? ' · بالبصمة' : ''), '/team?tab=report');
+                // every check in reaches the managers (bell, Telegram, phone):
+                //   ✅ Roaa · حضور — في الميعاد / الخميس 10 ديسمبر · 11:03 ص · الميعاد 11:00 ص – 7:00 م / — Roaa Hany
+                $far = $at !== null && $at['far'];
+                $title = ($far ? '📍' : ($late ? '⚠️' : '✅')) . ' ' . self::first($name) . ' · حضور — '
+                    . ($isOff ? 'يوم إجازة' : ($late ? 'متأخر ' . self::dur($late) : 'في الميعاد'));
+                $body = self::dayLabel($day) . ' · ' . self::t12($now->format('H:i'))
+                    . ($isOff ? '' : ' · الميعاد ' . self::t12($plan['start']) . ' – ' . self::t12($plan['end']))
+                    . ($where !== '' || $bio ? "\n" . trim($where . ($bio ? ($where !== '' ? ' · ' : '') . 'بالبصمة' : '')) : '')
+                    . "\n— $name";
+                Notify::send($managers, $late ? 'late' : 'att', $title, $body, '/team?tab=report');
                 self::setAway($userId, null);
                 return ['msg' => $msg, 'rec' => self::rec($userId, $day)];
             }
@@ -247,8 +254,26 @@ final class Attendance
                 Database::run('UPDATE attendance SET out_at = ?, out_bio = ?, early_min = ?, log = ? WHERE id = ?',
                     [$utc, $bio ? 1 : 0, $early, json_encode($log, JSON_UNESCAPED_UNICODE), $row['id']]);
                 $msg = 'اتسجّل انصرافك الساعة ' . $now->format('H:i') . ($early ? " (بدري $early دقيقة)" : '') . '.';
-                Notify::send($managers, 'att', "$name سجّل انصراف {$now->format('H:i')}" . ($early ? " · بدري $early د" : ''),
-                    ($row['plan'] === 'إجازة' ? 'يوم إجازة' : "الميعاد {$plan['end']}") . $where, '/team?tab=report');
+                //   ✅ Snabel · انصراف / الخميس 10 ديسمبر · 7:04 م – 3:43 ص · اشتغل 8س 39د · 43 د بعد الميعاد / — Snabel Mohamed
+                $inAt = self::cairo($row['in_at'] . ' UTC');
+                $worked = (int)round(($now->getTimestamp() - $inAt->getTimestamp()) / 60);
+                $vsEnd = '';
+                if (preg_match('/^(\d\d:\d\d)-(\d\d:\d\d)$/', (string)$row['plan'], $pm)) {
+                    $end = new \DateTimeImmutable($row['day'] . ' ' . $pm[2], new \DateTimeZone('Africa/Cairo'));
+                    if ($pm[2] <= $pm[1]) {
+                        $end = $end->modify('+1 day');   // a shift past midnight
+                    }
+                    $d = (int)round(($now->getTimestamp() - $end->getTimestamp()) / 60);
+                    $vsEnd = abs($d) <= 5 ? 'في الميعاد' : ($d > 0 ? self::dur($d) . ' بعد الميعاد' : 'قبل الميعاد بـ' . self::dur(-$d));
+                } elseif ($row['plan'] === 'إجازة') {
+                    $vsEnd = 'يوم إجازة';
+                }
+                $far = $at !== null && $at['far'];
+                $title = ($far ? '📍' : ($early ? '⚠️' : '✅')) . ' ' . self::first($name) . ' · انصراف' . ($early ? ' — بدري ' . self::dur($early) : '');
+                $body = self::dayLabel((string)$row['day']) . ' · ' . self::t12($inAt->format('H:i')) . ' – ' . self::t12($now->format('H:i'))
+                    . ' · اشتغل ' . self::dur($worked) . ($vsEnd !== '' ? " · $vsEnd" : '')
+                    . ($where !== '' ? "\n$where" : '') . "\n— $name";
+                Notify::send($managers, 'att', $title, $body, '/team?tab=report');
                 self::setAway($userId, null);
                 return ['msg' => $msg, 'rec' => self::rec($userId, (string)$row['day'])];
             }
@@ -485,7 +510,8 @@ final class Attendance
             self::setAway($userId, time());
             $name = (string)Database::value('SELECT name FROM users WHERE id = ?', [$userId]);
             $now = self::cairo()->format('H:i');
-            Notify::send(Notify::usersWith('team'), 'away', "$name بعيد عن مكان الشغل", "حوالي {$at['dist']} متر من المكان · الساعة $now · وهو مسجّل حضور", '/team?tab=report');
+            Notify::send(Notify::usersWith('team'), 'away', '📍 ' . self::first($name) . ' · بعيد عن مكان الشغل',
+                self::dayLabel(self::cairo()->format('Y-m-d')) . ' · ' . self::t12($now) . ' · حوالي ' . self::dist($at['dist']) . " من المكان وهو مسجّل حضور\n— $name", '/team?tab=report');
         }
         return $at;
     }
@@ -502,5 +528,41 @@ final class Attendance
             $away[$userId] = $t;
         }
         Kv::set('att.away', $away);
+    }
+
+    // ------------------------------------------------------------------ how the alerts read
+
+    private const DAY_NAMES = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
+    private const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+
+    /** "2026-12-10" → "الخميس 10 ديسمبر" */
+    public static function dayLabel(string $day): string
+    {
+        $d = new \DateTimeImmutable($day . ' 12:00', new \DateTimeZone('Africa/Cairo'));
+        return self::DAY_NAMES[(int)$d->format('w')] . ' ' . $d->format('j') . ' ' . self::MONTHS[(int)$d->format('n') - 1];
+    }
+
+    /** "19:04" → "7:04 م" */
+    public static function t12(string $hm): string
+    {
+        [$h, $m] = array_map('intval', explode(':', $hm));
+        return ($h % 12 ?: 12) . ':' . str_pad((string)$m, 2, '0', STR_PAD_LEFT) . ($h < 12 ? ' ص' : ' م');
+    }
+
+    /** minutes → "43 د" / "8س 39د" */
+    public static function dur(int $min): string
+    {
+        $min = max(0, $min);
+        return $min < 60 ? "$min د" : intdiv($min, 60) . 'س' . ($min % 60 ? ' ' . ($min % 60) . 'د' : '');
+    }
+
+    private static function dist(int $m): string
+    {
+        return $m >= 1000 ? round($m / 1000, 1) . ' كم' : "$m م";
+    }
+
+    private static function first(string $name): string
+    {
+        return explode(' ', trim($name))[0] ?: $name;
     }
 }

@@ -20,6 +20,9 @@ import Files from '@/femini/pages/Files';
 import Settings from '@/femini/pages/Settings';
 import Team from '@/femini/pages/Team';
 import { serverEdition } from '@/femini/data';
+import { initInstall } from '@/femini/components/InstallApp';
+
+initInstall();
 
 function NotFound() {
   return <div className="grid min-h-[50vh] place-items-center text-center"><div><h1 className="text-2xl font-semibold">الصفحة دي مش موجودة</h1><Link to="/" className="mt-3 inline-block text-accent">ارجع للنهارده</Link></div></div>;

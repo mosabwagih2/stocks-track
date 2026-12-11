@@ -23,6 +23,7 @@ import { isAdminUser } from '@/femini/data/cpanel/ops';
 import { serverEdition } from '@/femini/data';
 import { ModelCosts } from '@/femini/components/ModelCosts';
 import { AiCard, PushCard, ServerCard, TelegramCard } from '@/femini/components/OpsSettings';
+import { InstallCard } from '@/femini/components/InstallApp';
 
 type STab = 'me' | 'users' | 'prices' | 'data' | 'ai';
 /** Server edition: the settings in a few tabs, each with what belongs together. */
@@ -36,7 +37,7 @@ function ServerSettings() {
     <>
       <PageHead title="الإعدادات" />
       <Tabs value={tab} onChange={go} tabs={tabs} />
-      {tab === 'me' && <div className="grid items-start gap-4 lg:grid-cols-2"><AccountCard /><div className="grid gap-4"><TelegramCard admin={admin} /><PushCard /></div></div>}
+      {tab === 'me' && <div className="grid items-start gap-4 lg:grid-cols-2"><AccountCard /><div className="grid gap-4"><InstallCard /><TelegramCard admin={admin} /><PushCard /></div></div>}
       {tab === 'users' && <UsersCard isAdmin={admin} />}
       {tab === 'prices' && <ModelCosts />}
       {tab === 'data' && <div className="grid items-start gap-4 lg:grid-cols-2"><BackupCard canUsers={users} />{admin && <ServerCard />}{admin && <div className="lg:col-span-2"><RestoreCard /></div>}</div>}

@@ -264,7 +264,8 @@ $before = count($notices());
 ok('a check in at the workplace goes through and keeps the distance', $s === 200 && $j['rec']['inAt']['far'] === false && $j['rec']['inAt']['dist'] < 50 && $j['me']['place'] === 'block', $j);
 $n = $notices();
 ok('the managers hear who checked in, and that it was at the workplace',
-    count($n) === $before + 1 && str_contains($n[0]['title'], 'سجّل حضور') && str_contains($n[0]['body'], 'من مكان الشغل'), $n[0] ?? $n);
+    count($n) === $before + 1 && str_contains($n[0]['title'], '· حضور —') && str_contains($n[0]['body'], 'من مكان الشغل')
+    && str_contains($n[0]['body'], '— Ali') && preg_match('/\\d{1,2}:\\d\\d [صم]/u', $n[0]['body']) === 1, $n[0] ?? $n);
 [$s, $j] = $packer->call('POST', '/api/attendance', ['action' => 'where', 'loc' => $far]);
 ok('the open app reports the phone is far', $s === 200 && $j['at']['far'] === true && $j['track'] === true, $j);
 $packer->call('POST', '/api/attendance', ['action' => 'where', 'loc' => $far]);
@@ -274,7 +275,7 @@ ok('the managers hear once that he is far from the workplace (not on every ping)
 ok('a check out from far away is refused too', $s === 403 && $j['error'] === 'too_far', $j);
 [$s, $j] = $packer->call('POST', '/api/attendance', ['action' => 'out', 'loc' => $near]);
 $n = $notices();
-ok('the check out goes through and the managers hear it', $s === 200 && str_contains($n[0]['title'], 'سجّل انصراف'), $n[0] ?? $j);
+ok('the check out goes through and the managers hear it, with the hours worked', $s === 200 && str_contains($n[0]['title'], '· انصراف') && str_contains($n[0]['body'], 'اشتغل'), $n[0] ?? $j);
 [$s, $j] = $packer->call('POST', '/api/attendance', ['action' => 'where', 'loc' => $far]);
 ok('after check out the location is no longer asked for', $s === 200 && $j['track'] === false && $j['at'] === null, $j);
 [$s, $j] = $admin->call('POST', '/api/attendance', ['action' => 'settings', 'settings' => $base + ['place' => ['lat' => 30.0444, 'lng' => 31.2357, 'radius' => 150, 'mode' => 'note']]]);
@@ -282,7 +283,7 @@ Database::run('DELETE FROM attendance WHERE user_id = ?', [$PACKER]);
 [$s, $j] = $packer->call('POST', '/api/attendance', ['action' => 'in', 'loc' => $far]);
 $n = $notices();
 ok('"note" mode lets a far check in through and tells the managers how far',
-    $s === 200 && $j['rec']['inAt']['far'] === true && str_contains($n[0]['body'], 'بعيد عن المكان'), $n[0] ?? $j);
+    $s === 200 && $j['rec']['inAt']['far'] === true && str_contains($n[0]['title'], '📍') && str_contains($n[0]['body'], 'بعيد عن مكان الشغل (~1.7 كم)'), $n[0] ?? $j);
 [$s, $j] = $packer->call('POST', '/api/attendance', ['action' => 'in']);
 Database::run('DELETE FROM attendance WHERE user_id = ?', [$PACKER]);
 [$s, $j] = $packer->call('POST', '/api/attendance', ['action' => 'in']);
@@ -351,10 +352,23 @@ ok('a subscription the push service dropped (410) is removed', (int)Database::va
 
 // ================= background work: backup, alerts, delivery
 Database::run("INSERT INTO moves (id, t, on_date, type, doc, sku, q, from_loc, to_loc, by_name, note, rev) VALUES (1, 1, ?, 'SCN', 'SCN-0001', 'BR2-BLK-M', 3, 'READY', 'EXT_CH', 'x', '', 1)", [$today]);
+// SH2-BLK-XL: 5 ready, 4 picked up today → about a day left; BR2-BLK-M: below zero with an open order on it
+Database::run("INSERT INTO moves (id, t, on_date, type, doc, sku, q, from_loc, to_loc, by_name, note, rev) VALUES (2, 2, ?, 'RCV', 'RCV-0001', 'SH2-BLK-XL', 5, 'EXT_FAC', 'READY', 'x', '', 2)", [$today]);
+Database::run("INSERT INTO pickups (id, on_date, payload, gone, ord, rev) VALUES ('zzpk', ?, '{}', 0, 1, 1)", [$today]);
+foreach ([['zz1', 'done', ['SH2-BLK-XL', 'SH2-BLK-XL']], ['zz2', 'done', ['SH2-BLK-XL', 'SH2-BLK-XL']], ['zz3', 'open', ['BR2-BLK-M']]] as $i => [$ref, $st, $lines]) {
+    Database::run("INSERT INTO orders (ref, waybill, pickup_id, status, payload, gone, ord, rev) VALUES (?, NULL, 'zzpk', ?, ?, 0, ?, ?)", [$ref, $st, json_encode(['lines' => $lines]), $i + 1, $i + 1]);
+}
+$short = \Femini\Ops\Tick::shortages($today);
+ok('the shortage report names items like the app, by the draw rate',
+    $short !== null && $short['out'] === 1 && $short['low'] === 1
+    && str_contains($short['body'], 'BR2 · اسود · M — عليه 1 أوردر') && str_contains($short['body'], 'SH2 · اسود · XL — فاضل 5 · 4 في اليوم · يكفي يوم'), $short);
 $r = \Femini\Ops\Tick::run(true);
 ok('the background run makes today\'s backup', is_string($r['backup'] ?? null) && $r['backup'] !== 'failed', $r);
-ok('... and raises the alerts: stock below zero and a ticket idle for 3 days', ($r['alerts'] ?? 0) >= 2, $r);
-ok('the admin got the below-zero alert', (int)Database::value("SELECT COUNT(*) FROM notices WHERE kind = 'stock' AND user_id = ?", [$ADMIN]) === 1);
+ok('... and raises the alerts: the shortage report and a ticket idle for 3 days', ($r['alerts'] ?? 0) >= 2, $r);
+ok('the admin got the shortage report', (int)Database::value("SELECT COUNT(*) FROM notices WHERE kind = 'stock' AND user_id = ? AND title LIKE '%النواقص%'", [$ADMIN]) === 1);
+Database::run("DELETE FROM orders WHERE ref IN ('zz1','zz2','zz3')");
+Database::run("DELETE FROM pickups WHERE id = 'zzpk'");
+Database::run('DELETE FROM moves WHERE id = 2');
 $r2 = \Femini\Ops\Tick::run(true);
 ok('a second run right after does not repeat them (throttled)', !isset($r2['backup']) && !isset($r2['alerts']), $r2);
 Database::run("DELETE FROM server_kv WHERE k IN ('tick.backup', 'tick.alerts')");

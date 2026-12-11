@@ -36,7 +36,7 @@ final class SecurityHeaders
         header('X-Content-Type-Options: nosniff');
         header('X-Frame-Options: DENY');
         header('Referrer-Policy: same-origin');
-        header('Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()');
+        header('Permissions-Policy: camera=(), microphone=(), geolocation=(self), payment=()');
         if ($req->isHttps()) {
             header('Strict-Transport-Security: max-age=15552000');   // 180 days
         }

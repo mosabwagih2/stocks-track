@@ -37,6 +37,9 @@ DirectoryIndex index.php
   ExpiresByType application/javascript "access plus 1 year"
 </IfModule>
 
+# The app's install file (manifest) for phones and computers.
+AddType application/manifest+json .webmanifest
+
 # Never serve dotfiles, SQL, logs or config from the web root.
 <FilesMatch "(^\.|\.(sql|log|md|json)$|config\.php$)">
   Require all denied
