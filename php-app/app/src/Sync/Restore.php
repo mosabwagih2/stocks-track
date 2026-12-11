@@ -24,6 +24,8 @@ use Femini\Http\HttpError;
 final class Restore
 {
     private const DATA_TABLES = ['moves', 'docs', 'pickups', 'orders', 'coll_rows', 'meta', 'files'];
+    /** Kept in every copy (so a download has them), but a restore never touches them: undoing stock data must not wipe today's tickets or attendance. */
+    private const KEEP_TABLES = ['tickets', 'attendance'];
 
     /** What a backup holds, for the screen to show before anything is done. */
     public static function summary(\stdClass $b): array
@@ -214,12 +216,21 @@ final class Restore
         foreach (self::DATA_TABLES as $t) {
             $tables[$t] = Database::all("SELECT * FROM `$t`");
         }
+        foreach (self::KEEP_TABLES as $t) {
+            try {
+                $tables['keep'][$t] = Database::all("SELECT * FROM `$t`");
+            } catch (\Throwable) {
+                // before the operations update the table is not there yet
+            }
+        }
         $json = json_encode(['app' => 'femini-restore-point', 'at' => gmdate('c'), 'rev' => (int)Database::value('SELECT rev FROM sync_state WHERE id = 1'), 'tables' => $tables],
             JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
         $gz = $json === false ? false : gzencode($json, 6);
         $name = $what . '-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(3)) . '.json.gz';
         $path = self::dir() . '/' . $name;
-        if ($gz === false || file_put_contents($path, $gz) !== strlen($gz)) {
+        // written beside it first and renamed, so a copy cut off half way never looks like a finished one
+        if ($gz === false || file_put_contents("$path.part", $gz) !== strlen($gz) || !rename("$path.part", $path)) {
+            @unlink("$path.part");
             @unlink($path);
             throw new HttpError(500, 'safety_failed', 'مقدرتش أحفظ نسخة أمان قبل الاسترجاع، فما عملتش حاجة.');
         }

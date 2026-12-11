@@ -103,7 +103,7 @@ CREATE TABLE attendance (
 
 -- Fingerprint / Face ID (WebAuthn passkeys): the public key of each person's registered phone.
 CREATE TABLE webauthn_creds (
-  cred_id    VARCHAR(255) NOT NULL PRIMARY KEY,  -- base64url
+  cred_id    VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,  -- base64url
   user_id    VARCHAR(32)  NOT NULL,
   public_key TEXT         NOT NULL,              -- SPKI, PEM
   alg        INT          NOT NULL,

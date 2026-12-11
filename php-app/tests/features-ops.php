@@ -305,7 +305,10 @@ ok('the same day is backed up once and alerted once', ($r3['backup'] ?? '') === 
 $daily = array_values(array_filter($j['points'] ?? [], static fn($p) => str_starts_with($p['name'], 'daily-')));
 ok('the daily copy shows in the restore points', $s === 200 && count($daily) === 1, $j);
 [$s, , $raw] = $admin->call('GET', '/api/admin/restore/points/' . rawurlencode($daily[0]['name'] ?? 'x'));
-ok('the admin downloads it', $s === 200 && is_array(json_decode((string)@gzdecode($raw), true)), $s);
+$dumped = json_decode((string)@gzdecode($raw), true);
+ok('the admin downloads it', $s === 200 && is_array($dumped), $s);
+ok('... and it holds the tickets and attendance too', count($dumped['tables']['keep']['tickets'] ?? []) === (int)Database::value('SELECT COUNT(*) FROM tickets') && count($dumped['tables']['keep']['tickets'] ?? []) > 0 && isset($dumped['tables']['keep']['attendance']));
+ok('no half-written copy is left beside it', !glob(dirname(\Femini\Sync\Restore::pointPath($daily[0]['name'])) . '/*.part'));
 [$s] = $packer->call('GET', '/api/admin/restore/points/' . rawurlencode($daily[0]['name'] ?? 'x'));
 ok('a packer cannot download backups', $s === 403, $s);
 [$s] = $admin->call('GET', '/api/admin/restore/points/' . rawurlencode('../config.php'));
