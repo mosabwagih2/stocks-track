@@ -17,3 +17,9 @@ php-app/dist/
 !php-app/public/app/assets/*.png
 !lovable-v2/public/*.png
 !php-app/public/app/*.png
+
+# server-only (never in git)
+php-app/storage/installed.lock*
+php-app/storage/sessions/
+php-app/public/.well-known/
+deploy-out/
