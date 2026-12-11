@@ -265,7 +265,7 @@ ok('a check in at the workplace goes through and keeps the distance', $s === 200
 $n = $notices();
 ok('the managers hear who checked in, and that it was at the workplace',
     count($n) === $before + 1 && str_contains($n[0]['title'], '· حضور —') && str_contains($n[0]['body'], 'من مكان الشغل')
-    && str_contains($n[0]['body'], '— Ali') && preg_match('/\\d{1,2}:\\d\\d [صم]/u', $n[0]['body']) === 1, $n[0] ?? $n);
+    && str_contains($n[0]['body'], '— موظف شحن') && str_contains($n[0]['title'], 'موظف · حضور') && preg_match('/\\d{1,2}:\\d\\d [صم]/u', $n[0]['body']) === 1, $n[0] ?? $n);
 [$s, $j] = $packer->call('POST', '/api/attendance', ['action' => 'where', 'loc' => $far]);
 ok('the open app reports the phone is far', $s === 200 && $j['at']['far'] === true && $j['track'] === true, $j);
 $packer->call('POST', '/api/attendance', ['action' => 'where', 'loc' => $far]);
