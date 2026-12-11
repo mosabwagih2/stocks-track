@@ -26,6 +26,7 @@ function fakeServer(): Plugin {
       const read = (req: import('node:http').IncomingMessage) => new Promise<string>((ok) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => ok(b)); });
       server.middlewares.use(async (req, res, next) => {
         const url = req.url ?? '/';
+        if (url.startsWith('/api/sync/rev')) return json(res, 200, { ok: true, rev: srv.rev });
         if (url.startsWith('/api/sync/pull')) return json(res, 200, srv.pull(Number(new URL(url, 'http://x').searchParams.get('since') ?? 0)));
         if (url.startsWith('/api/sync/push')) { const r = srv.push(JSON.parse(await read(req))); return r.ok ? json(res, 200, { ok: true, rev: r.rev, prev: r.prev }) : json(res, r.status, { ok: false, error: r.error, message: r.message }); }
         // files from the backup (tools/backup-to-boot.mjs wrote them to .local/files); thumbnails are the file itself

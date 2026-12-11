@@ -46,6 +46,7 @@ try {
     $router->add('POST', '/api/auth/logout',       [AuthController::class, 'logout']);
     $router->add('GET',  '/api/auth/me',           [AuthController::class, 'me']);
     $router->add('GET',  '/api/sync/pull',         [SyncController::class, 'pull']);
+    $router->add('GET',  '/api/sync/rev',          [SyncController::class, 'rev']);
     $router->add('POST', '/api/sync/push',         [SyncController::class, 'push']);
     $router->add('GET',  '/api/users',             [UsersController::class, 'index']);
     $router->add('POST', '/api/users',             [UsersController::class, 'create']);

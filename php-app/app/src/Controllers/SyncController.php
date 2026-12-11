@@ -25,6 +25,16 @@ final class SyncController
         Response::json($data);
     }
 
+    /** Only the current revision: every open page asks this every few seconds and pulls only when it moved. */
+    public static function rev(Request $req): never
+    {
+        Auth::requireUser();
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();   // never hold the session lock for a poll
+        }
+        Response::json(['ok' => true, 'rev' => (int)\Femini\Database::value('SELECT rev FROM sync_state WHERE id = 1')]);
+    }
+
     public static function push(Request $req): never
     {
         $user = Auth::requireUser();

@@ -191,6 +191,10 @@ ok('audit actor is written by the server, not the browser', $j['audit'][0]['by']
 ok('creation order is preserved', array_column(array_column($j['coll']['orders'], 'row'), 'ref') === ['ed1', 'ed2', 'ed3']);
 [$s, $j2] = $admin->call('GET', "/api/sync/pull?since=$rev1");
 ok('pull since the latest revision is empty', $s === 200 && !$j2['moves'] && !$j2['coll']['orders'] && !$j2['meta'], $j2);
+[$s, $jr] = $admin->call('GET', '/api/sync/rev');
+ok('live check: the revision only, the same as the pull', $s === 200 && $jr['rev'] === $j2['rev'] && count($jr) === 2, $jr);
+[$s] = $anon->call('GET', '/api/sync/rev');
+ok('live check needs a login (401)', $s === 401);
 
 // ================= ledger rules
 [$s, $j] = $packer->call('POST', '/api/sync/push', ['since' => $rev1, 'moves' => [mv(3, 'SCN')], 'meta' => ['mid' => 4]]);

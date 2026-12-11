@@ -28,36 +28,44 @@ export const isFactoryOnly = () => serverEdition && !isAdminUser() && (me()?.per
 /** Whoever may upload pickups may make (and remake) the day's order; the factory only reads it. Server edition only. */
 export const canMakeMfg = () => serverEdition && can('pickup');
 
+/** sku:qty of an order's lines, to tell whether a fresh plan differs from what was saved */
+export const mfgSig = (lines: MfgOrder['lines']) => lines.map((l) => `${l.sku}:${l.qty}`).sort().join(',');
+
 /**
- * The system makes the day's production order by itself after the day's pickup, from the browser of someone who runs the
- * day (permission pickup). While the factory has not started it and nothing came for it, a later pickup of the same day makes
- * it again. It waits for the Amazon / noon sheet (or its failure) so their demand counts. One id a day (MFG-<day>): two
- * browsers can never make two orders.
+ * The system makes the day's production order by itself after the day's first pickup, from the browser of someone who runs
+ * the day (permission pickup), and keeps it current: while the factory has not started it and nothing came for it, it is made
+ * again whenever the plan changes (another pickup, a cancel, a change of the shortage days). A scan or a receipt moves stock
+ * and orders together, so they leave the plan as it is; what came from the factory comes off the order by itself.
+ * It waits for the Amazon / noon sheet (or its failure) so their demand counts, and for the data to stay still a few seconds.
+ * One id a day (MFG-<day>): two browsers can never make two orders.
  */
 export function useMfgAuto(d: Derived | null) {
   const qc = useQueryClient();
   const mk = useMarketData();
   const busy = useRef(false); const tried = useRef('');
   const ready = !!d && !mk.isLoading && canMakeMfg();
-  const todayPk = d ? d.snap.pickups.filter((p) => p.date === d.today).map((p) => p.id).sort().join(',') : '';
+  const hasPickup = !!d && d.snap.pickups.some((p) => p.date === d.today);
+  const plan = useMemo(() => (d && ready && hasPickup ? buildMfg(d) : null), [d, ready, hasPickup]);
   const cur = d?.snap.mfg.find((o) => o.id === mfgId(d.today));
-  const key = d ? `${d.today}|${todayPk}|${cur?.status ?? '-'}|${cur?.pickups.join(',') ?? ''}` : '';
+  const want = plan ? mfgSig(plan.lines) : '';
+  const key = plan ? `${plan.day}|${want}|${cur?.status ?? '-'}|${cur ? mfgSig(cur.lines) : ''}` : '';
   useEffect(() => {
-    if (!ready || !d || !todayPk || busy.current || tried.current === key) return;
+    if (!plan || !d || busy.current || tried.current === key) return;
     if (cur) {
-      if (cur.pickups.join(',') === todayPk) return;   // already made from today's pickups
+      if (mfgSig(cur.lines) === want) return;   // already what the plan says
       const got = mfgProgress(d.snap.mfg, receiptsByDay(d.snap.moves)).sum[cur.id]?.got ?? 0;
-      if (!canRemake(cur, d.today, got)) return;      // the factory started it: it stays as it is
+      if (!canRemake(cur, d.today, got)) return;   // the factory started it: it stays as it is, tomorrow's order catches up
     }
-    const o = buildMfg(d);
-    tried.current = key;
-    if (!o.lines.length) return;   // nothing to make today
-    busy.current = true;
-    void (async () => {
-      try { await repo.saveMfg(o); } catch { /* another browser made it first, or no permission: the next pull shows it */ }
-      finally { busy.current = false; await qc.invalidateQueries({ queryKey: SNAP_KEY }); }
-    })();
-  }, [ready, d, todayPk, key, cur, qc]);
+    if (!plan.lines.length) return;   // nothing to make today
+    const t = setTimeout(() => {   // wait for a burst of changes (a pickup upload, many cancels) to settle
+      tried.current = key; busy.current = true;
+      void (async () => {
+        try { await repo.saveMfg(plan); } catch { /* another browser made it first, or no permission: the next pull shows it */ }
+        finally { busy.current = false; await qc.invalidateQueries({ queryKey: SNAP_KEY }); }
+      })();
+    }, 4_000);
+    return () => clearTimeout(t);
+  }, [plan, d, key, want, cur, qc]);
 }
 
 /**

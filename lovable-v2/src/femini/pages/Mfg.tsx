@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Factory, Play, Printer, RefreshCw, Send, Lock, RotateCcw } from 'lucide-react';
+import { Factory, FileSpreadsheet, LayoutGrid, Play, Printer, RefreshCw, Send, Lock, RotateCcw, Table2 } from 'lucide-react';
 import { useAct, useDerived, type Derived } from '@/femini/hooks/data';
 import { buildMfg, canMakeMfg, useMfgProgress } from '@/femini/hooks/mfg';
 import { repo } from '@/femini/data';
@@ -68,6 +68,86 @@ function byModel(d: Derived, orders: MfgOrder[], p: MfgProgress, leftOnly: boole
   return [...m].map(([model, x]) => ({ model, cells: [...x.values()] })).sort((a, b) => b.cells.reduce((s, c) => s + c.asked, 0) - a.cells.reduce((s, c) => s + c.asked, 0) || a.model.localeCompare(b.model, 'en', { numeric: true }));
 }
 
+/** One row of the production table: an item, what is in stock and on orders right now, what is asked, received and left. */
+interface Row { sku: string; model: string; color: string; size: string; stock: number; open: number; asked: number; got: number; left: number }
+
+/** The lines of `groups` (byModel) as table rows, in the order of the models, then colour, then size. */
+function rowsOf(d: Derived, groups: ReturnType<typeof byModel>, owedOnly: boolean): Row[] {
+  const colorAr = (c: string) => d.snap.colors.find((x) => x.code === c)?.ar ?? c;
+  const zi = (z: string) => { const i = d.snap.sizes.indexOf(z); return i < 0 ? 99 : i; };
+  return groups.flatMap((g) => g.cells.map((c) => {
+    const k = d.skuMap.get(c.sku); const got = owedOnly ? 0 : Math.min(c.asked, c.got);
+    return { sku: c.sku, model: g.model, color: colorAr(k?.color ?? '?'), size: k?.size ?? '?', stock: Math.max(0, d.snap.balances[c.sku]?.READY ?? 0), open: d.openAll[c.sku] ?? 0, asked: c.asked, got, left: c.asked - got };
+  }).sort((a, b) => a.color.localeCompare(b.color, 'ar') || zi(a.size) - zi(b.size)));
+}
+
+/** The production table: for each item, what is in stock now and what has to be made. */
+function MfgTable({ rows, owedOnly }: { rows: Row[]; owedOnly: boolean }) {
+  const tot = rows.reduce((a, r) => ({ stock: a.stock + r.stock, open: a.open + r.open, asked: a.asked + r.asked, got: a.got + r.got, left: a.left + r.left }), { stock: 0, open: 0, asked: 0, got: 0, left: 0 });
+  const n = 'text-center tabular-nums';
+  return (
+    <TableWrap><table className="w-full text-sm">
+      <thead className="sticky top-0 z-10 bg-surface"><tr>
+        <th className={th}>الموديل</th><th className={th}>اللون</th><th className={th + ' text-center'}>المقاس</th>
+        <th className={th + ' text-center'}>في المخزن دلوقتي</th><th className={th + ' text-center'}>على أوردرات</th>
+        {owedOnly ? <th className={th + ' text-center'}>فاضل عند المصنع</th> : <><th className={th + ' text-center'}>يتصنع</th><th className={th + ' text-center'}>اتسلّم</th><th className={th + ' text-center'}>فاضل</th></>}
+      </tr></thead>
+      <tbody>{rows.map((r, i) => {
+        const first = i === 0 || rows[i - 1].model !== r.model;
+        return <tr key={r.sku} className={first && i ? 'border-t-2 border-line' : ''}>
+          <td className={td + ' font-mono font-semibold whitespace-nowrap'}>{first ? r.model : ''}</td>
+          <td className={td + ' whitespace-nowrap'}>{r.color}</td><td className={td + ' text-center font-mono'}>{r.size}</td>
+          <td className={`${td} ${n} ${r.stock === 0 ? 'text-warn' : ''}`}>{fmt(r.stock)}</td>
+          <td className={`${td} ${n} text-muted`}>{fmt(r.open)}</td>
+          {owedOnly ? <td className={`${td} ${n} font-bold`}>{fmt(r.left)}</td> : <>
+            <td className={`${td} ${n} font-bold`}>{fmt(r.asked)}</td>
+            <td className={`${td} ${n} ${r.got ? 'text-good' : 'text-muted'}`}>{r.got ? fmt(r.got) : '·'}</td>
+            <td className={`${td} ${n} ${r.left === 0 ? 'bg-good-bg/70' : r.got ? 'bg-warn-bg/60' : ''} font-semibold`}>{r.left === 0 ? '✓' : fmt(r.left)}</td></>}
+        </tr>;
+      })}</tbody>
+      <tfoot><tr className="border-t-2 border-ink/20 font-bold">
+        <td className={td} colSpan={3}>الإجمالي · {fmt(rows.length)} صنف</td>
+        <td className={`${td} ${n}`}>{fmt(tot.stock)}</td><td className={`${td} ${n}`}>{fmt(tot.open)}</td>
+        {owedOnly ? <td className={`${td} ${n}`}>{fmt(tot.left)}</td> : <><td className={`${td} ${n}`}>{fmt(tot.asked)}</td><td className={`${td} ${n}`}>{fmt(tot.got)}</td><td className={`${td} ${n}`}>{fmt(tot.left)}</td></>}
+      </tr></tfoot>
+    </table></TableWrap>
+  );
+}
+
+/** The same table as an Excel file (right to left), with a title line. */
+async function mfgExcel(title: string, file: string, rows: Row[], owedOnly: boolean) {
+  const X = await import('xlsx');
+  const head = ['الموديل', 'اللون', 'المقاس', 'الكود', 'في المخزن دلوقتي', 'على أوردرات', ...(owedOnly ? ['فاضل عند المصنع'] : ['يتصنع', 'اتسلّم', 'فاضل'])];
+  const body = rows.map((r) => [r.model, r.color, r.size, r.sku, r.stock, r.open, ...(owedOnly ? [r.left] : [r.asked, r.got, r.left])]);
+  const sum = (f: (r: Row) => number) => rows.reduce((a, r) => a + f(r), 0);
+  const aoa: (string | number)[][] = [[title.replace(/[\u2066-\u2069]/g, '')], [], head, ...body,
+    ['الإجمالي', '', '', `${rows.length} صنف`, sum((r) => r.stock), sum((r) => r.open), ...(owedOnly ? [sum((r) => r.left)] : [sum((r) => r.asked), sum((r) => r.got), sum((r) => r.left)])]];
+  const ws = X.utils.aoa_to_sheet(aoa);
+  ws['!cols'] = [14, 16, 10, 26, 14, 12, 14, 10, 10].slice(0, head.length).map((wch) => ({ wch }));
+  ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: head.length - 1 } }];
+  ws['!autofilter'] = { ref: X.utils.encode_range({ s: { r: 2, c: 0 }, e: { r: 2 + body.length, c: head.length - 1 } }) };
+  const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'التصنيع'); wb.Workbook = { Views: [{ RTL: true }] };
+  X.writeFile(wb, file);
+}
+
+/** Table or model grids, with the Excel button. */
+function Lines({ d, groups, owedOnly, why, title, file }: { d: Derived; groups: ReturnType<typeof byModel>; owedOnly: boolean; why: boolean; title: string; file: string }) {
+  const [view, setView] = useState<'table' | 'grid'>(() => (localStorage.getItem('femini.mfg.view') === 'grid' ? 'grid' : 'table'));
+  const pick = (v: 'table' | 'grid') => { setView(v); localStorage.setItem('femini.mfg.view', v); };
+  const rows = rowsOf(d, groups, owedOnly);
+  return (
+    <div className="grid min-w-0 gap-3">
+      <div className="flex flex-wrap items-center gap-2 print:hidden">
+        <Button size="sm" variant={view === 'table' ? 'primary' : 'default'} onClick={() => pick('table')}><Table2 className="size-4" /> جدول: المخزن والمطلوب</Button>
+        <Button size="sm" variant={view === 'grid' ? 'primary' : 'default'} onClick={() => pick('grid')}><LayoutGrid className="size-4" /> ألوان × مقاسات</Button>
+        <Button size="sm" className="ms-auto" disabled={!rows.length} onClick={() => void mfgExcel(title, file, rows, owedOnly)}><FileSpreadsheet className="size-4" /> Excel</Button>
+      </div>
+      {view === 'table' ? <MfgTable rows={rows} owedOnly={owedOnly} />
+        : <div className="grid gap-3 xl:grid-cols-2 print:block print:space-y-3">{groups.map((g) => <ModelGrid key={g.model} d={d} model={g.model} cells={g.cells} why={why} />)}</div>}
+    </div>
+  );
+}
+
 /**
  * التصنيع: the production orders, one a day, made by the system after the day's pickup (domain/mfg.ts). Everyone with the page
  * sees them the same way: the warehouse, the managers and the factory (role «المصنع», permission mfg). The factory marks an
@@ -95,7 +175,7 @@ export default function Mfg() {
 
   return (
     <>
-      <PageHead title="التصنيع" sub="كل يوم بعد البيك أب السيستم بيعمل أوردر تصنيع لوحده: الأصناف اللي هتنقص والكمية اللي تكفّي. اللي بيتسلّم من المصنع بيتخصم من الأوردر تلقائي.">
+      <PageHead title="التصنيع" sub="كل يوم بعد البيك أب السيستم بيعمل أوردر تصنيع لوحده ويحدّثه مع كل بيك أب أو إلغاء لحد ما المصنع يبدأ. اللي بيتسلّم من المصنع بيتخصم تلقائي، والمخزن بيتحدّث لحظة بلحظة.">
         {maker && preview && preview.lines.length > 0 && <Button variant="primary" onClick={make}>{today ? <><RefreshCw className="size-4" /> احسب أوردر النهارده تاني</> : <><Factory className="size-4" /> اعمل أوردر النهارده</>}</Button>}
         <Button onClick={() => window.print()} disabled={!orders.length}><Printer className="size-4" /> طباعة</Button>
       </PageHead>
@@ -112,9 +192,9 @@ export default function Mfg() {
         <Tabs value={tab} onChange={setTab} className="mb-4 print:hidden" tabs={[['day', 'أوردر كل يوم'], ['owed', `المطلوب من المصنع كله (${fmt(owedPcs)})`]]} />
         {tab === 'owed' ? (
           <>
-            <Alert className="mb-3">كل اللي لسه ما اتسلّمش من أوردرات التصنيع المفتوحة، مجمّع بالموديل. ده اللي المصنع شغال عليه دلوقتي.</Alert>
+            <Alert className="mb-3">كل اللي لسه ما اتسلّمش من أوردرات التصنيع المفتوحة، وجنبه اللي في المخزن دلوقتي. ده اللي المصنع شغال عليه.</Alert>
             {owedPcs === 0 ? <Card><Empty>المصنع سلّم كل المطلوب.</Empty></Card> :
-              <div className="grid gap-3 xl:grid-cols-2">{byModel(d, openOrders, p, true).map((g) => <ModelGrid key={g.model} d={d} model={g.model} cells={g.cells} why={false} />)}</div>}
+              <Lines d={d} groups={byModel(d, openOrders, p, true)} owedOnly why={false} title={`المطلوب من المصنع كله · ${dmy(d.today)}`} file={`تصنيع-المطلوب-كله-${d.today}.xlsx`} />}
           </>
         ) : <div className="grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
           {/* the orders, day by day: today, yesterday, the day before… */}
@@ -166,7 +246,7 @@ function OrderView({ d, o, p, n, why, setWhy, maker, factory, note, setNote }: {
         {why && maker && <p className="mt-3 text-xs text-muted print:hidden">تحت كل رقم: الجاهز وقت الحساب، والقطع اللي على أوردرات مفتوحة، وكام قطعة بتتسحب في اليوم، واللي كان لسه عند المصنع من أوردرات قبله. القطعة بتتطلب لو اللي فاضل منها يكفي أقل من {o.cover} يوم، والكمية تكفّي {o.target} يوم.</p>}
         <p className="mt-2 text-xs text-muted">اتعمل {when(o.at)} · {o.by}{o.statusBy && <> · {MFG_STATUS_AR[o.status]} بواسطة {o.statusBy} {when(o.statusAt!)}</>}</p>
       </Card>
-      <div className="grid gap-3 xl:grid-cols-2 print:block print:space-y-3">{groups.map((g) => <ModelGrid key={g.model} d={d} model={g.model} cells={g.cells} why={why && maker} />)}</div>
+      <Lines d={d} groups={groups} owedOnly={false} why={why && maker} title={`أوردر تصنيع #${n} · ${dmy(o.day)}`} file={`أوردر-تصنيع-${n}-${o.day}.xlsx`} />
       <Card title="ملاحظات" hint="بين المخزن والمصنع على الأوردر ده" className="print:hidden">
         {(o.notes ?? []).length ? <ul className="mb-3 grid gap-2">{(o.notes ?? []).map((x, i) => <li key={i} className="rounded-xl bg-lav px-3 py-2 text-sm"><b>{x.by}</b> <span className="num text-xs text-muted">{when(x.at)}</span><p className="mt-0.5 whitespace-pre-wrap">{x.text}</p></li>)}</ul> : <p className="mb-3 text-sm text-muted">لسه مفيش ملاحظات.</p>}
         {(factory || maker) && <div className="flex gap-2"><input value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && note.trim()) void send(); }} placeholder="اكتب ملاحظة (مثلًا: القماش الأحمر هيوصل الخميس)" className="flex-1" maxLength={500} /><Button variant="primary" disabled={!note.trim()} onClick={send}><Send className="size-4" /> إرسال</Button></div>}

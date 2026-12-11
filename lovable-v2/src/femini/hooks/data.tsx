@@ -18,8 +18,39 @@ export const SNAP_KEY = ['snapshot'] as const;
 export const VELOCITY_DAYS = 7;
 
 function useSnapshot() {
-  // server edition: other people's work shows up by itself every 15 s (one small pull of what changed)
-  return useQuery({ queryKey: SNAP_KEY, queryFn: () => repo.snapshot(), staleTime: 15_000, refetchOnWindowFocus: true, refetchInterval: serverEdition ? 15_000 : false });
+  // server edition: useLiveSync pulls as soon as anyone changes anything; this is only the fallback
+  return useQuery({ queryKey: SNAP_KEY, queryFn: () => repo.snapshot(), staleTime: 3_000, refetchOnWindowFocus: true, refetchInterval: serverEdition ? 60_000 : false });
+}
+
+/** How often an open page asks the server whether anything changed (a few bytes: the revision number only). */
+const LIVE_EVERY_MS = 3_000;
+
+/**
+ * Live updates (server edition): while the page is in view it asks the server for its revision every few seconds, and pulls
+ * what changed as soon as the number moves: a scan, a receipt, a pickup, an order made on another screen shows up on every
+ * open page by itself, with no refresh. Mounted once, in the Shell.
+ */
+export function useLiveSync() {
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (!serverEdition) return;
+    let last = -1; let busy = false;
+    const tick = async () => {
+      if (busy || document.visibilityState !== 'visible') return; busy = true;
+      try {
+        const r = await fetch('/api/sync/rev', { credentials: 'same-origin', cache: 'no-store' });
+        if (r.ok) {
+          const { rev } = (await r.json()) as { rev: number };
+          if (last >= 0 && rev !== last) await qc.invalidateQueries({ queryKey: SNAP_KEY });
+          last = rev;
+        }
+      } catch { /* offline for a moment: the next tick tries again */ } finally { busy = false; }
+    };
+    const t = setInterval(() => void tick(), LIVE_EVERY_MS);
+    const onShow = () => { if (document.visibilityState === 'visible') { last = -1; void qc.invalidateQueries({ queryKey: SNAP_KEY }); void tick(); } };
+    document.addEventListener('visibilitychange', onShow); void tick();
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onShow); };
+  }, [qc]);
 }
 
 /** Today in Cairo. Re-checked every 30 s so the work day rolls over at midnight by itself. */
