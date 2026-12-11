@@ -495,3 +495,51 @@ export function marketDayFlow(lines: MkLine[], recipes: Map<string, Recipe>, day
   }
   return out;
 }
+
+// ---------------------------------------------------------------- who shipped Amazon / noon orders
+
+/** the warehouse supervisor: marketplace orders of a day two people shipped on (or nobody) go to them */
+export const isSupervisor = (name: string) => /abdallah|عبد\s*الله/i.test(name);
+
+/**
+ * Who an Amazon / noon order that left on `day` is credited to: the person who shipped the shop's orders (scan) that day; when
+ * several did, or nobody did, the supervisor. `scanners`: day → names that shipped that day.
+ */
+export function shipperOn(day: string, scanners: Map<string, Set<string>>, supervisor: string): string {
+  const s = [...(scanners.get(day) ?? [])];
+  return s.length === 1 ? s[0] : supervisor;
+}
+
+export interface MkShipped { ch: Channel; order: string; day: string; pieces: number; by: string }
+/** Amazon / noon orders that left between from and to (noon: its shipping day; Amazon: its order day), each with who it is credited to. */
+export function marketShippers(lines: MkLine[], recipes: Map<string, Recipe>, from: string, to: string, scanners: Map<string, Set<string>>, supervisor: string): MkShipped[] {
+  const out: MkShipped[] = [];
+  for (const o of ordersOf(lines)) {
+    if (!LEFT.includes(o.state)) continue;
+    const day = o.shipped || o.date; if (day < from || day > to) continue;
+    out.push({ ch: o.ch, order: o.order, day, pieces: piecesOfLines(o.lines, recipes), by: shipperOn(day, scanners, supervisor) });
+  }
+  return out;
+}
+
+/** day → who shipped the shop's orders that day (the scan's employee), and the supervisor's name as the team writes it */
+export function scannersOf(orders: { status: string; shippedBy?: string | null; shippedAt?: string | null }[]): { scanners: Map<string, Set<string>>; supervisor: string } {
+  const scanners = new Map<string, Set<string>>(); let supervisor = '';
+  for (const o of orders) {
+    if (o.status !== 'shipped' || !o.shippedBy || !o.shippedAt) continue;
+    const day = cairoDay(o.shippedAt); (scanners.get(day) ?? scanners.set(day, new Set()).get(day)!).add(o.shippedBy);
+    if (!supervisor && isSupervisor(o.shippedBy)) supervisor = o.shippedBy;
+  }
+  return { scanners, supervisor: supervisor || 'Abdallah' };
+}
+
+/** Amazon / noon orders between two days by order day: asked (not cancelled), left, cancelled — for the month's numbers */
+export function marketWindow(lines: MkLine[], from: string, to: string): { orders: number; shipped: number; cancelled: number } {
+  let orders = 0, shipped = 0, cancelled = 0;
+  for (const o of ordersOf(lines)) {
+    if (o.date < from || o.date > to) continue;
+    if (o.state === 'cancel') { cancelled++; continue; }
+    orders++; if (LEFT.includes(o.state)) shipped++;
+  }
+  return { orders, shipped, cancelled };
+}

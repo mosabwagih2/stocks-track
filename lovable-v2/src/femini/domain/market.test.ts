@@ -192,3 +192,32 @@ describe('per day, for the home page', () => {
     expect(f.AMAZON).toMatchObject({ orders: 1, left: 1, waiting: 0 });
   });
 });
+
+describe('who Amazon / noon orders are credited to', () => {
+  it("the day's only shipper, else the supervisor (two people, or nobody)", async () => {
+    const { shipperOn, marketShippers, scannersOf, recipeId } = await import('./market');
+    const { scanners, supervisor } = scannersOf([
+      { status: 'shipped', shippedBy: 'Abdallah', shippedAt: '2026-12-01T10:00:00Z' },
+      { status: 'shipped', shippedBy: 'Mosab', shippedAt: '2026-12-02T10:00:00Z' },
+      { status: 'shipped', shippedBy: 'Mosab', shippedAt: '2026-12-03T10:00:00Z' }, { status: 'shipped', shippedBy: 'Abdallah', shippedAt: '2026-12-03T12:00:00Z' },
+      { status: 'open', shippedBy: null, shippedAt: null },
+    ]);
+    expect(supervisor).toBe('Abdallah');
+    expect(shipperOn('2026-12-01', scanners, supervisor)).toBe('Abdallah');
+    expect(shipperOn('2026-12-02', scanners, supervisor)).toBe('Mosab');
+    expect(shipperOn('2026-12-03', scanners, supervisor)).toBe('Abdallah');   // both worked
+    expect(shipperOn('2026-12-04', scanners, supervisor)).toBe('Abdallah');   // nobody scanned
+    const rec = { id: recipeId('NOON', 'F'), ch: 'NOON' as const, family: 'F', versions: [{ from: '', lines: [{ model: 'SH1', color: 'BLK', qty: 3 }], by: '', at: '' }] };
+    const l = (o: Partial<import('./market').MkLine>) => ({ ch: 'NOON' as const, order: 'N1', item: 'N1-1', sku: 'F-L', family: 'F', size: 'L', qty: 1, state: 'out' as const, status: '', date: '2026-12-01', shipped: '2026-12-02', title: '', ...o });
+    const got = marketShippers([l({}), l({ ch: 'AMAZON', order: 'A1', item: 'a', date: '2026-12-03', shipped: '' }), l({ order: 'N2', item: 'N2-1', state: 'pending', shipped: '' })], new Map([[rec.id, rec]]), '2026-12-01', '2026-12-31', scanners, supervisor);
+    expect(got.map((x) => [x.order, x.day, x.by, x.pieces])).toEqual([['N1', '2026-12-02', 'Mosab', 3], ['A1', '2026-12-03', 'Abdallah', 0]]);
+  });
+});
+
+describe('the month with Amazon / noon', () => {
+  it('orders asked, left and cancelled by order day', async () => {
+    const { marketWindow } = await import('./market');
+    const l = (o: Partial<import('./market').MkLine>) => ({ ch: 'AMAZON' as const, order: 'A1', item: 'i', sku: '', family: 'F', size: 'L', qty: 1, state: 'done' as const, status: '', date: '2026-12-02', shipped: '', title: '', ...o });
+    expect(marketWindow([l({}), l({ item: 'j' }), l({ order: 'A2', state: 'pending' }), l({ order: 'A3', state: 'cancel' }), l({ order: 'A4', date: '2026-11-30' })], '2026-12-01', '2026-12-31')).toEqual({ orders: 2, shipped: 1, cancelled: 1 });
+  });
+});

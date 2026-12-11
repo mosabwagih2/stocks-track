@@ -31,7 +31,8 @@ export function financialReport(s: Snapshot) {
 /** is that day closed? the server edition has one lock date (every day up to it); the browser edition closes day by day */
 export const dayClosed = (s: Pick<Snapshot, 'closes' | 'lock'>, date: string): boolean => (s.lock !== undefined && s.lock !== null ? !!s.lock && date <= s.lock : s.closes.some((c) => c.date === date && c.status === 'closed'));
 
-export function dayReport(s: Snapshot, date: string) {
+/** `alsoShipped`: Amazon / noon pieces that left that day, already credited to who shipped (see marketShippers), added to the team */
+export function dayReport(s: Snapshot, date: string, alsoShipped: { by: string; pieces: number }[] = []) {
   const moves = s.moves.filter((m) => m.date === date);
   const balances = balancesFromMoves(s.moves.filter((m) => m.date <= date));
   const pickups = s.pickups.filter((p) => p.date <= date);
@@ -51,5 +52,6 @@ export function dayReport(s: Snapshot, date: string) {
   const who = (m: (typeof moves)[number]) => (m.type === 'SCN' ? scanner.get(m.doc.replace(/ \(عكس\)$/, '')) ?? m.by : m.by);
   const team = new Map<string, number>();
   for (const m of moves) if ((m.to === 'EXT_CH' && m.type !== 'MKS') || (m.from === 'EXT_CH' && m.type === 'SCN')) { const n = who(m); team.set(n, (team.get(n) ?? 0) + (m.to === 'EXT_CH' ? m.qty : -m.qty)); }
+  for (const x of alsoShipped) team.set(x.by, (team.get(x.by) ?? 0) + x.pieces);
   return { date, summary, requestedOrders: requested.length, open: open.length, blocked, team: [...team], moves, balances };
 }

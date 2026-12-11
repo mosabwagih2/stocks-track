@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Femini\Ops;
 
+use Femini\Market\MarketDemand;
 use Femini\Database;
 use Femini\Sync\Restore;
 
@@ -126,6 +127,15 @@ final class Tick
             }
         }
         $rate = self::drawRates($today);
+        // Amazon / noon (confirmed codes, from the sales sheet's last copy): their pull adds to the rate, their orders not out
+        // yet to what is wanted
+        $mk = MarketDemand::forDay($today);
+        foreach ($mk['rate'] as $sku => $v) {
+            $rate[$sku] = ($rate[$sku] ?? 0) + $v;
+        }
+        foreach ($mk['pending'] as $sku => $n) {
+            $want[$sku] = ($want[$sku] ?? 0) + $n;
+        }
         $out = $low = $neg = [];
         foreach ($want as $sku => $w) {
             if (($ready[$sku] ?? 0) <= 0) {

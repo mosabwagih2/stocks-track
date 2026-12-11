@@ -51,7 +51,9 @@ export function monthCompare(d: Derived) {
   const prevFrom = addDays(curFrom, -1).slice(0, 8) + '01';
   const prevLast = addDays(curFrom, -1);
   const prevTo = prevFrom.slice(0, 8) + String(Math.min(day, Number(prevLast.slice(8, 10)))).padStart(2, '0');
-  return { cur: windowStats(d, curFrom, today).w, prev: windowStats(d, prevFrom, prevTo).w, prevMonth: windowStats(d, prevFrom, prevLast).w };
+  // the shop's orders plus Amazon / noon (by order day; left = shipped)
+  const all = (a: string, b: string) => { const w = windowStats(d, a, b).w; const m = d.mkWindow(a, b); const orders = w.orders + m.orders, shipped = w.shipped + m.shipped; return { ...w, orders, shipped, cancelled: w.cancelled + m.cancelled, rate: orders ? Math.round((Math.min(shipped, orders) / orders) * 100) : 0 }; };
+  return { cur: all(curFrom, today), prev: all(prevFrom, prevTo), prevMonth: all(prevFrom, prevLast) };
 }
 
 /** % change, or null when the previous period has nothing to compare with. */
@@ -71,7 +73,7 @@ const inLoc = (d: Derived, loc: 'LOST' | 'DIRTY') => [...d.snap.skus, ...(d.snap
 /** Signals that need a quick decision. Uses the same rules as the rest of the app (ledger balances, allocation, supply status). */
 /** pieces per day and open demand per item from every channel (the shop + Amazon / noon); without it, the shop's alone */
 export interface AllRates { rate: Record<string, number>; open: Record<string, number>; withMarket: boolean }
-export const shopRates = (d: Derived): AllRates => ({ rate: d.velocity, open: d.demand, withMarket: false });
+export const shopRates = (d: Derived): AllRates => ({ rate: d.rateAll, open: d.openAll, withMarket: d.mkOn });
 
 export function riskAlerts(d: Derived, cmp: ReturnType<typeof comparePeriods>, rates: AllRates = shopRates(d)): RiskAlert[] {
   const out: RiskAlert[] = [];

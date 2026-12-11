@@ -120,13 +120,15 @@ export default function Today() {
     const olderDays = Object.keys(olderBy).sort(); const olderBlk = older.filter((o) => d.blocked.has(o.ref));
     const neg = d.snap.skus.filter((s) => qty(d.snap.balances, s.id, 'READY') < 0);
     const low = d.snap.skus.filter((s) => {
-      const c = cellInfo(s, d.snap.balances, d.demand, d.velocity, d.velocityOK, 14);
-      return c.level === 'warn' && (d.velocityOK || (d.pull[s.model] ?? 0) > 0 || c.demand > 0);
+      const c = cellInfo(s, d.snap.balances, d.openAll, d.rateAll, d.velocityOK, 14);
+      return c.level === 'warn' && (d.velocityOK || (d.pullAll[s.model] ?? 0) > 0 || c.demand > 0);
     });
     const supLow = d.snap.supplies.filter((s) => !s.archived && supplyStatus(s, supplyBalance(d.snap.supplyLog, s.id), dailyUse(d.snap.supplyLog, s.id, d.today)) !== 'good');
     // the employee is the name in the scan file; the account that uploaded the file is a different thing, kept apart
-    const team: Record<string, { o: number; p: number; a: string; b: string; up: Set<string> }> = {}; const docBy = new Map(d.snap.docs.map((x) => [x.no, x.by]));
-    for (const o of done) if (o.shippedBy) { const e = (team[o.shippedBy] ??= { o: 0, p: 0, a: o.shippedAt!, b: o.shippedAt!, up: new Set<string>() }); e.o++; e.p += o.lines.length; const by = o.shipDoc ? docBy.get(o.shipDoc) : undefined; if (by) e.up.add(by); if (o.shippedAt! < e.a) e.a = o.shippedAt!; if (o.shippedAt! > e.b) e.b = o.shippedAt!; }
+    const team: Record<string, { o: number; p: number; a: string; b: string; up: Set<string>; mo: number }> = {}; const docBy = new Map(d.snap.docs.map((x) => [x.no, x.by]));
+    for (const o of done) if (o.shippedBy) { const e = (team[o.shippedBy] ??= { o: 0, p: 0, a: o.shippedAt!, b: o.shippedAt!, up: new Set<string>(), mo: 0 }); e.o++; e.p += o.lines.length; const by = o.shipDoc ? docBy.get(o.shipDoc) : undefined; if (by) e.up.add(by); if (o.shippedAt! < e.a) e.a = o.shippedAt!; if (o.shippedAt! > e.b) e.b = o.shippedAt!; }
+    // Amazon / noon orders that left that day count for that day's shipper (two people, or nobody: the supervisor)
+    for (const m of d.mkShippers(selected, selected)) { const e = (team[m.by] ??= { o: 0, p: 0, a: '', b: '', up: new Set<string>(), mo: 0 }); e.mo++; e.p += m.pieces; }
     return { ids, orders, done, open, blk, wait, pcs, older, oldDay, olderBy, olderDays, olderBlk, neg, low, supLow, team, pickups: d.snap.pickups.filter((p) => p.date === selected) };
   }, [d, selected]);
 
@@ -145,7 +147,7 @@ export default function Today() {
 
   const total = x.orders.length;
   const w = (n: number) => (total ? `${(n / total) * 100}%` : '0%');
-  const team = Object.entries(x.team).sort((a, b) => b[1].o - a[1].o);
+  const team = Object.entries(x.team).sort((a, b) => b[1].o + b[1].mo - (a[1].o + a[1].mo));
   return (
     <>
       <section aria-label="إجراءات اليوم" className="mb-5 border-b border-line pb-4">
@@ -241,10 +243,10 @@ export default function Today() {
           <div className="grid content-start gap-4">
             <Card title="فريق اليوم">
               {!team.length ? <Empty>لم يُسجَّل أي شحن اليوم بعد.</Empty> : (
-                <TableWrap><table className="text-sm"><thead><tr><th className={th}>الموظف</th><th className={th}>أوردرات</th><th className={th}>قطع</th><th className={th}>من - إلى</th></tr></thead>
-                  <tbody>{team.map(([k, e]) => <tr key={k}><td className={td}>{k}{[...e.up].filter((u) => u !== k).length > 0 && <span className="block text-[11px] font-normal text-muted">رفع الملف: {[...e.up].filter((u) => u !== k).join('، ')}</span>}</td><td className={td + ' font-mono'}>{e.o}</td><td className={td + ' font-mono'}>{e.p}</td><td className={td + ' font-mono'}>{timeCairo(e.a)} - {timeCairo(e.b)}</td></tr>)}</tbody></table></TableWrap>
+                <TableWrap><table className="text-sm"><thead><tr><th className={th}>الموظف</th><th className={th}>فيندور</th>{d.mkOn && <th className={th}>أمازون ونون</th>}<th className={th}>قطع</th><th className={th}>من - إلى</th></tr></thead>
+                  <tbody>{team.map(([k, e]) => <tr key={k}><td className={td}>{k}{[...e.up].filter((u) => u !== k).length > 0 && <span className="block text-[11px] font-normal text-muted">رفع الملف: {[...e.up].filter((u) => u !== k).join('، ')}</span>}</td><td className={td + ' font-mono'}>{e.o}</td>{d.mkOn && <td className={td + ' font-mono'}>{e.mo}</td>}<td className={td + ' font-mono'}>{e.p}</td><td className={td + ' font-mono'}>{e.a ? `${timeCairo(e.a)} - ${timeCairo(e.b)}` : '—'}</td></tr>)}</tbody></table></TableWrap>
               )}
-              {team.length > 0 && <p className="mt-2 text-xs text-muted">الوقت هو وقت تسجيل الملف وليس وقت التغليف. الاسم هو الموظف المكتوب في ملف الإسكان، واللي رفع الملف مكتوب تحته.</p>}
+              {team.length > 0 && <p className="mt-2 text-xs text-muted">الوقت هو وقت تسجيل الملف وليس وقت التغليف. الاسم هو الموظف المكتوب في ملف الإسكان، واللي رفع الملف مكتوب تحته.{d.mkOn ? ' أوردرات أمازون ونون اللي خرجت اليوم ده بتتحسب للي شحن فيندور فيه، ولو اتنين أو محدش بتتحسب لعبدالله.' : ''}</p>}
             </Card>
           </div>
         </div>
@@ -257,7 +259,7 @@ export default function Today() {
       {event && <EventDetails d={d} moves={event} title={event[0]?.doc ?? 'حدث'} onClose={()=>setEvent(null)} />}
       {closing && <Sheet title={`تقرير يوم ${dmy(selected)}`} onClose={()=>setClosing(false)}>
         <Alert>{serverEdition ? 'القفل على السيرفر: بيقفل اليوم ده وكل اللي قبله لكل الموظفين. التنبيهات للعلم ولا تمنع الإغلاق.' : 'قفل محلي في هذا المتصفح؛ التنبيهات للعلم ولا تمنع الإغلاق.'}</Alert>
-        <DayCloseReport s={d.snap} date={selected} />
+        <DayCloseReport s={d.snap} date={selected} alsoShipped={d.mkShippers(selected, selected)} />
         <label className="flex items-center gap-2"><input type="checkbox" checked={d.snap.autoClose} onChange={(e)=>act(()=>repo.setAutoClose(e.target.checked),'تم تحديث القفل التلقائي')} />قفل الأيام تلقائيًا عند بداية يوم جديد</label>
         <Button variant="primary" onClick={async()=>{const locked=dayClosed(d.snap,selected);await act(()=>locked?repo.reopenDay(selected):repo.closeDay(selected),locked?'تم فتح اليوم':'تم قفل اليوم');}}>{dayClosed(d.snap,selected)?'فتح اليوم':'تأكيد قفل اليوم'}</Button>
       </Sheet>}

@@ -14,3 +14,8 @@ it('day report uses actual shipment day and ignores later stock', () => { const 
   expect(r.summary).toMatchObject({ shipped: 3, mkShipped: 5, mkReturned: 2, returned: 0, ready: 4 });
   expect(r.team).toEqual([['packer', 3]]);
 });
+it('day report adds the Amazon / noon pieces credited to that day\'s shipper', () => {
+  const s = snap([move(), move({ id: 2, date: '2026-11-02', qty: 3, from: 'READY', to: 'EXT_CH', type: 'SCN', by: 'Abdallah' })]);
+  (s as unknown as { docs: unknown[] }).docs = [];
+  expect(dayReport(s, '2026-11-02', [{ by: 'Abdallah', pieces: 10 }, { by: 'Mosab', pieces: 5 }]).team).toEqual([['Abdallah', 13], ['Mosab', 5]]);
+});

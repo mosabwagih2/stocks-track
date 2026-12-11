@@ -119,16 +119,18 @@ export function SkuOrders({ d, sku, onClose }: { d: Derived; sku: string; onClos
 /** One item: its pieces in every state, how fast it sells, and the open orders asking for it */
 export function ItemCard({ d, sku, onClose }: { d: Derived; sku: string; onClose: () => void }) {
   const [orders, setOrders] = useState(false);
-  const k = d.skuMap.get(sku); const ready = qty(d.snap.balances, sku, 'READY'); const v = d.velocity[sku] ?? 0; const cover = v > 0 ? ready / v : null;
+  const k = d.skuMap.get(sku); const ready = qty(d.snap.balances, sku, 'READY'); const v = d.rateAll[sku] ?? 0; const cover = v > 0 ? ready / v : null;
   const open = d.open.filter((o) => o.lines.includes(sku));
+  // Amazon / noon: their share of the pull and the orders not out yet
+  const mkOpen = (d.openAll[sku] ?? 0) - (d.demand[sku] ?? 0); const mkRate = v - (d.velocity[sku] ?? 0);
   return (
     <>
       <Sheet title={skuLabel(d.skuMap, sku)} onClose={onClose}>
         <div className="flex items-center gap-3"><Thumb model={k ? d.modelMap.get(k.model) : undefined} size={72} /><div className="text-sm text-muted">{k ? `${k.model} · ${d.modelMap.get(k.model)?.name ?? ''}` : ''}</div></div>
         <div className="grid grid-cols-2 gap-3">
           <Kpi label="جاهز للبيع" value={fmt(ready)} tone={ready <= 0 ? 'crit' : undefined} />
-          <Kpi label="طلب مفتوح" value={fmt(d.demand[sku] ?? 0)} tone={(d.demand[sku] ?? 0) > ready ? 'crit' : undefined} />
-          <Kpi label="بيتسحب في اليوم" value={v ? v.toFixed(1) : '—'} sub={d.velocityOK ? undefined : 'تقديري'} />
+          <Kpi label="طلب مفتوح" value={fmt(d.openAll[sku] ?? 0)} sub={mkOpen > 0 ? `أمازون ونون ${fmt(mkOpen)}` : undefined} tone={(d.openAll[sku] ?? 0) > ready ? 'crit' : undefined} />
+          <Kpi label="بيتسحب في اليوم" value={v ? v.toFixed(1) : '—'} sub={mkRate > 0.05 ? `فيندور ${(d.velocity[sku] ?? 0).toFixed(1)} · أمازون ونون ${mkRate.toFixed(1)}` : d.velocityOK ? undefined : 'تقديري'} />
           <Kpi label="يكفي" value={cover === null ? '—' : `${Math.round(cover)} يوم`} tone={cover !== null && cover < 7 ? 'crit' : cover !== null && cover < 14 ? 'warn' : undefined} />
         </div>
         <TableWrap><table className="text-sm"><tbody>{LOCS.map((l) => <tr key={l}><td className={td}>{LOC_AR[l]}</td><td className={td + ' font-mono'}>{fmt(qty(d.snap.balances, sku, l))}</td></tr>)}</tbody></table></TableWrap>

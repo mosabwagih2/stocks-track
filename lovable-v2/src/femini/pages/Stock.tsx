@@ -63,7 +63,7 @@ function Matrix({ d, model, loc, onCell }: { d: Derived; model: string; loc: Loc
                 <td className="whitespace-nowrap ps-1 pe-2 font-medium"><Swatch c={c} /> {c}</td>
                 {sizes.map((z) => {
                   const s = by.get(`${c}|${z}`); if (!s) return <td key={z} />;
-                  const v = qty(d.snap.balances, s.id, loc); row += v; const info = cellInfo(s, d.snap.balances, d.demand, d.velocity, d.velocityOK, 14);
+                  const v = qty(d.snap.balances, s.id, loc); row += v; const info = cellInfo(s, d.snap.balances, d.openAll, d.rateAll, d.velocityOK, 14);
                   const tone = cellTone(loc, v, info); const cover = loc === 'READY' ? coverLabel(info, !d.velocityOK) : '';
                   return (
                     <td key={z}>
@@ -91,7 +91,7 @@ function Matrix({ d, model, loc, onCell }: { d: Derived; model: string; loc: Loc
 }
 
 function SkuSheet({ d, sku, start, onClose }: { d: Derived; sku: Sku; start: Loc; onClose: () => void }) {
-  const act = useAct(); const b = d.snap.balances; const info = cellInfo(sku, b, d.demand, d.velocity, d.velocityOK, 14);
+  const act = useAct(); const b = d.snap.balances; const info = cellInfo(sku, b, d.openAll, d.rateAll, d.velocityOK, 14);
   // starts from the state the stock page is showing (or the first one that has pieces), on its usual next step
   const first = qty(b, sku.id, start) > 0 ? start : (LOCS.find((l) => qty(b, sku.id, l) > 0) as Loc | undefined) ?? start;
   const [from, setFromState] = useState<Loc>(first); const [stepI, setStepI] = useState(0); const [q, setQ] = useState(1); const [reason, setReason] = useState('');
@@ -139,7 +139,7 @@ export default function Stock() {
   if (isLoading || !d) return <Spinner />;
   const mName = (c: string) => `${c} · ${d.modelMap.get(c)?.name ?? ''}`;
   const modelSum = (m: string, l: Loc) => d.snap.skus.reduce((a, s) => a + (s.model === m ? qty(d.snap.balances, s.id, l) : 0), 0);
-  const modelDemand = (m: string) => d.snap.skus.reduce((a, s) => a + (s.model === m ? d.demand[s.id] ?? 0 : 0), 0);
+  const modelDemand = (m: string) => d.snap.skus.reduce((a, s) => a + (s.model === m ? d.openAll[s.id] ?? 0 : 0), 0);
   const words = dq.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const otherCodes = d ? d.modelOrder.filter((c) => lineOf(c) === OTHER) : [];
   const shown = order.filter((c) => (line === 'all' || lineOf(c) === line) && (line !== OTHER || otherModel === 'all' || c === otherModel) && (loc === 'READY' || modelSum(c,loc) !== 0) && (!words.length || d.snap.skus.some((s)=>s.model===c && words.every((w)=>`${c} ${mName(c)} ${s.color} ${s.size}`.toLowerCase().includes(w)))));
@@ -150,7 +150,7 @@ export default function Stock() {
         <div className="min-w-0"><h2 className="break-words font-display text-base font-semibold">{mName(c)}</h2><span className="text-xs text-muted sm:text-sm">{LOC_AR[loc]}: <b className="font-mono">{fmt(modelSum(c, loc))}</b> قطعة · طلب مفتوح <span className="font-mono">{fmt(modelDemand(c))}</span></span></div>
       </div>
       <div className="flex flex-col items-end gap-2 sm:flex-row sm:items-center">
-        <Pill>{d.pull[c] ? `المسحوب ${fmt(d.pull[c])} قطعة` : 'لا يوجد سحب'}</Pill>
+        <Pill>{d.pullAll[c] ? `المسحوب ${fmt(d.pullAll[c])} قطعة` : 'لا يوجد سحب'}</Pill>
         <Button className="h-11 shrink-0 px-3 sm:h-9" aria-label={`تعديل الموديل ${c}`} title={`تعديل الموديل ${c}`} onClick={() => setEditModel(c)}><Pencil className="size-4" /><span>تعديل</span></Button>
       </div>
     </div>
@@ -200,7 +200,7 @@ export default function Stock() {
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted" aria-label="دليل الألوان">
             {loc === 'READY' ? (<>
               <Key cls="bg-good-bg border-good-line">كافٍ</Key><Key cls="bg-warn-bg border-warn-line">منخفض (على وشك النفاد)</Key><Key cls="bg-crit-bg border-crit-line">حرج (الطلب أكبر من الجاهز أو رصيد سالب)</Key>
-              <Key cls="bg-info-bg border-info-line">فائض (تغطية أكثر من 60 يومًا)</Key><Key cls="bg-grid border-line">صفر</Key><span className="inline-flex items-center gap-1.5"><i className="inline-block size-2 rounded-full bg-dirty" />يوجد هالك نظافة</span><span>تحت الرقم: يكفي كام يوم = الجاهز ÷ معدل السحب (آخر {VELOCITY_DAYS} أيام){d.velocityOK ? '' : '، و~ يعني تقديري'}</span>
+              <Key cls="bg-info-bg border-info-line">فائض (تغطية أكثر من 60 يومًا)</Key><Key cls="bg-grid border-line">صفر</Key><span className="inline-flex items-center gap-1.5"><i className="inline-block size-2 rounded-full bg-dirty" />يوجد هالك نظافة</span><span>تحت الرقم: يكفي كام يوم = الجاهز ÷ معدل السحب (آخر {VELOCITY_DAYS} أيام{d.mkOn ? '، فيندور وأمازون ونون' : ''}){d.velocityOK ? '' : '، و~ يعني تقديري'}</span>
             </>) : (<>
               <Key cls={{ DIRTY: 'bg-warn-bg border-warn-line', FACTORY: 'bg-info-bg border-info-line', SCRAP: 'bg-crit-bg border-crit-line', LOST: 'bg-lost-bg border-lost-bg' }[loc as 'DIRTY']}>{LOC_AR[loc]}</Key><Key cls="bg-grid border-line">صفر</Key>
             </>)}

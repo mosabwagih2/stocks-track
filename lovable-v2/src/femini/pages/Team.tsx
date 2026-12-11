@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { MK_NAME, type MkShipped } from '@/femini/domain/market';
 import { Crosshair, Fingerprint, LogIn, LogOut, MapPin, Save, Smartphone, Trash2 } from 'lucide-react';
 import { ATT_CHANGED } from '@/femini/components/WorkplacePing';
 import { PageHead } from '@/femini/components/PageHead';
@@ -383,17 +384,21 @@ function TeamOrders() {
   const [to, setTo] = useState(today);
   const [open, setOpen] = useState<string | null>(null);
   const rows = useMemo(() => {
-    const m = new Map<string, { orders: Order[]; pieces: number; days: Set<string> }>();
+    const m = new Map<string, { orders: Order[]; mk: MkShipped[]; pieces: number; days: Set<string> }>();
+    const get = (k: string) => m.get(k) ?? m.set(k, { orders: [], mk: [], pieces: 0, days: new Set<string>() }).get(k)!;
     for (const o of d?.snap.orders ?? []) {
       if (o.status !== 'shipped' || !o.shippedBy || !o.shippedAt) continue;
       const day = cairoDay(o.shippedAt); if (day < from || day > to) continue;
-      const x = m.get(o.shippedBy) ?? { orders: [], pieces: 0, days: new Set<string>() };
-      x.orders.push(o); x.pieces += o.lines.length; x.days.add(day); m.set(o.shippedBy, x);
+      const x = get(o.shippedBy); x.orders.push(o); x.pieces += o.lines.length; x.days.add(day);
     }
-    return [...m.entries()].sort((a, b) => b[1].orders.length - a[1].orders.length);
+    // Amazon / noon orders that left count for that day's shipper (two people, or nobody: the supervisor)
+    for (const s of d?.mkShippers(from, to) ?? []) { const x = get(s.by); x.mk.push(s); x.pieces += s.pieces; x.days.add(s.day); }
+    const n = (x: { orders: Order[]; mk: MkShipped[] }) => x.orders.length + x.mk.length;
+    return [...m.entries()].sort((a, b) => n(b[1]) - n(a[1]));
   }, [d, from, to]);
   if (!d) return <Card><p className="text-sm text-muted">بيحمّل…</p></Card>;
-  const total = rows.reduce((a, [, x]) => a + x.orders.length, 0);
+  const count = (x: { orders: Order[]; mk: MkShipped[] }) => x.orders.length + x.mk.length;
+  const total = rows.reduce((a, [, x]) => a + count(x), 0);
   const sel = rows.find(([k]) => k === open)?.[1];
   return (
     <div className="grid gap-5">
@@ -405,27 +410,30 @@ function TeamOrders() {
       {!rows.length ? <Card><Empty>مفيش أوردرات اتشحنت في الفترة دي.</Empty></Card> : (
         <TableWrap>
           <table className="w-full text-sm">
-            <thead><tr>{['الموظف', 'أوردرات', 'قطع', 'أيام شغل', 'متوسط في اليوم', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+            <thead><tr>{['الموظف', 'أوردرات', ...(d.mkOn ? ['فيندور', 'أمازون ونون'] : []), 'قطع', 'أيام شغل', 'متوسط في اليوم', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
             <tbody>{rows.map(([k, x]) => (
               <tr key={k}>
                 <td className={td}><b>{k}</b></td>
-                <td className={td + ' font-mono tabular-nums'}>{x.orders.length} <span className="text-xs text-muted">({total ? Math.round((x.orders.length / total) * 100) : 0}%)</span></td>
+                <td className={td + ' font-mono tabular-nums'}>{count(x)} <span className="text-xs text-muted">({total ? Math.round((count(x) / total) * 100) : 0}%)</span></td>
+                {d.mkOn && <><td className={td + ' font-mono tabular-nums'}>{x.orders.length}</td><td className={td + ' font-mono tabular-nums'}>{x.mk.length}</td></>}
                 <td className={td + ' font-mono tabular-nums'}>{x.pieces}</td><td className={td + ' font-mono tabular-nums'}>{x.days.size}</td>
-                <td className={td + ' font-mono tabular-nums'}>{Math.round(x.orders.length / Math.max(1, x.days.size))}</td>
+                <td className={td + ' font-mono tabular-nums'}>{Math.round(count(x) / Math.max(1, x.days.size))}</td>
                 <td className={td}><Button size="sm" onClick={() => setOpen(k)}>الأوردرات</Button></td>
               </tr>))}
             </tbody>
           </table>
         </TableWrap>
       )}
-      <p className="text-xs text-muted">الموظف هو اللي اتسجل على ملف الإسكان. وقت الإسكان هو وقت رفع الملف مش وقت التغليف.</p>
+      <p className="text-xs text-muted">الموظف هو اللي اتسجل على ملف الإسكان. وقت الإسكان هو وقت رفع الملف مش وقت التغليف.{d.mkOn ? ' أوردرات أمازون ونون بتتحسب للي شحن فيندور يوم ما خرجت (نون بيوم الشحن، أمازون بيوم الطلب)، ولو اتنين أو محدش بتتحسب لعبدالله.' : ''}</p>
       {open && sel && (
-        <Sheet title={`${open} · ${sel.orders.length} أوردر`} onClose={() => setOpen(null)}>
+        <Sheet title={`${open} · ${count(sel)} أوردر`} onClose={() => setOpen(null)}>
           <TableWrap>
             <table className="w-full text-sm">
               <thead><tr>{['البوليصة', 'رقم الأوردر', 'اتشحن', 'قطع'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
               <tbody>{[...sel.orders].sort((a, b) => b.shippedAt!.localeCompare(a.shippedAt!)).map((o) => (
                 <tr key={o.ref}><td className={td + ' font-mono'}>{o.ref}</td><td className={td + ' font-mono'}>{o.waybill}</td><td className={td + ' font-mono tabular-nums'}>{fmtDateTime(o.shippedAt!)}</td><td className={td + ' font-mono tabular-nums'}>{o.lines.length}</td></tr>))}
+                {[...sel.mk].sort((a, b) => b.day.localeCompare(a.day)).map((s) => (
+                <tr key={s.ch + s.order}><td className={td}>{MK_NAME[s.ch]}</td><td className={td + ' font-mono'}>{s.order}</td><td className={td + ' font-mono tabular-nums'}>{s.day}</td><td className={td + ' font-mono tabular-nums'}>{s.pieces || '—'}</td></tr>))}
               </tbody>
             </table>
           </TableWrap>

@@ -441,9 +441,11 @@ function StockPart({ d, st }: { d: Derived; st: Stats }) {
 /** 6 · the team: who recorded the shipping in the dates */
 function Team({ d, st, range }: { d: Derived; st: Stats; range: Range | null }) {
   const [kind, setKind] = useState<Kind | null>(null);
-  const e: Record<string, { o: number; p: number; days: Set<string> }> = {}; let last = '';
+  const e: Record<string, { o: number; p: number; days: Set<string>; mo: number }> = {}; let last = '';
   // shipping recorded inside the chosen dates (by the Cairo day of the scan)
-  for (const o of d.snap.orders) if (o.status === 'shipped' && o.shippedBy && o.shippedAt && inRange(range, cairoDay(o.shippedAt))) { const x = (e[o.shippedBy] ??= { o: 0, p: 0, days: new Set() }); x.o++; x.p += o.lines.length; x.days.add(cairoDay(o.shippedAt)); last = o.shippedAt > last ? o.shippedAt : last; }
+  for (const o of d.snap.orders) if (o.status === 'shipped' && o.shippedBy && o.shippedAt && inRange(range, cairoDay(o.shippedAt))) { const x = (e[o.shippedBy] ??= { o: 0, p: 0, days: new Set(), mo: 0 }); x.o++; x.p += o.lines.length; x.days.add(cairoDay(o.shippedAt)); last = o.shippedAt > last ? o.shippedAt : last; }
+  // Amazon / noon orders that left count for that day's shipper (two people, or nobody: the supervisor)
+  for (const m of d.mkShippers(range?.from ?? '0000-00-00', range?.to ?? d.today)) { const x = (e[m.by] ??= { o: 0, p: 0, days: new Set(), mo: 0 }); x.o++; x.mo++; x.p += m.pieces; x.days.add(m.day); }
   const ks = Object.keys(e).sort((a, b) => e[b].o - e[a].o); const tot = ks.reduce((a, k) => a + e[k].o, 0);
   if (!ks.length) return <Card><Empty>مفيش أوردرات اتشحنت في الفترة دي.</Empty></Card>;
   return (
@@ -451,9 +453,9 @@ function Team({ d, st, range }: { d: Derived; st: Stats; range: Range | null }) 
       {kind && <InsightSheet d={d} st={st} kind={kind} range={range} onClose={() => setKind(null)} />}
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <Card title="الأوردرات حسب الموظف" hint={`${fmt(tot)} أوردر · آخر تسجيل ${timeCairo(last)}`} action={<Button size="sm" className="print:hidden" onClick={() => setKind('team')}>كل الأوردرات</Button>}><HBars rows={ks.map((k) => ({ label: k, value: e[k].o }))} color={C.ready} unit="أوردر" /></Card>
-        <Card title="التفاصيل"><TableWrap><table className="text-sm"><thead><tr>{['الموظف', 'أوردرات', 'قطع', 'أيام', 'متوسط/يوم'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>{ks.map((k) => <tr key={k}><td className={td}>{k}</td><td className={td + ' font-mono'}>{e[k].o} <span className="text-muted">({pct(e[k].o, tot)}%)</span></td><td className={td + ' font-mono'}>{e[k].p}</td><td className={td + ' font-mono'}>{e[k].days.size}</td><td className={td + ' font-mono'}>{Math.round(e[k].o / e[k].days.size)}</td></tr>)}</tbody></table></TableWrap></Card>
+        <Card title="التفاصيل"><TableWrap><table className="text-sm"><thead><tr>{['الموظف', 'أوردرات', ...(d.mkOn ? ['أمازون ونون'] : []), 'قطع', 'أيام', 'متوسط/يوم'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>{ks.map((k) => <tr key={k}><td className={td}>{k}</td><td className={td + ' font-mono'}>{e[k].o} <span className="text-muted">({pct(e[k].o, tot)}%)</span></td>{d.mkOn && <td className={td + ' font-mono'}>{e[k].mo}</td>}<td className={td + ' font-mono'}>{e[k].p}</td><td className={td + ' font-mono'}>{e[k].days.size}</td><td className={td + ' font-mono'}>{Math.round(e[k].o / e[k].days.size)}</td></tr>)}</tbody></table></TableWrap></Card>
       </div>
-      <p className="text-xs text-muted">وقت الإسكان هو وقت رفع الملف مش وقت التغليف، فماتقيّمش بيه السرعة.</p>
+      <p className="text-xs text-muted">وقت الإسكان هو وقت رفع الملف مش وقت التغليف، فماتقيّمش بيه السرعة.{d.mkOn ? ' أوردرات أمازون ونون بتتحسب للي شحن فيندور يوم ما خرجت (نون بيوم الشحن، أمازون بيوم الطلب)، ولو اتنين أو محدش بتتحسب لعبدالله.' : ''}</p>
     </div>
   );
 }
@@ -532,6 +534,7 @@ function buildSheets(sec: Sec, d: Derived, st: Stats, cmp: Cmp, alerts: RiskAler
   if (sec === 'summary') {
     const e: Record<string, { o: number; p: number }> = {};
     for (const o of d.snap.orders) if (o.status === 'shipped' && o.shippedBy && o.shippedAt && inRange({ from: cur.from, to: cur.to }, cairoDay(o.shippedAt))) { const x = (e[o.shippedBy] ??= { o: 0, p: 0 }); x.o++; x.p += o.lines.length; }
+    for (const m of d.mkShippers(cur.from, cur.to)) { const x = (e[m.by] ??= { o: 0, p: 0 }); x.o++; x.p += m.pieces; }
     sheets.push({ name: 'الفريق', rows: [['الموظف', 'أوردرات', 'قطع'], ...Object.entries(e).sort((a, b) => b[1].o - a[1].o).map(([k, v]) => [k, v.o, v.p])] });
   }
   return sheets;

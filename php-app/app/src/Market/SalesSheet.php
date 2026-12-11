@@ -49,6 +49,17 @@ final class SalesSheet
         return self::refresh();
     }
 
+    /** the last copy the cron kept, however old, without calling Google (null when there is none) */
+    public static function cached(): ?array
+    {
+        $file = self::cacheFile();
+        if (!self::configured() || !is_file($file)) {
+            return null;
+        }
+        $data = json_decode((string)file_get_contents($file), true);
+        return is_array($data) ? $data : null;
+    }
+
     /** reads the sheet now and keeps the copy */
     public static function refresh(): array
     {

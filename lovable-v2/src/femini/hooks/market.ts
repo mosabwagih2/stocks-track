@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { boot, repo, serverEdition } from '@/femini/data';
+import { loadMarket, MARKET_KEY, marketQuery, type MarketData } from './marketSource';
 import { qty } from '@/femini/domain/ledger';
-import { expand, expectedReturns, marketDemand, MK_CHANNELS, parseMarket, parseRefund, recipeId, toShip, unconfirmed, type MarketSheets, type MkLine, type MkPost, type Recipe, type RefundRow } from '@/femini/domain/market';
+import { expand, expectedReturns, marketDemand, MK_CHANNELS, recipeId, toShip, unconfirmed, type MkPost, type Recipe } from '@/femini/domain/market';
 import { SNAP_KEY } from './data';
 import type { Derived } from './data';
 
-export const MARKET_KEY = ['market'] as const;
 /** the marketplaces' demand looks at this many days (their orders are fewer than the shop's, so a longer window) */
 export const MARKET_DAYS = 14;
 /** a piece is short when its ready stock lasts fewer days than this */
@@ -14,26 +14,13 @@ export const COVER_DAYS = 14;
 /** how many days of stock to make for, when a piece is short */
 export const TARGET_DAYS = 30;
 
-export interface MarketData { at: string; lines: MkLine[]; refunds: RefundRow[] }
-export class MarketNotSet extends Error {}
-
-async function load(fresh: boolean): Promise<MarketData> {
-  let r = await fetch(`/api/market/sheets${fresh ? '?fresh=1' : ''}`, { credentials: 'same-origin' }).catch(() => null);
-  // local test server only: a copy of the sheet put in public/ for the session (never committed)
-  if ((!r || !r.ok) && import.meta.env.DEV) r = await fetch('/market-dev.json').catch(() => null);
-  const body = (await r?.json().catch(() => null)) as (MarketSheets & { at?: string; error?: string; message?: string }) | null;
-  if (!r || !r.ok || !body) {
-    if (body?.error === 'market_not_configured' || !serverEdition) throw new MarketNotSet(body?.message ?? 'ربط شيت المبيعات لسه ما اتعملش.');
-    throw new Error(body?.message ?? 'مقدرتش أجيب شيت المبيعات.');
-  }
-  return { at: body.at ?? new Date().toISOString(), lines: parseMarket(body), refunds: body.refund ? parseRefund(body.refund) : [] };
-}
+export { MARKET_KEY, MarketNotSet, type MarketData } from './marketSource';
 
 /** Amazon and noon sales from the sheet. The server reads it every 10 minutes (cron); an open page asks for that copy every 10 minutes too. */
 export function useMarketData() {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: MARKET_KEY, queryFn: () => load(false), staleTime: 10 * 60_000, refetchInterval: 10 * 60_000, retry: (n, e) => !(e instanceof MarketNotSet) && n < 1, refetchOnWindowFocus: false });
-  const refresh = async () => { const data = await load(true); qc.setQueryData(MARKET_KEY, data); return data; };
+  const q = useQuery(marketQuery);
+  const refresh = async () => { const data = await loadMarket(true); qc.setQueryData(MARKET_KEY, data); return data; };
   return { ...q, refresh };
 }
 

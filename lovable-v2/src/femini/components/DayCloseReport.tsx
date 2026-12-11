@@ -10,8 +10,9 @@ import { useToast } from './toast';
 
 const DAY_LABELS: Record<string, string> = { requested: 'قطع مطلوبة', shipped: 'قطع مشحونة (صافي)', returned: 'مرتجعات القنوات', mkShipped: 'خروج أمازون ونون', mkReturned: 'مرتجع أمازون ونون', received: 'استلام توريد', ready: 'جاهز نهاية اليوم', damaged: 'رصيد الهالك والمفقود' };
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] ?? c));
-export function DayCloseReport({ s, date }: { s: Snapshot; date: string }) {
-  const r = dayReport(s, date); const toast = useToast();
+/** `alsoShipped`: Amazon / noon orders that left that day, credited to that day's shipper */
+export function DayCloseReport({ s, date, alsoShipped = [] }: { s: Snapshot; date: string; alsoShipped?: { by: string; pieces: number }[] }) {
+  const r = dayReport(s, date, alsoShipped); const toast = useToast();
   const closed = s.closes.filter((c) => c.date === date && c.status === 'closed').at(-1);
   const summary = closed?.summary ?? r.summary;
   const details = closed?.report ?? r;

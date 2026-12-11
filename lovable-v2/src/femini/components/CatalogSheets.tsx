@@ -87,11 +87,11 @@ export function EditCatalogSheet({ d, initial, onClose, addVariant, addVariants 
   const [extraC, setExtraC] = useState<string[]>([...new Set(adds.filter((v) => !ms.some((s) => s.color === v.color)).map((v) => v.color))]); const [extraS, setExtraS] = useState<string[]>([...new Set(adds.filter((v) => !ms.some((s) => s.size === v.size)).map((v) => v.size))]); const [nc, setNc] = useState(''); const [ns, setNs] = useState(''); const [confirmRm, setConfirmRm] = useState(false);
   const pick = (code: string) => { const x = d.snap.skus.filter((s) => s.model === code); setModel(code); setName(d.modelMap.get(code)?.name ?? ''); setWant(Object.fromEntries(x.map((s) => [`${s.color}|${s.size}`, true]))); setExtraC([]); setExtraS([]); setConfirmRm(false); setTried(false); setSaveError(''); };
   const colors = [...new Set(ms.map((s) => s.color).concat(extraC))]; const sizes = [...new Set(d.snap.sizes.filter((z) => ms.some((s) => s.size === z)).concat(extraS))].sort((a, b) => d.snap.sizes.indexOf(a) - d.snap.sizes.indexOf(b));
-  const by = new Map(ms.map((s) => [`${s.color}|${s.size}`, s])); const busy = (id: string) => totalOwned(d.snap.balances, id) !== 0 || (d.demand[id] ?? 0) !== 0;
+  const by = new Map(ms.map((s) => [`${s.color}|${s.size}`, s])); const busy = (id: string) => totalOwned(d.snap.balances, id) !== 0 || (d.openAll[id] ?? 0) !== 0;
   const add: { color: string; size: string }[] = []; const remove: string[] = []; let locked = 0;
   for (const c of colors) for (const z of sizes) { const s = by.get(`${c}|${z}`); const on = !!want[`${c}|${z}`]; if (s) { if (busy(s.id)) locked++; else if (!on) remove.push(s.id); } else if (on) add.push({ color: c, size: z }); }
   const nameChanged = name.trim() !== (m?.name ?? ''); const dirty = add.length || remove.length || nameChanged;
-  const blockers = ms.filter((s) => busy(s.id)); const bTot = blockers.reduce((a, s) => a + totalOwned(d.snap.balances, s.id), 0); const bDem = blockers.reduce((a, s) => a + (d.demand[s.id] ?? 0), 0);
+  const blockers = ms.filter((s) => busy(s.id)); const bTot = blockers.reduce((a, s) => a + totalOwned(d.snap.balances, s.id), 0); const bDem = blockers.reduce((a, s) => a + (d.openAll[s.id] ?? 0), 0);
   if (!m) return null;
   const close = () => { if (!saving) onClose(); };
   const save = async () => {
@@ -120,7 +120,7 @@ export function EditCatalogSheet({ d, initial, onClose, addVariant, addVariants 
             <tr key={c}><td className="whitespace-nowrap pe-2 ps-1 font-medium"><Dotc c={c} /> {c}</td>
               {sizes.map((z) => {
                 const s = by.get(`${c}|${z}`); const on = !!want[`${c}|${z}`];
-                if (s && busy(s.id)) return <td key={z}><span title={`لا يمكن إزالته: رصيد ${totalOwned(d.snap.balances, s.id)} · طلب ${d.demand[s.id] ?? 0}`} className="relative grid h-11 min-w-14 cursor-not-allowed place-items-center rounded-[10px] border border-line bg-lav font-mono text-sm text-muted">{fmt(totalOwned(d.snap.balances, s.id))}<small className="absolute inset-x-0 bottom-0.5 text-center font-sans text-[9px]">محجوز</small></span></td>;
+                if (s && busy(s.id)) return <td key={z}><span title={`لا يمكن إزالته: رصيد ${totalOwned(d.snap.balances, s.id)} · طلب ${d.openAll[s.id] ?? 0}`} className="relative grid h-11 min-w-14 cursor-not-allowed place-items-center rounded-[10px] border border-line bg-lav font-mono text-sm text-muted">{fmt(totalOwned(d.snap.balances, s.id))}<small className="absolute inset-x-0 bottom-0.5 text-center font-sans text-[9px]">محجوز</small></span></td>;
                 const tone = on ? (s ? 'bg-good-bg border-good-line text-good' : 'bg-info-bg border-info-line text-info') : s ? 'bg-crit-bg border-crit-line text-crit' : 'bg-grid border-transparent text-muted opacity-75';
                 return <td key={z}><button type="button" aria-pressed={on} aria-label={`${c} ${z}`} onClick={() => setWant((w) => ({ ...w, [`${c}|${z}`]: !on }))} className={cn('relative grid h-11 min-w-14 place-items-center rounded-[10px] border text-base', tone)}>{on ? (s ? '✓' : '+') : s ? '−' : ''}<small className="absolute inset-x-0 bottom-0.5 text-center text-[9px]">{on ? (s ? 'موجود' : 'جديد') : s ? 'سيُزال' : ''}</small></button></td>;
               })}</tr>))}</tbody></table></div></div>
