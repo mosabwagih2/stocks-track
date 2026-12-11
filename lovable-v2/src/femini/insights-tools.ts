@@ -44,6 +44,16 @@ export function comparePeriods(d: Derived, p: Period | Range) {
   return { cur: cur.w, prev: prev.w, curDays: cur.days, prevDays: prev.days };
 }
 
+/** This month so far against the same days of last month (1st → today's date, shorter when last month was shorter). */
+export function monthCompare(d: Derived) {
+  const today = d.today; const day = Number(today.slice(8, 10));
+  const curFrom = today.slice(0, 8) + '01';
+  const prevFrom = addDays(curFrom, -1).slice(0, 8) + '01';
+  const prevLast = addDays(curFrom, -1);
+  const prevTo = prevFrom.slice(0, 8) + String(Math.min(day, Number(prevLast.slice(8, 10)))).padStart(2, '0');
+  return { cur: windowStats(d, curFrom, today).w, prev: windowStats(d, prevFrom, prevTo).w, prevMonth: windowStats(d, prevFrom, prevLast).w };
+}
+
 /** % change, or null when the previous period has nothing to compare with. */
 export const change = (cur: number, prev: number): number | null => (prev ? Math.round(((cur - prev) / prev) * 100) : null);
 

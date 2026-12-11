@@ -18,6 +18,9 @@ import Ledger from '@/femini/pages/Ledger';
 import Insights from '@/femini/pages/Insights';
 import Files from '@/femini/pages/Files';
 import Settings from '@/femini/pages/Settings';
+import Team from '@/femini/pages/Team';
+import Tickets from '@/femini/pages/Tickets';
+import Desk from '@/femini/pages/Desk';
 
 function NotFound() {
   return <div className="grid min-h-[50vh] place-items-center text-center"><div><h1 className="text-2xl font-semibold">الصفحة دي مش موجودة</h1><Link to="/" className="mt-3 inline-block text-accent">ارجع للنهارده</Link></div></div>;
@@ -39,6 +42,8 @@ const page = (path: string, C: ComponentType, title: string) => createRoute({
 const routeTree = root.addChildren([
   page('/', Today, 'اليوم'), page('/stock', Stock, 'المخزون'), page('/orders', Orders, 'الأوردرات'), page('/operations', Operations, 'العمليات'),
   page('/ledger', Ledger, 'السجل'), page('/insights', Insights, 'التحليلات'), page('/files', Files, 'الملفات'), page('/settings', Settings, 'الإعدادات'),
+  // server-only pages (php-app/app/src/Ops)
+  page('/desk', Desk, 'قراراتك'), page('/tickets', Tickets, 'التذاكر'), page('/team', Team, 'الحضور والفريق'),
   createRoute({ getParentRoute: () => root, path: '/supplies', beforeLoad: () => { throw redirect({ to: '/stock', search: { view: 'supplies' } as never }); } }),
 ]);
 const router = createRouter({ routeTree, scrollRestoration: true, defaultPreloadStaleTime: 0 });

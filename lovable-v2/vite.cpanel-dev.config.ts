@@ -19,6 +19,9 @@ function fakeServer(): Plugin {
       const boot = JSON.parse(fs.readFileSync(BOOT, 'utf8'));
       const u = boot.user ?? { id: 'u1', name: 'Mosab', role: 'admin', perms: [] };
       srv = createFakeServer(boot, { id: u.id, name: u.name, role: u.role, perms: u.perms ?? [] });
+      const { createFakeOps } = await server.ssrLoadModule('/src/femini/data/cpanel/fake-ops.ts');
+      const ops = createFakeOps({ id: u.id, name: u.name, role: u.role, perms: u.perms ?? [] },
+        (boot.state.users ?? [{ id: u.id, name: u.name }]).map((x: { id: string; name: string }) => ({ id: x.id, name: x.name })));
       const json = (res: import('node:http').ServerResponse, code: number, body: unknown) => { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(body)); };
       const read = (req: import('node:http').IncomingMessage) => new Promise<string>((ok) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => ok(b)); });
       server.middlewares.use(async (req, res, next) => {
@@ -34,6 +37,12 @@ function fakeServer(): Plugin {
           res.setHeader('Content-Type', type); return res.end(fs.readFileSync(f));
         }
         if (url.startsWith('/api/files') && req.method === 'POST') { await read(req); return json(res, 201, { ok: true, file: { id: Date.now() % 100000, name: 'file', mime: 'image/jpeg', size: 1, hasThumb: false, uploadedAt: '2026-11-08 10:00:00' } }); }
+        // the operations pages (tickets, attendance, notices, overview …): an in-memory stand-in
+        if (/^\/api\/(notices|telegram|push|activity|tickets|attendance|overview|ai|admin\/migrations|admin\/backup)\b/.test(url)) {
+          const raw = req.method === 'POST' ? await read(req) : '';
+          const r = ops(req.method ?? 'GET', url, raw ? JSON.parse(raw) : {});
+          if (r) return json(res, r.status, r.body);
+        }
         if (url.startsWith('/api/users')) return json(res, 200, { ok: true, users: (boot.state.users ?? []).map((x: Record<string, unknown>) => ({ ...x, active: x.on, hasPassword: true })), roles: boot.state.roles ?? {} });
         if (url.startsWith('/api/')) return json(res, 404, { ok: false, message: 'not in the local test server' });
         if (url.startsWith('/assets/fonts/')) { const f = path.resolve(__dirname, '../php-app/public', url.slice(1).split('?')[0]); if (fs.existsSync(f)) { res.setHeader('Content-Type', f.endsWith('.css') ? 'text/css' : 'font/woff2'); return res.end(fs.readFileSync(f)); } }

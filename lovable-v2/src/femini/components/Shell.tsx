@@ -3,7 +3,10 @@ import { Notifications } from '@/femini/components/Notifications';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { whenIdle } from '@/femini/components/Deferred';
-import { BarChart3, Boxes, ClipboardList, FileText, Package, ReceiptText, Settings as Cog, LayoutGrid, Menu, PanelRightClose, PanelRightOpen, X } from 'lucide-react';
+import { BarChart3, Boxes, ClipboardList, FileText, Gauge, LifeBuoy, Package, ReceiptText, Search, Settings as Cog, LayoutGrid, Menu, PanelRightClose, PanelRightOpen, UserCheck, X } from 'lucide-react';
+import { serverEdition } from '@/femini/data';
+import { CommandPalette, openPalette } from '@/femini/components/CommandPalette';
+import { useActivityReport } from '@/femini/components/ActivityReport';
 import { useDerived } from '@/femini/hooks/data';
 import { useMarketAutoPost } from '@/femini/hooks/market';
 import { qty } from '@/femini/domain/ledger';
@@ -22,9 +25,17 @@ const NAV = [
   { to: '/ledger', label: 'السجل', icon: ReceiptText },
   { to: '/settings', label: 'الإعدادات', icon: Cog },
 ] as const;
+/** server edition only: pages that need the server (php-app/app/src/Ops) */
+const OPS_NAV = [
+  { to: '/desk', label: 'قراراتك', icon: Gauge },
+  { to: '/tickets', label: 'التذاكر', icon: LifeBuoy },
+  { to: '/team', label: 'الحضور والفريق', icon: UserCheck },
+] as const;
+const MENU = serverEdition ? [NAV[0], ...OPS_NAV, ...NAV.slice(1)] : [...NAV];
 
 export default function Shell({ children }: { children: ReactNode }) {
   useEffect(() => startAccount(), []);   // the signed-in account's name is who did each operation
+  useActivityReport();   // server edition: the activity log (when, how long, what was done)
   // Numbers and dates in English digits everywhere: the page is Arabic, so the browser would draw number and date fields
   // in Arabic-Indic digits (١، ٠٨/١١/٢٠٢٦). Those fields get an English (day/month/year) language of their own.
   useEffect(() => {
@@ -44,7 +55,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   const [mini, setMiniState] = useState(() => { try { return localStorage.getItem('femini-rail') === 'mini'; } catch { return false; } });
   const setMini = (v: boolean) => { setMiniState(v); try { localStorage.setItem('femini-rail', v ? 'mini' : 'full'); } catch { /* private mode */ } };
   useEffect(() => setMenu(false), [path]);   // a choice in the phone menu closes it
-  const current = NAV.find((n) => (n.to === '/' ? path === '/' : path.startsWith(n.to)));
+  const current = MENU.find((n) => (n.to === '/' ? path === '/' : path.startsWith(n.to)));
   const router = useRouter();
   // Like the original app (all views ready in one page): preload every section's code once the app is idle,
   // so the first click on a section never waits for its files to download.
@@ -52,7 +63,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     let i = 0;
     let stop = false;
     const next = () => {
-      const item = NAV[i++];
+      const item = MENU[i++];
       if (!item || stop) return;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       router.preloadRoute({ to: item.to as any }).catch(() => {}).finally(() => whenIdle(next));
@@ -82,8 +93,9 @@ export default function Shell({ children }: { children: ReactNode }) {
           <button type="button" className="rounded-lg p-1.5 text-rail-mute hover:bg-lav md:hidden" onClick={() => setMenu(false)} aria-label="اقفل القائمة"><X className="size-5" /></button>
         </div>
         <span className={`mb-1 px-3 text-[11px] font-semibold tracking-wide text-rail-mute ${mini ? 'md:hidden' : ''}`}>القائمة</span>
-        {NAV.filter((n) => n.to !== '/settings').map(({ to, label, icon: Icon }) => (
-          <Link key={to} to={to} preload="intent" activeOptions={{ exact: to === '/' }} title={mini ? label : undefined}
+        {MENU.filter((n) => n.to !== '/settings').map(({ to, label, icon: Icon }) => (
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          <Link key={to} to={to as any} preload="intent" activeOptions={{ exact: to === '/' }} title={mini ? label : undefined}
             className="group relative flex flex-row items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-rail-mute transition hover:bg-lav hover:text-on-rail data-[status=active]:bg-accent-soft data-[status=active]:text-accent">
             <Icon className="size-[18px] shrink-0" strokeWidth={1.8} />
             <span className={mini ? 'md:sr-only' : ''}>{label}</span>
@@ -110,7 +122,13 @@ export default function Shell({ children }: { children: ReactNode }) {
             {isToday ? <h1 className="font-display text-lg font-semibold">اليوم</h1> : current && <b className="font-display text-base font-semibold md:hidden">{current.label}</b>}
             <span className="text-sm text-muted">{d ? dayLabel(d.today) : ' '}</span>
           </div>
-          <div className="ms-auto"><Notifications /></div>
+          <div className="ms-auto flex items-center gap-2">
+            <button type="button" onClick={openPalette} className="flex h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3 text-sm text-muted transition hover:bg-lav" aria-label="بحث سريع (Ctrl+K)" title="بحث سريع (Ctrl+K)">
+              <Search className="size-4" /><span className="hidden lg:inline">بحث</span><kbd className="hidden rounded border border-line px-1 font-mono text-[10px] lg:inline" dir="ltr">Ctrl K</kbd>
+            </button>
+            <Notifications />
+          </div>
+          <CommandPalette items={MENU.map((n) => ({ to: n.to, label: n.label }))} />
         </header>
         <main className="mx-auto max-w-[1320px] px-4 pt-6 pb-12 md:px-8 md:pb-14 print:max-w-none print:p-0">{children}</main>
       </div>

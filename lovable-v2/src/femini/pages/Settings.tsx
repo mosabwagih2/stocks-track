@@ -18,6 +18,7 @@ const AccountPanel = lazy(() => import('@/femini/components/AccountPanel').then(
 import { ServerAccount } from '@/femini/components/ServerAccount';
 import { serverEdition } from '@/femini/data';
 import { ModelCosts } from '@/femini/components/ModelCosts';
+import { OpsSettings } from '@/femini/components/OpsSettings';
 
 export default function Settings() {
   const qc = useQueryClient(); const toast = useToast(); const { d } = useDerived(); 
@@ -25,8 +26,8 @@ export default function Settings() {
   const run = async (fn: () => Promise<void>) => { setBusy(true); setError(''); try { await fn(); await qc.invalidateQueries({ queryKey: SNAP_KEY }); } catch(e) { setError(friendlyError(e)); } finally { setBusy(false); } };
   if (serverEdition) return (
     <>
-      <PageHead title="الإعدادات" sub="الحساب والمستخدمين وسعر التوريد." />
-      <div className="grid gap-4 md:grid-cols-2"><ServerAccount /><ModelCosts /></div>
+      <PageHead title="الإعدادات" sub="الحساب والمستخدمين وسعر التوريد والإشعارات." />
+      <div className="grid gap-4 md:grid-cols-2"><ServerAccount /><ModelCosts /><OpsSettings /></div>
     </>
   );
   return (

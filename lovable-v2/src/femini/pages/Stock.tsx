@@ -132,7 +132,7 @@ export default function Stock() {
   const view: 'all' | 'map' | 'supplies' = v0 === 'map' || v0 === 'supplies' ? v0 : 'all';   // an old ?view=waste link lands on all models
   const setView = (v: string) => { const n = new URLSearchParams(sp); if (v === 'all') n.delete('view'); else n.set('view', v); setSp(n, { replace: true }); }; const [loc, setLoc] = useState<Loc>('READY');
   const [line, setLine] = useState('all'); const [otherModel, setOtherModel] = useState('all');
-  const [q, setQ] = useState(''); const dq = useDeferredValue(q); const [archOpen, setArchOpen] = useState(false); const [sku, setSku] = useState<Sku | null>(null);
+  const [q, setQ] = useState(() => sp.get('q') ?? ''); const dq = useDeferredValue(q); const [archOpen, setArchOpen] = useState(false); const [sku, setSku] = useState<Sku | null>(null);
   const [supAdd, setSupAdd] = useState(0); const [supArch, setSupArch] = useState(false); const [imgModel, setImgModel] = useState<string | null>(null); const [catSheet, setCatSheet] = useState<'new' | null>(null); const [editModel, setEditModel] = useState<string | null>(null);
   const order = useMemo(() => (d ? d.modelOrder : []), [d]);
   if (error) return <ErrorBox error={error} />;

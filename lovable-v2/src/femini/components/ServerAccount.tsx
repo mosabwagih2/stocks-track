@@ -13,6 +13,7 @@ const PERMS: [string, string][] = [
   ['money', 'يشوف الفلوس والأسعار'], ['scan', 'شحن بالإسكان'], ['returns', 'استلام المرتجع'], ['receive', 'استلام من المصنع'],
   ['internal', 'هالك / غسيل / مفقود / هولد'], ['ship', 'توريد للمحل'], ['count', 'الجرد'], ['pickup', 'رفع بيك أب'], ['cancel', 'إلغاء أوردر'],
   ['catalog', 'تعديل الأصناف والموديلات'], ['supplies', 'المستلزمات'], ['close', 'قفل اليوم وفتحه'], ['settings', 'الإعدادات'], ['users', 'المستخدمين والصلاحيات'],
+  ['tickets', 'متابعة كل تذاكر الأوردرات'], ['team', 'الحضور وسجل النشاط'],
 ];
 const ROLE_AR: Record<string, string> = { admin: 'مدير', sup: 'مشرف مخزن', pack: 'موظف شحن', view: 'مراجعة (قراءة فقط)' };
 interface User { id: string; username: string; name: string; role: string; active: boolean; arch: boolean; hasPassword: boolean }

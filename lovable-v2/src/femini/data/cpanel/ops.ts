@@ -1,0 +1,130 @@
+/**
+ * Server edition only: the operations features that live on the server (php-app/app/src/Ops): notices, Telegram, phone
+ * notifications, activity log, order tickets, attendance with fingerprint, the overview, AI links. The browser edition has none
+ * of these, so every caller checks `serverEdition` first. The server checks every permission again.
+ */
+import { boot } from '@/femini/data';
+
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public code: string, public data: Record<string, unknown>) { super(message); }
+}
+
+export async function opsApi<T = Record<string, unknown>>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  const r = await fetch(path, {
+    method, credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': boot?.csrf ?? '' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || data.ok === false) throw new ApiError(String(data.message ?? 'السيرفر رفض الطلب.'), r.status, String(data.error ?? ''), data);
+  return data as T;
+}
+
+/** Uploads a photo / PDF for a ticket; returns the file id kept on the server. */
+export async function uploadTicketFile(file: File, draft: string): Promise<number> {
+  const fd = new FormData();
+  fd.append('file', file, file.name || 'photo.jpg'); fd.append('kind', 'ticket'); fd.append('owner_type', 'ticket'); fd.append('owner_id', draft);
+  const r = await fetch('/api/files', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': boot?.csrf ?? '' }, body: fd });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || data.ok === false) throw new ApiError(String(data.message ?? 'الملف ما اترفعش.'), r.status, String(data.error ?? ''), data);
+  return Number(data.file.id);
+}
+
+export const me = () => boot?.user;
+export const can = (perm: string) => boot?.user?.role === 'admin' || (boot?.user?.perms ?? []).includes('*') || (boot?.user?.perms ?? []).includes(perm);
+export const isAdminUser = () => boot?.user?.role === 'admin' || (boot?.user?.perms ?? []).includes('*');
+
+// ---------------------------------------------------------------- types (as the server sends them)
+
+export interface Notice { id: number; kind: string; title: string; body: string; url: string; at: string; seen: boolean }
+export interface NoticeList { list: Notice[]; unread: number }
+
+export interface TicketEntry { t: string; by: string; kind: string; text?: string; files?: number[] }
+export interface Ticket {
+  id: number; no: string; type: string; status: 'open' | 'closed'; title: string; refs: string[]; follow: string; outcome: string | null;
+  openedBy: string; openedByName: string; owner: string; ownerName: string; createdAt: string; updatedAt: string; closedAt: string | null; timeline: TicketEntry[];
+}
+export interface TicketsData {
+  list: Ticket[]; types: Record<string, string>; follow: Record<string, string>; outcomes: Record<string, string>;
+  manager: boolean; canOpen: boolean; people: { id: string; name: string }[];
+}
+
+export interface Plan { start: string; end: string; off: number[]; grace: number }
+export interface AttSettings { people: string[]; def: Plan; per: Record<string, Plan>; bio: { mode: 'off' | 'all' | 'some'; users: string[] } }
+/** in / out are Cairo "HH:MM"; worked in minutes */
+export interface AttDay { user: string; name: string; day: string; in: string | null; out: string | null; inBio: boolean; outBio: boolean; plan: string; late: number; early: number; note: string; fixed: boolean; worked: number | null }
+export interface AttTotal { user: string; name: string; days: number; late: number; lateMin: number; early: number; absent: number; worked: number; bio: number; plan: Plan }
+export interface AttMe { tracked: boolean; today: AttDay | null; plan: Plan; bio: boolean; hasDevice: boolean; open: boolean }
+export interface AttendanceData {
+  me: AttMe; manager: boolean; days: AttDay[]; absent: { user: string; name: string; day: string }[]; totals: AttTotal[]; today: string;
+  settings?: AttSettings; devices?: { user: string; name: string; device: string; at: string }[];
+}
+
+export interface ActivitySession { sid: string; user: string; name: string; device: string; ip: string; start: string; last: string; active: number; n: number; events?: [string, string][] }
+
+export interface Overview {
+  tickets: { open: number; mine: number; stale: number; oldestDays: number };
+  attendance: AttMe; targets: Record<string, number>;
+  telegram: { configured: boolean; linked: boolean; name: string; bot: string };
+  team?: { in: number; late: number; tracked: number; out: number };
+  admin?: { pending: string[]; commit: string; backup: { last: { at: string; ok: boolean; error?: string; name?: string } | null; daily: number; newest: string | null }; cron: number; telegramReady: boolean };
+}
+
+export interface AiKey { id: number; label: string; by: string; createdAt: string; lastAt: string | null }
+
+// ---------------------------------------------------------------- fingerprint (WebAuthn) in the browser
+
+const fromB64u = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+const toB64u = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+export const bioSupported = () => typeof window !== 'undefined' && !!window.PublicKeyCredential && !!navigator.credentials;
+
+/** Registers this phone's fingerprint / Face ID for the signed-in account. */
+export async function bioRegister(): Promise<void> {
+  const { options: o } = await opsApi<{ options: { challenge: string; rp: { id: string; name: string }; user: { id: string; name: string; displayName: string }; pubKeyCredParams: PublicKeyCredentialParameters[]; authenticatorSelection: AuthenticatorSelectionCriteria; attestation: AttestationConveyancePreference; timeout: number } }>('POST', '/api/attendance', { action: 'bioOptions', purpose: 'register' });
+  const cred = await navigator.credentials.create({ publicKey: { ...o, challenge: fromB64u(o.challenge), user: { ...o.user, id: fromB64u(o.user.id) } } }) as PublicKeyCredential | null;
+  if (!cred) throw new Error('اتلغى التسجيل.');
+  const r = cred.response as AuthenticatorAttestationResponse;
+  const device = `${/iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : 'جهاز'} · ${new Date().toLocaleDateString('en-GB')}`;
+  await opsApi('POST', '/api/attendance', { action: 'bioRegister', cred: { id: cred.id, clientDataJSON: toB64u(r.clientDataJSON), attestationObject: toB64u(r.attestationObject), device } });
+}
+
+/** Asks the phone for the fingerprint / Face ID and returns the signed answer for a check in / out. */
+export async function bioAssert(): Promise<Record<string, string>> {
+  const { options: o } = await opsApi<{ options: { challenge: string; rpId: string; allowCredentials: { type: 'public-key'; id: string }[]; userVerification: UserVerificationRequirement; timeout: number } }>('POST', '/api/attendance', { action: 'bioOptions', purpose: 'punch' });
+  const cred = await navigator.credentials.get({ publicKey: { ...o, challenge: fromB64u(o.challenge), allowCredentials: o.allowCredentials.map((c) => ({ type: c.type, id: fromB64u(c.id) })) } }) as PublicKeyCredential | null;
+  if (!cred) throw new Error('اتلغت البصمة.');
+  const r = cred.response as AuthenticatorAssertionResponse;
+  return { id: cred.id, clientDataJSON: toB64u(r.clientDataJSON), authenticatorData: toB64u(r.authenticatorData), signature: toB64u(r.signature) };
+}
+
+// ---------------------------------------------------------------- phone notifications (Web Push) in the browser
+
+export const pushSupported = () => typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+export async function pushEnable(): Promise<void> {
+  if (!pushSupported()) throw new Error('المتصفح ده ما بيدعمش الإشعارات. على الآيفون: أضف البرنامج للشاشة الرئيسية الأول.');
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') throw new Error('الإشعارات مقفولة للموقع ده من إعدادات المتصفح.');
+  const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+  await navigator.serviceWorker.ready;
+  const { publicKey } = await opsApi<{ publicKey: string }>('GET', '/api/push');
+  const sub = (await reg.pushManager.getSubscription()) ?? await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64u(publicKey) });
+  await opsApi('POST', '/api/push', { action: 'subscribe', sub: sub.toJSON() });
+}
+
+export async function pushDisable(): Promise<void> {
+  const reg = pushSupported() ? await navigator.serviceWorker.getRegistration('/') : undefined;
+  const sub = await reg?.pushManager.getSubscription();
+  if (sub) { await opsApi('POST', '/api/push', { action: 'unsubscribe', endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+}
+
+export async function pushOnThisDevice(): Promise<boolean> {
+  if (!pushSupported()) return false;
+  const reg = await navigator.serviceWorker.getRegistration('/');
+  return !!(await reg?.pushManager.getSubscription()) && Notification.permission === 'granted';
+}
+
+export const fmtTime = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' }) : '—';
+export const fmtDateTime = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' }) : '—';
+export const fmtDur = (sec: number) => { const m = Math.round(sec / 60); return m < 60 ? `${m} د` : `${Math.floor(m / 60)} س ${m % 60} د`; };

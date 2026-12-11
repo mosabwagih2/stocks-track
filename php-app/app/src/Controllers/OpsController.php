@@ -128,7 +128,8 @@ final class OpsController
             case 'setup':
                 self::admin($user);
                 $host = self::host($req);
-                Response::json(['ok' => true] + Telegram::setup($host));
+                $r = Telegram::setup($host);
+                Response::json(['ok' => true, 'set' => $r['ok'], 'bot' => $r['bot'], 'message' => $r['message']]);
         }
         throw new HttpError(422, 'bad_action', 'إجراء غير معروف.');
     }

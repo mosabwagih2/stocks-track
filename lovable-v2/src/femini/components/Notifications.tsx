@@ -6,6 +6,9 @@ import { comparePeriods, riskAlerts } from '@/femini/insights-tools';
 import { useAllRates } from '@/femini/hooks/market';
 import { cn } from '@/femini/cn';
 import { Pill } from './ui';
+import { serverEdition } from '@/femini/data';
+import { useServer } from '@/femini/hooks/ops';
+import { fmtDateTime, opsApi, type NoticeList } from '@/femini/data/cpanel/ops';
 
 /** The important alerts (same as Insights › risks, last 14 days), one click away on every page. */
 export function Notifications() {
@@ -13,8 +16,13 @@ export function Notifications() {
   const [open, setOpen] = useState(false); const box = useRef<HTMLDivElement>(null);
   const rates = useAllRates(d);
   const alerts = useMemo(() => (d ? riskAlerts(d, comparePeriods(d, 14), rates ?? undefined) : []), [d, rates]);
+  // server edition: notices from the server too (tickets, late check ins, failed backup …), checked every minute
+  const srv = useServer<NoticeList>(serverEdition ? '/api/notices' : null, 60000);
+  const notices = srv.data?.list ?? [];
+  const unread = srv.data?.unread ?? 0;
   const urgent = alerts.filter((a) => a.level === 'crit').length;
-  const important = alerts.filter((a) => a.level !== 'info').length;
+  const important = alerts.filter((a) => a.level !== 'info').length + unread;
+  const markSeen = () => { if (unread) void opsApi<NoticeList>('POST', '/api/notices', {}).then(() => srv.set({ list: notices, unread: 0 }))   /* keep the new ones highlighted until the next check */.catch(() => {}); };
   useEffect(() => {
     if (!open) return;
     const out = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
@@ -26,7 +34,7 @@ export function Notifications() {
   const lbl = { crit: 'عاجل', warn: 'انتبه', info: 'للعلم' };
   return (
     <div ref={box} className="relative">
-      <button type="button" onClick={() => setOpen((x) => !x)} aria-expanded={open} aria-label={important ? `التنبيهات: ${important}` : 'التنبيهات'}
+      <button type="button" onClick={() => setOpen((x) => { if (!x) markSeen(); return !x; })} aria-expanded={open} aria-label={important ? `التنبيهات: ${important}` : 'التنبيهات'}
         className="relative grid size-10 place-items-center rounded-xl border border-line bg-surface text-ink transition hover:bg-lav">
         <Bell className="size-5" strokeWidth={1.8} />
         {important > 0 && <span className={cn('absolute -end-1 -top-1 min-w-5 rounded-full px-1 py-0.5 text-center font-mono text-[10px] leading-none font-semibold text-on-accent', urgent ? 'bg-crit' : 'bg-warn')}>{important}</span>}
@@ -34,6 +42,16 @@ export function Notifications() {
       {open && (
         <div role="dialog" aria-label="التنبيهات" className="absolute end-0 top-full z-40 mt-2 w-[min(92vw,380px)] rounded-2xl border border-line bg-surface p-3 shadow-xl">
           <div className="mb-2 flex items-center justify-between px-1"><b className="font-display">التنبيهات المهمة</b><span className="text-xs text-muted">{alerts.length ? `${urgent} عاجل · ${alerts.length} إجمالي` : ''}</span></div>
+          {notices.length > 0 && (
+            <div className="mb-3 grid max-h-[32vh] gap-1.5 overflow-y-auto border-b border-line pb-3">
+              {notices.slice(0, 15).map((n) => (
+                <button key={n.id} type="button" onClick={() => { setOpen(false); if (n.url) nav(n.url); }}
+                  className={cn('grid gap-0.5 rounded-xl border px-2.5 py-2 text-start transition hover:bg-lav', n.seen ? 'border-line' : 'border-accent/40 bg-accent-soft')}>
+                  <span className="flex items-center gap-2"><b className="text-sm text-ink">{n.title}</b><span className="ms-auto num text-[11px] text-muted">{fmtDateTime(n.at)}</span></span>
+                  {n.body && <span className="text-xs text-muted">{n.body}</span>}
+                </button>))}
+            </div>
+          )}
           {!alerts.length ? <p className="px-1 py-3 text-sm text-muted">مفيش تنبيهات دلوقتي. المخزون والأوردرات تمام.</p> : (
             <div className="grid max-h-[60vh] gap-2 overflow-y-auto">{alerts.map((a, i) => (
               <button key={i} type="button" onClick={() => { setOpen(false); nav(a.to); }} className={cn('grid grid-cols-[auto_1fr] items-start gap-2.5 rounded-xl border p-2.5 text-start transition hover:brightness-[0.98]', tone[a.level])}>

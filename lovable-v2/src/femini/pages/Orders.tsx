@@ -37,11 +37,11 @@ export default function Orders() {
   const { d, isLoading, error } = useDerived();
   const [sp, setSp] = useSearchParams();
   const f = (sp.get('f') as Filter) || 'all'; const pk = sp.get('pk') || '';
-  const [q, setQ] = useState(''); const dq = useDeferredValue(q);
+  const [q, setQ] = useState(() => sp.get('q') ?? ''); const dq = useDeferredValue(q);   // ?q= from the quick search (Ctrl+K)
   const [tab, setTab] = useState<'list' | 'pk' | 'pick'>('list'); const [n, setN] = useState(PAGE);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [pkSheet, setPkSheet] = useState<string | null>(null); const [settle, setSettle] = useState(false);   // a pickup's orders; an order opened from it returns to it
-  const [orderRef, setOrderRef] = useState<string | null>(null); const [upload, setUpload] = useState<'scan' | 'pickup' | null>(null);
+  const [orderRef, setOrderRef] = useState<string | null>(() => sp.get('ref')); const [upload, setUpload] = useState<'scan' | 'pickup' | null>(null);
   const [manual, setManual] = useState<string[] | null>(null); const [cancel, setCancel] = useState<string | null>(null);
   const [card, setCard] = useState<'items' | 'pieces' | 'short' | null>(null); const [skuOrd, setSkuOrd] = useState<string | null>(null);   // a prep-list card, and the orders of one item
 

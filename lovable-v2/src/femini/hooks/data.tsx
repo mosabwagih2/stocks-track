@@ -1,3 +1,4 @@
+import { logActivity } from '@/femini/components/ActivityReport';
 import { collectedOf } from '@/femini/domain/settle';
 import { lineBase } from '@/femini/domain/constants';
 import { serverEdition } from '@/femini/data';
@@ -96,7 +97,9 @@ export function useAct() {
       try {
         const r = await fn();
         await qc.invalidateQueries({ queryKey: SNAP_KEY });
-        toast(typeof ok === 'function' ? ok(r) : ok, opts?.undo ? { undo: () => opts.undo!(r) } : undefined);
+        const msg = typeof ok === 'function' ? ok(r) : ok;
+        logActivity('save', msg);   // server edition: shown in the activity log
+        toast(msg, opts?.undo ? { undo: () => opts.undo!(r) } : undefined);
         return r;
       } catch (e) {
         toast(friendlyError(e), { tone: 'err' });
