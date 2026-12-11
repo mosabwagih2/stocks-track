@@ -63,7 +63,7 @@ function Matrix({ d, model, loc, onCell }: { d: Derived; model: string; loc: Loc
                 <td className="whitespace-nowrap ps-1 pe-2 font-medium"><Swatch c={c} /> {c}</td>
                 {sizes.map((z) => {
                   const s = by.get(`${c}|${z}`); if (!s) return <td key={z} />;
-                  const v = qty(d.snap.balances, s.id, loc); row += v; const info = cellInfo(s, d.snap.balances, d.openAll, d.rateAll, d.velocityOK, 14);
+                  const v = qty(d.snap.balances, s.id, loc); row += v; const info = cellInfo(s, d.snap.balances, d.openAll, d.rateAll, d.velocityOK, d.snap.plan.cover);
                   const tone = cellTone(loc, v, info); const cover = loc === 'READY' ? coverLabel(info, !d.velocityOK) : '';
                   return (
                     <td key={z}>
@@ -91,7 +91,7 @@ function Matrix({ d, model, loc, onCell }: { d: Derived; model: string; loc: Loc
 }
 
 function SkuSheet({ d, sku, start, onClose }: { d: Derived; sku: Sku; start: Loc; onClose: () => void }) {
-  const act = useAct(); const b = d.snap.balances; const info = cellInfo(sku, b, d.openAll, d.rateAll, d.velocityOK, 14);
+  const act = useAct(); const b = d.snap.balances; const info = cellInfo(sku, b, d.openAll, d.rateAll, d.velocityOK, d.snap.plan.cover);
   // starts from the state the stock page is showing (or the first one that has pieces), on its usual next step
   const first = qty(b, sku.id, start) > 0 ? start : (LOCS.find((l) => qty(b, sku.id, l) > 0) as Loc | undefined) ?? start;
   const [from, setFromState] = useState<Loc>(first); const [stepI, setStepI] = useState(0); const [q, setQ] = useState(1); const [reason, setReason] = useState('');

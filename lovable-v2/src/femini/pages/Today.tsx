@@ -120,7 +120,7 @@ export default function Today() {
     const olderDays = Object.keys(olderBy).sort(); const olderBlk = older.filter((o) => d.blocked.has(o.ref));
     const neg = d.snap.skus.filter((s) => qty(d.snap.balances, s.id, 'READY') < 0);
     const low = d.snap.skus.filter((s) => {
-      const c = cellInfo(s, d.snap.balances, d.openAll, d.rateAll, d.velocityOK, 14);
+      const c = cellInfo(s, d.snap.balances, d.openAll, d.rateAll, d.velocityOK, d.snap.plan.cover);
       return c.level === 'warn' && (d.velocityOK || (d.pullAll[s.model] ?? 0) > 0 || c.demand > 0);
     });
     const supLow = d.snap.supplies.filter((s) => !s.archived && supplyStatus(s, supplyBalance(d.snap.supplyLog, s.id), dailyUse(d.snap.supplyLog, s.id, d.today)) !== 'good');
@@ -140,7 +140,7 @@ export default function Today() {
   if (d.blocked.size) actions.push({ tone: 'crit', title: `${d.blocked.size} أوردر متوقف بسبب الرصيد`, desc: 'نقص قطعة واحدة في الأوردر يوقفه بالكامل. راجع الأصناف الأكثر تسببًا في التوقف.', go: () => nav('/orders?f=blocked'), btn: 'عرض الأوردرات' });
   const waiting = d.open.length - d.blocked.size;
   if (waiting > 0) actions.push({ tone: 'warn', title: `${waiting} أوردر لم يُشحن بعد`, desc: 'وردت في البيك أب وتنتظر التسجيل بالإسكان. لم يُخصم الرصيد بعد.', go: () => nav('/orders?f=wait'), btn: 'عرض الأوردرات المنتظرة' });
-  if (x.low.length) actions.push({ tone: 'warn', title: `${x.low.length} صنف على وشك النفاد`, desc: d.velocityOK ? 'أقل من تغطية 14 يومًا' : 'أقل من الحد الأدنى المسجّل (لا يتوفر تاريخ كافٍ بعد).', go: () => nav('/stock'), btn: 'فتح المخزون' });
+  if (x.low.length) actions.push({ tone: 'warn', title: `${x.low.length} صنف على وشك النفاد`, desc: d.velocityOK ? `أقل من تغطية ${d.snap.plan.cover} يوم` : 'أقل من الحد الأدنى المسجّل (لا يتوفر تاريخ كافٍ بعد).', go: () => nav('/stock'), btn: 'فتح المخزون' });
   const dirty = locTotal(d.snap.balances, 'DIRTY'); if (dirty > 0) actions.push({ tone: 'info', title: `${fmt(dirty)} قطعة ${LOC_AR.DIRTY}`, desc: 'أرسلها إلى المصنع للغسيل المجاني.', go: () => nav('/operations'), btn: 'العمليات' });
   const lost = locTotal(d.snap.balances, 'LOST'); if (lost > 0) actions.push({ tone: 'warn', title: `${fmt(lost)} قطعة مفقودة بانتظار التسوية`, desc: 'هل تم العثور عليها أم يُشطب الرصيد؟', go: () => nav('/operations'), btn: 'العمليات' });
   if (x.supLow.length) actions.push({ tone: 'warn', title: `مستلزمات على وشك النفاد: ${x.supLow.map((s) => s.name).join('، ')}`, desc: 'محسوب من آخر 7 أيام شحن وحد التنبيه.', go: () => nav('/stock?view=supplies'), btn: 'المستلزمات' });

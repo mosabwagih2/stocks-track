@@ -270,7 +270,37 @@ final class Ai
             $rows = Database::all('SELECT * FROM orders WHERE gone = 0' . (in_array($status, ['open', 'done', 'cx'], true) ? ' AND status = ?' : '') . ' ORDER BY ord DESC LIMIT ' . max(1, min(300, $limit)),
                 in_array($status, ['open', 'done', 'cx'], true) ? [$status] : []);
         }
-        return array_map(static fn($r) => self::orderOut($r, $tickets, $money), $rows);
+        $out = array_map(static fn($r) => self::orderOut($r, $tickets, $money), $rows);
+        // Amazon / noon orders are not in the orders table: what the stock did with each of their lines is kept in "mkpost"
+        foreach ($codes as $c) {
+            $m = self::marketOrder($c);
+            if ($m !== null) {
+                $out[] = $m;
+            }
+        }
+        return $out;
+    }
+
+    /** An Amazon / noon order the stock has seen (its lines that left, their pieces, and any return), or null. */
+    private static function marketOrder(string $code): ?array
+    {
+        $like = '%"order":"' . addcslashes($code, '%_\\') . '"%';
+        $lines = [];
+        $ch = '';
+        foreach (Database::all("SELECT payload FROM coll_rows WHERE coll = 'mkpost' AND gone = 0 AND payload LIKE ? LIMIT 50", [$like]) as $r) {
+            $x = json_decode((string)$r['payload'], true);
+            if (!is_array($x) || ($x['order'] ?? '') !== $code) {
+                continue;
+            }
+            $ch = (string)($x['ch'] ?? '');
+            $ret = $x['ret'] ?? null;
+            $lines[] = [
+                'code' => $x['code'] ?? '', 'orderDay' => $x['date'] ?? '', 'qty' => $x['qty'] ?? 0,
+                'pieces' => $x['pieces'] ?? [], 'leftStockDoc' => $x['doc'] ?? '',
+                'return' => is_array($ret) ? ['how' => $ret['how'] ?? '', 'doc' => $ret['doc'] ?? null, 'note' => $ret['note'] ?? '', 'pieces' => $ret['pieces'] ?? []] : null,
+            ];
+        }
+        return $lines ? ['channel' => $ch === 'AMAZON' ? 'Amazon' : ($ch === 'NOON' ? 'noon' : $ch), 'order' => $code, 'lines' => $lines] : null;
     }
 
     private static function search(string $q): array
@@ -285,6 +315,16 @@ final class Ai
         }
         foreach (Database::all('SELECT ref, waybill, status FROM orders WHERE gone = 0 AND (ref LIKE ? OR waybill LIKE ?) LIMIT 15', [$like, $like]) as $r) {
             $res[] = ['id' => 'order:' . $r['ref'], 'title' => 'أوردر ' . $r['ref'] . ($r['waybill'] ? ' · بوليصة ' . $r['waybill'] : '') . ' · ' . $r['status'], 'url' => '/orders?q=' . rawurlencode($r['ref'])];
+        }
+        $seen = [];
+        foreach (Database::all("SELECT payload FROM coll_rows WHERE coll = 'mkpost' AND gone = 0 AND payload LIKE ? LIMIT 30", ['%"order":"%' . addcslashes($q, '%_\\') . '%']) as $r) {
+            $x = json_decode((string)$r['payload'], true);
+            $o = is_array($x) ? (string)($x['order'] ?? '') : '';
+            if ($o === '' || isset($seen[$o]) || !str_contains($o, $q)) {
+                continue;
+            }
+            $seen[$o] = true;
+            $res[] = ['id' => 'order:' . $o, 'title' => (($x['ch'] ?? '') === 'NOON' ? 'نون' : 'أمازون') . ' · أوردر ' . $o, 'url' => '/insights?tab=market'];
         }
         foreach (Database::all('SELECT id, no, title FROM tickets WHERE no LIKE ? OR title LIKE ? OR refs LIKE ? LIMIT 15', [$like, $like, strtoupper($like)]) as $r) {
             $res[] = ['id' => 'ticket:' . $r['id'], 'title' => $r['no'] . ' · ' . $r['title'], 'url' => '/orders?tab=tickets&id=' . $r['id']];

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Check, Minus, PackageCheck, Plus, RefreshCw, Undo2, X } from 'lucide-react';
 import type { Derived } from '@/femini/hooks/data';
 import { useAct } from '@/femini/hooks/data';
-import { canPostMarket, COVER_DAYS, MARKET_DAYS, MarketNotSet, TARGET_DAYS, useMarketData, useMarketView } from '@/femini/hooks/market';
+import { canPostMarket, MARKET_DAYS, MarketNotSet, useMarketData, useMarketView } from '@/femini/hooks/market';
 import { repo } from '@/femini/data';
 import { channelCounts, MK_NAME, MK_STATE_AR, RETURN_KIND_AR, piecesOf, propose, recipeId, titleIssues, titlePieces, type Channel, type MkLine, type ExpectedReturn, type MkPost, type Recipe, type RecipeLine, type Unconfirmed } from '@/femini/domain/market';
 import { skuLabel } from '@/femini/domain/orders';
@@ -136,7 +136,7 @@ export function MarketView({ d, from, to }: { d: Derived; from: string; to: stri
       </Card>
 
       <Card title={all ? `كل القطع اللي اتطلبت من أمازون ونون (${fmt(v.rows.length)})` : `القطع اللي هتنقص (${fmt(v.short.length)})`}
-        hint={`الطلب آخر ${MARKET_DAYS} يوم من أمازون ونون وفيندور مع بعض · ناقص لو المتاح يكفي أقل من ${COVER_DAYS} يوم · «محتاج» يكفّي ${TARGET_DAYS} يوم · «محجوز» أوردرات أمازون ونون اللي لسه ماخرجتش وأوردرات فيندور المفتوحة`}
+        hint={`الطلب آخر ${MARKET_DAYS} يوم من أمازون ونون وفيندور مع بعض · ناقص لو المتاح يكفي أقل من ${v.planCover} يوم · «محتاج» يكفّي ${v.planTarget} يوم · «محجوز» أوردرات أمازون ونون اللي لسه ماخرجتش وأوردرات فيندور المفتوحة`}
         action={<Button size="sm" onClick={() => setAll((x) => !x)}>{all ? 'الناقص بس' : 'كل القطع'}</Button>}>
         {shown.length ? <TableWrap maxHeight="26rem"><table className="text-sm"><thead><tr>{['الصنف', 'أمازون', 'نون', 'فيندور', 'في اليوم', 'جاهز', 'محجوز', 'يكفي', 'محتاج'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>
           {shown.map((r) => <tr key={r.sku} className="cursor-pointer hover:bg-lav" onClick={() => setItem(r.sku)}>
@@ -145,10 +145,10 @@ export function MarketView({ d, from, to }: { d: Derived; from: string; to: stri
             <td className={td + ' font-mono'}>{r.rate.toFixed(1)}</td>
             <td className={td + ' font-mono'}>{fmt(r.ready)}</td>
             <td className={td + ' font-mono'}>{r.pending + (d.demand[r.sku] ?? 0) || '—'}</td>
-            <td className={td}>{r.cover === null ? <span className="text-muted">—</span> : <Pill tone={r.cover < 7 ? 'crit' : r.cover < COVER_DAYS ? 'warn' : 'good'}>{Math.floor(r.cover)} يوم</Pill>}</td>
+            <td className={td}>{r.cover === null ? <span className="text-muted">—</span> : <Pill tone={r.cover < 7 ? 'crit' : r.cover < v.planCover ? 'warn' : 'good'}>{Math.floor(r.cover)} يوم</Pill>}</td>
             <td className={td + ' font-mono font-semibold'}>{r.need || '—'}</td>
           </tr>)}
-        </tbody></table></TableWrap> : <Empty>{v.rows.length ? `مفيش قطعة هتنقص في الـ ${COVER_DAYS} يوم الجايين.` : 'لسه مفيش مبيعات متأكدة تتحسب.'}</Empty>}
+        </tbody></table></TableWrap> : <Empty>{v.rows.length ? `مفيش قطعة هتنقص في الـ ${v.planCover} يوم الجايين.` : 'لسه مفيش مبيعات متأكدة تتحسب.'}</Empty>}
         {v.missing.size > 0 && <Alert tone="warn" className="mt-3">قطع اتباعت ومش في الكتالوج (مش داخلة في الحساب): <span dir="ltr" className="font-mono">{[...v.missing.entries()].map(([k, n]) => `${k} ×${n}`).join('، ')}</span></Alert>}
         {v.noSize.length > 0 && <Alert className="mt-3">{v.noSize.length} سطر الكود بتاعه من غير مقاس (زي <span dir="ltr" className="font-mono">{v.noSize[0].sku}</span>)، مش داخلين في الحساب.</Alert>}
       </Card>

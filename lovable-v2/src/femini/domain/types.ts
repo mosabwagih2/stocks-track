@@ -85,6 +85,8 @@ export interface Snapshot {
   mkposts: import('./market').MkPost[];
   closes: DayClose[];
   autoClose: boolean;
+  /** shortage planning (Settings): a piece is short when it lasts fewer than `cover` days; make enough for `target` days */
+  plan: { cover: number; target: number };
   lastBackup: string | null;
   costs: Record<string, { cost: number; price: number }>;
   /** server edition: every day up to this date is closed */

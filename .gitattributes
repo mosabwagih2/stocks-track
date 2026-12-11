@@ -1,0 +1,4 @@
+# The cPanel bundle is built from lovable-v2/cpanel.html; with Windows line endings in the template the built page differs
+# from the one CI builds on Linux. Keep both in LF everywhere so a build is byte-identical on any machine.
+lovable-v2/cpanel.html text eol=lf
+php-app/public/app/cpanel.html text eol=lf

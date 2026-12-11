@@ -37,6 +37,7 @@ export interface ShortRow {
 export function useMarketView(d: Derived | null, data: MarketData | undefined) {
   return useMemo(() => {
     if (!d || !data) return null;
+    const planCover = d.snap.plan?.cover ?? COVER_DAYS; const planTarget = d.snap.plan?.target ?? TARGET_DAYS;
     const recipes = new Map<string, Recipe>((d.snap.recipes ?? []).map((r) => [r.id, r]));
     const waiting = unconfirmed(data.lines, recipes);
     const ex = expand(data.lines, recipes, (id) => d.skuMap.has(id));
@@ -50,7 +51,7 @@ export function useMarketView(d: Derived | null, data: MarketData | undefined) {
     const rows: ShortRow[] = [...ids].map((sku) => {
       const rate = (dm.velocity[sku] ?? 0) + (d.velocity[sku] ?? 0);
       const ready = qty(d.snap.balances, sku, 'READY'); const pending = dm.pending[sku] ?? 0; const free = ready - pending - (d.demand[sku] ?? 0);
-      return { sku, amazon: dm.byCh.AMAZON[sku] ?? 0, noon: dm.byCh.NOON[sku] ?? 0, shop: shop[sku] ?? 0, rate, ready, pending, cover: rate > 0 ? Math.max(0, free) / rate : null, need: Math.max(0, Math.ceil(rate * TARGET_DAYS - free)) };
+      return { sku, amazon: dm.byCh.AMAZON[sku] ?? 0, noon: dm.byCh.NOON[sku] ?? 0, shop: shop[sku] ?? 0, rate, ready, pending, cover: rate > 0 ? Math.max(0, free) / rate : null, need: Math.max(0, Math.ceil(rate * planTarget - free)) };
     }).sort((a, b) => (a.cover ?? 1e9) - (b.cover ?? 1e9) || b.rate - a.rate);
     const counts = { lines: data.lines.length, amazon: data.lines.filter((l) => l.ch === 'AMAZON').length, noon: data.lines.filter((l) => l.ch === 'NOON').length };
     const posts = new Map<string, MkPost>((d.snap.mkposts ?? []).map((p) => [p.id, p]));
@@ -58,7 +59,7 @@ export function useMarketView(d: Derived | null, data: MarketData | undefined) {
     const returns = expectedReturns(data.lines, data.refunds, posts);
     // a line still waiting to leave for days: the sheet was probably not refreshed (it left, or was cancelled)
     const stale = data.lines.filter((l) => l.state === 'pending' && l.date < staleFrom);
-    return { posts, ship, returns, stale, recipes, waiting, pieces: ex.pieces, unmatched: ex.waiting, noSize: ex.noSize, missing: ex.missing, dm, rows, short: rows.filter((r) => r.cover !== null && r.cover < COVER_DAYS), counts, other: (ch: 'AMAZON' | 'NOON', family: string) => recipes.get(recipeId(ch === 'AMAZON' ? 'NOON' : 'AMAZON', family)) };
+    return { posts, ship, returns, stale, recipes, waiting, pieces: ex.pieces, unmatched: ex.waiting, noSize: ex.noSize, missing: ex.missing, dm, rows, short: rows.filter((r) => r.cover !== null && r.cover < planCover), planCover, planTarget, counts, other: (ch: 'AMAZON' | 'NOON', family: string) => recipes.get(recipeId(ch === 'AMAZON' ? 'NOON' : 'AMAZON', family)) };
   }, [d, data]);
 }
 

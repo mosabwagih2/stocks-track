@@ -68,6 +68,8 @@ export interface Repo {
   closeDay(date: string, auto?: boolean): Promise<void>;
   reopenDay(date: string): Promise<void>;
   setAutoClose(on: boolean): Promise<void>;
+  /** shortage planning: short below `cover` days of stock; make enough for `target` days (settings permission) */
+  setPlan(cover: number, target: number): Promise<void>;
   setModelCosts(model: string, cost: number, price: number): Promise<void>;
   resetDemo?(): Promise<void>;
 }

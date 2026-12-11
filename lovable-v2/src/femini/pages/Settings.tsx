@@ -22,6 +22,7 @@ import { useSearchParams } from '@/femini/router';
 import { isAdminUser } from '@/femini/data/cpanel/ops';
 import { serverEdition } from '@/femini/data';
 import { ModelCosts } from '@/femini/components/ModelCosts';
+import { PlanCard } from '@/femini/components/PlanCard';
 import { AiCard, PushCard, ServerCard, TelegramCard } from '@/femini/components/OpsSettings';
 import { InstallCard } from '@/femini/components/InstallApp';
 
@@ -30,7 +31,7 @@ type STab = 'me' | 'users' | 'prices' | 'data' | 'ai';
 function ServerSettings() {
   const [sp, setSp] = useSearchParams();
   const admin = isAdminUser(); const users = canManageUsers();
-  const tabs: [STab, string][] = [['me', 'حسابي والإشعارات'], ...(users ? [['users', 'المستخدمين والصلاحيات'] as [STab, string]] : []), ['prices', 'سعر التوريد'], ['data', 'النسخ الاحتياطية والسيرفر'], ...(admin ? [['ai', 'الذكاء الاصطناعي'] as [STab, string]] : [])];
+  const tabs: [STab, string][] = [['me', 'حسابي والإشعارات'], ...(users ? [['users', 'المستخدمين والصلاحيات'] as [STab, string]] : []), ['prices', 'سعر التوريد والنواقص'], ['data', 'النسخ الاحتياطية والسيرفر'], ...(admin ? [['ai', 'الذكاء الاصطناعي'] as [STab, string]] : [])];
   const want = sp.get('tab') as STab | null; const tab = tabs.some(([k]) => k === want) ? want! : 'me';
   const go = (t: STab) => { const p = new URLSearchParams(sp); p.set('tab', t); setSp(p, { replace: true }); };
   return (
@@ -39,7 +40,7 @@ function ServerSettings() {
       <Tabs value={tab} onChange={go} tabs={tabs} />
       {tab === 'me' && <div className="grid items-start gap-4 lg:grid-cols-2"><AccountCard /><div className="grid gap-4"><InstallCard /><TelegramCard admin={admin} /><PushCard /></div></div>}
       {tab === 'users' && <UsersCard isAdmin={admin} />}
-      {tab === 'prices' && <ModelCosts />}
+      {tab === 'prices' && <div className="grid items-start gap-4"><PlanCard /><ModelCosts /></div>}
       {tab === 'data' && <div className="grid items-start gap-4 lg:grid-cols-2"><BackupCard canUsers={users} />{admin && <ServerCard />}{admin && <div className="lg:col-span-2"><RestoreCard /></div>}</div>}
       {tab === 'ai' && <div className="max-w-2xl"><AiCard /></div>}
     </>
@@ -59,6 +60,7 @@ export default function Settings() {
       <div className="grid gap-4 md:grid-cols-2">
         <Suspense fallback={null}><AccountPanel /></Suspense>
         <ModelCosts />
+        <PlanCard />
         <Card title="الاتصال">
           <Alert tone="warn">البيانات محفوظة في هذا المتصفح فقط؛ نسخة احتياطية منتظمة تحمي شغلك. إغلاق الأيام هنا محلي وليس حماية أمنية بين الموظفين.</Alert>
         </Card>

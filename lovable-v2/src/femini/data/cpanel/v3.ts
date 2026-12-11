@@ -247,6 +247,8 @@ export function toLovable(m: Mirror): State {
     archivedDrafts: rows<Row>('archDocs').filter(isOwnedArchDoc).map((a) => ({ ...draftL(a.d), ...(a.by ? { archivedBy: String(a.by), archivedAt: iso(a.at) } : {}) })),
     closes: rows<Row>('closes').map(closeL),
     autoClose: meta.st ? meta.st.autoClose !== false : true,
+    // only when the server has them: a default here would make every save write the settings (and need that permission)
+    ...(meta.st?.cover && meta.st?.target ? { plan: { cover: Number(meta.st.cover), target: Number(meta.st.target) } } : {}),
     lastBackup: typeof meta.bk === 'number' ? new Date(meta.bk).toISOString() : undefined,
     holds: rows<Hold>('holds').map((h) => structuredClone(h)),
     settles: rows<Settlement>('settles').map((x) => structuredClone(x)),
@@ -314,6 +316,8 @@ export function toPush(S: State, m: Mirror, actor: string, now = Date.now()): Pu
     cat: catV(S.cat, meta.cat),
     lock: S.lock ?? '',
     ...(S.lastBackup ? { bk: Date.parse(S.lastBackup) } : {}),
+    // the settings object keeps its other keys; only the planning days change here
+    ...(S.plan ? { st: { ...(meta.st ?? {}), cover: S.plan.cover, target: S.plan.target } } : {}),
   };
   for (const [k, v] of Object.entries(want)) {
     const cur = meta[k];
@@ -325,6 +329,7 @@ export function toPush(S: State, m: Mirror, actor: string, now = Date.now()): Pu
     if (k === 'img' && same(cur ?? {}, v)) continue;
     if (k === 'seq' && same(cur ?? {}, v)) continue;
     if (k === 'cat' && cur !== undefined && same(cur, v)) continue;
+    if (k === 'st' && same(cur ?? {}, v)) continue;
     if (k === 'cat' && cur === undefined && same(catL(undefined), S.cat)) continue;
     if (!same(cur, v)) push.meta[k] = v;
   }
