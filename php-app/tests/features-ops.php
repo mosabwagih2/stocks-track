@@ -310,8 +310,9 @@ ok('the admin downloads it', $s === 200 && is_array(json_decode((string)@gzdecod
 ok('a packer cannot download backups', $s === 403, $s);
 [$s] = $admin->call('GET', '/api/admin/restore/points/' . rawurlencode('../config.php'));
 ok('a name outside the backups is refused', $s === 404 || $s === 422, $s);
+$restoreDir = dirname(\Femini\Sync\Restore::pointPath((string)($daily[0]['name'] ?? '')));
 for ($i = 1; $i <= 5; $i++) {
-    file_put_contents(\Femini\Sync\Restore::pointPath("daily-2000-01-0$i.json.gz"), gzencode('{}'));
+    file_put_contents("$restoreDir/daily-2000-01-0$i-000000.json.gz", gzencode('{}'));
 }
 \Femini\Sync\Restore::daily();
 $left = array_filter(\Femini\Sync\Restore::points(), static fn($p) => str_starts_with($p['name'], 'daily-'));
