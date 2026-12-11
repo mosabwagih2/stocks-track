@@ -16,6 +16,7 @@ import { LateDot } from '@/femini/components/LateDot';
 import { dayLabel } from '@/femini/domain/dates';
 import { startAccount } from '@/femini/data/account';
 import { isFactoryOnly, useMfgAuto } from '@/femini/hooks/mfg';
+import { mfgId } from '@/femini/domain/mfg';
 
 const NAV = [
   { to: '/', label: 'اليوم', icon: LayoutGrid },
@@ -90,7 +91,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   if (d) {
     badge['/orders'] = d.blocked.size;
     badge['/late'] = d.late.length;
-    badge['/mfg'] = d.snap.mfg.filter((o) => o.status === 'new').length;
+    if (serverEdition) badge['/mfg'] = d.snap.mfg.some((o) => o.id === mfgId(d.today) && o.status === 'new') ? 1 : 0;   // today's order, not started yet
     badge['/stock'] = d.snap.skus.filter((s) => qty(d.snap.balances, s.id, 'READY') < 0).length;
   }
   return (

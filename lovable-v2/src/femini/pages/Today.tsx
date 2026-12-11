@@ -69,7 +69,7 @@ function FlowSheet({ d, w, orders, onClose, onOrder }: { d: Derived; w: FlowKey;
             <TableWrap><table className="text-sm"><thead><tr><th className={th}>الصنف</th><th className={th}>جاهز</th><th className={th}>{w === 'blocked' || w === 'older' ? 'ناقص' : 'مطلوب'}</th><th className={th}>أوردرات</th></tr></thead>
               <tbody>{byVariant.map(([s, e]) => <tr key={s}><td className={td}>{skuLabel(d.skuMap, s)}</td><td className={td + ' font-mono'}>{fmt(qty(d.snap.balances, s, 'READY'))}</td><td className={td}>{w === 'blocked' || w === 'older' ? <Pill tone="crit">{e.q}</Pill> : <span className="font-mono">{e.q}</span>}</td><td className={td + ' font-mono'}>{e.n}</td></tr>)}</tbody></table></TableWrap>
           )}
-          <Button onClick={() => { onClose(); nav(w === 'older' ? '/late' : '/orders'); }}>{w === 'older' ? 'صفحة الأوردرات المتأخرة' : 'عرضها في صفحة الأوردرات'}</Button>
+          <Button onClick={() => { onClose(); nav(w === 'older' ? (serverEdition ? '/late' : '/orders?f=wait') : '/orders'); }}>{w === 'older' && serverEdition ? 'صفحة الأوردرات المتأخرة' : 'عرضها في صفحة الأوردرات'}</Button>
         </>
       )}
     </Sheet>
