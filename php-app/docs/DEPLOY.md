@@ -111,3 +111,35 @@ php tools/import_backup.php /path/to/femini-backup-2026-11-05.json admin
   */10 * * * * /usr/local/bin/php /home/whynaqgj/stocks-track/php-app/tools/market-refresh.php >/dev/null 2>&1
   ```
 - من غير `market` في الإعدادات السكريبت مش بيعمل حاجة. لو الكرون وقف، الصفحة بتقرا الشيت بنفسها لما النسخة تبقى أقدم من 10 دقايق.
+
+## 9) التحديث التلقائي من GitHub، والإشعارات، والحضور، والذكاء الاصطناعي
+كل ده مقفول لحد ما تظبطه. الترتيب:
+
+**أ. قبل أول تحديث:** نزّل نسخة احتياطية كاملة من الإعدادات.
+
+**ب. تحديث قاعدة البيانات (جداول جديدة):** بعد ما تسحب الكود (Git Version Control ← Update from Remote) افتح
+الإعدادات ← «السيرفر» ← «طبّقها دلوقتي». أو من Terminal: `php tools/migrate.php`.
+
+**ج. المهام التلقائية (cron) كل 5 دقايق** — النسخة الاحتياطية اليومية، التنبيهات، وإرسال تليجرام وإشعارات الموبايل:
+```
+*/5 * * * * /usr/local/bin/php /home/whynaqgj/stocks-track/php-app/tools/tick.php >/dev/null 2>&1
+```
+من غيره الشغل ده بيحصل برضه، بس لما حد يكون فاتح البرنامج.
+
+**د. تليجرام:** اعمل بوت من @BotFather، وحط التوكن في `config.php`:
+`'telegram' => ['token' => '123456:ABC...']`، وبعدين من الإعدادات ← تليجرام ← «فعّل البوت على الموقع».
+كل واحد يربط حسابه من نفس الكارت.
+
+**هـ. التحديث التلقائي (اختياري):** كل push على `add-lovable-v2` يعدّي على الاختبارات وبعدين يحدّث الموقع لوحده.
+1. cPanel ← Security ← **Manage API Tokens** ← Create (اسم: github-deploy).
+2. في `config.php`: `'deploy' => ['key' => 'نص عشوائي طويل 32 حرف أو أكتر']`.
+3. GitHub ← Settings ← Environments ← New environment اسمه `live` ← Add secret:
+   `CPANEL_HOST` (اسم سيرفر cPanel من غير https)، `CPANEL_USER` (`whynaqgj`)، `CPANEL_TOKEN` (التوكن من 1)، `DEPLOY_KEY` (نفس النص من 2).
+4. (اختياري) Variables: `SITE_URL` = `https://stock.whynet.shop`.
+من غير الـ secrets دي الاختبارات بتشتغل عادي والتحديث بيتساب.
+
+**و. البصمة:** شغّالة على https بس (الموقع عليه https). كل موظف يسجّل موبايله مرة من «الحضور والفريق».
+لو غيّر موبايله، المدير يشيل القديم من «المواعيد والبصمة».
+
+**ز. الذكاء الاصطناعي:** الإعدادات ← «الذكاء الاصطناعي» ← «اعمل رابط»، والصقه في Claude أو ChatGPT كـ Connector.
+الرابط قراءة بس، وتقدر تقفله في أي وقت.

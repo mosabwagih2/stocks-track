@@ -3,7 +3,7 @@
 > **للي هيكمّل (إنسان أو AI):** اقرأ الملف ده الأول. فيه إيه اللي شغّال على الموقع فعلًا، وإزاي تعدّل،
 > وتختبر، وترفع، من غير ما تبوّظ بيانات المصنع. النظام ده مخزن حقيقي و«لا يحتمل الخطأ».
 
-Last updated: 2026-11-09.
+Last updated: 2026-12-11.
 
 ---
 
@@ -111,6 +111,8 @@ there. `php-app/tests/` has the PHP test scripts (run on a server with PHP).
 ## 4. Data safety
 - Backups: Settings → «النسخة الاحتياطية» downloads everything (data + files). Restore (admin, «استرجاع من نسخة احتياطية») is in Settings too,
   keeps a safety copy, and can be undone. Any restore stamps a new epoch; other open pages reload.
+- Automatic: `tools/tick.php` (cron, every 5 min) makes one copy a day into `storage/restore/daily-YYYY-MM-DD-….json.gz`,
+  keeps the newest 30 (`backup.keep`), and they show in Settings › نسخ الأمان (restore / undo / download). Uploaded files stay on disk.
 - Before anything risky on live, ask the owner to download a backup.
 - Reading the live database is only for checks; writing to it is only through the app's normal operations.
 
@@ -135,7 +137,28 @@ there. `php-app/tests/` has the PHP test scripts (run on a server with PHP).
 | Marketplace codes confirmed once per channel (recipes, collection `mkrec`) | `RecipeSheet` in `components/Market.tsx`, `repo.saveRecipe` |
 | Marketplace exits posted automatically (doc `MKS`, READY→EXT_CH, one `mkpost` row per sheet line so nothing posts twice) and returns received by hand (doc `MKR`, EXT_CH→READY/DIRTY/SCRAP). These two types do NOT go through `buildOp`; they have no reversal (the scan/receipt/return reversals check their own type) | `repo.postMarketShip` / `receiveMarketReturn` / `closeMarketReturn` in `data/memory.ts`, `useMarketAutoPost` mounted in `components/Shell.tsx` |
 
-## 6. Open items
+| **Operations features (server edition only, `php-app/app/src/Ops/`, routes in `public/api/index.php`, `Controllers/OpsController.php`)** | |
+| Notices (bell, Telegram, phone push) | `Ops/Notify.php` (`notices` table, dedupe), `Ops/Telegram.php`, `Ops/WebPush.php` (VAPID + aes128gcm, no packages), `public/sw.js`; app: `components/Notifications.tsx`, `components/OpsSettings.tsx` |
+| Background work (backup, alerts, delivery) | `Ops/Tick.php`, cron `tools/tick.php`; without cron it runs after the bell check (`OpsController::notices`) |
+| Order tickets (TKT-0001) | `Ops/Tickets.php`; app `pages/Tickets.tsx`. Order codes only, never customer data. Tickets never move stock |
+| Attendance + fingerprint | `Ops/Attendance.php` (settings in `server_kv` key `att`), `Ops/WebAuthn.php` + `Cbor.php` + `Der.php`; app `pages/Team.tsx` |
+| Activity log | `Ops/Activity.php`; app `components/ActivityReport.tsx` (reports every minute), `pages/Team.tsx` tab `activity` |
+| قراراتك (overview, month vs last month, targets) | `OpsController::overview`, app `pages/Desk.tsx`, `insights-tools.ts` `monthCompare` |
+| AI link (MCP, read only) | `Ops/Ai.php`, `POST /api/mcp/<key>`; keys hashed in `ai_keys`; Settings card in `components/OpsSettings.tsx` |
+| Ctrl+K search | `components/CommandPalette.tsx` |
+| Auto deploy + migrations | `.github/workflows/check-and-deploy.yml`, `app/src/Deploy.php`, `/api/deploy/migrate`, `/api/admin/migrations` |
+| New permissions | `tickets` (all tickets), `team` (attendance report, activity log, hours) in `Auth/Permissions.php` and `ServerAccount.tsx` |
+| Local stand-in for these endpoints | `data/cpanel/fake-ops.ts` (wired in `vite.cpanel-dev.config.ts`) |
+
+## 6. CI and deploy
+- Every push runs `.github/workflows/check-and-deploy.yml`: types, vitest, the cPanel build, `php -l`, `php tests/run.php` and
+  `php tests/features.php` on MySQL 8, and an independent Web Push check (`tests/push-check.mjs` with `http_ece`).
+- A push to the live branch also deploys: cPanel's Git pull through the UAPI (`VersionControl/update`), waits for
+  `/api/health` to report the new commit, then applies database updates (`/api/deploy/migrate`). It needs the GitHub
+  secrets `CPANEL_HOST`, `CPANEL_USER`, `CPANEL_TOKEN`, `DEPLOY_KEY` (environment `live`); without them it only prints a notice.
+- Work goes on a branch first (e.g. `features/ops-upgrade`); merge to `add-lovable-v2` only with the owner's OK.
+
+## 7. Open items
 - «شيل المخزون اللون» (item 3 of an earlier list) is waiting for the owner to explain it.
 - Not yet exercised on live: the first real shop return (SRT) and the first new account.
 - Old test folders in `/home/whynaqgj` (`femtest-code`, `femtest-storage`, `femtest-log*.txt`, `femtest-done*`) can be deleted from File Manager.
