@@ -22,6 +22,8 @@ final class Permissions
         'close' => 'قفل اليوم وفتحه',
         'settings' => 'الإعدادات',
         'users' => 'المستخدمين والصلاحيات',
+        'tickets' => 'متابعة كل تذاكر الأوردرات',
+        'team' => 'الحضور وسجل النشاط',
     ];
 
     /** Document / move type => permission needed to post it. */

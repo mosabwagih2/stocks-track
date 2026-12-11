@@ -170,6 +170,34 @@ final class Restore
         }
     }
 
+    /**
+     * The daily automatic backup: once per Cairo day, the same kind of copy as the safety copies (every data table,
+     * gzipped), named daily-YYYY-MM-DD-….json.gz, so it shows in Settings › نسخ الأمان and can be put back from there.
+     * Keeps the newest backup.keep daily copies (30 by default); safety copies taken before a restore are never removed here.
+     * Attached files stay on the server's disk as they are (the copy keeps their list). Returns the new file name, or null when today's exists.
+     */
+    public static function daily(): ?string
+    {
+        $day = (new \DateTimeImmutable('now', new \DateTimeZone('Africa/Cairo')))->format('Y-m-d');
+        $name = glob(self::dir() . "/daily-$day-*.json.gz") ? null : self::safetyCopy("daily-$day");
+        $keep = max(3, (int)Config::get('backup.keep', 30));
+        $all = glob(self::dir() . '/daily-*.json.gz') ?: [];
+        rsort($all);
+        foreach (array_slice($all, $keep) as $old) {
+            @unlink($old);
+        }
+        return $name;
+    }
+
+    /** The bytes of one copy kept on the server (admin download). */
+    public static function pointPath(string $name): string
+    {
+        if (!preg_match('/^[\w.-]+\.json\.gz$/', $name) || !is_file(self::dir() . '/' . $name)) {
+            throw new HttpError(404, 'not_found', 'النسخة دي مش موجودة على السيرفر.');
+        }
+        return self::dir() . '/' . $name;
+    }
+
     private static function dir(): string
     {
         $d = rtrim((string)Config::get('app.storage_path'), '/') . '/restore';

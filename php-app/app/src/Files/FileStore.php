@@ -29,6 +29,8 @@ final class FileStore
         'pickup' => ['pickup'], 'scan' => ['scan'], 'cancel' => ['cancel'], 'model_img' => ['catalog'],
         'doc_photo' => ['ship', 'receive', 'internal', 'returns', 'count'],
         'doc_file' => ['pickup', 'ship', 'receive', 'internal', 'returns', 'count'],   // sheets kept as originals (returns, stocktake, old pickups)   // the signed paper / photo of a document
+        // photos / PDFs on an order ticket: anyone who works on the stock, or follows tickets
+        'ticket' => ['scan', 'returns', 'receive', 'internal', 'ship', 'count', 'pickup', 'cancel', 'tickets'],
     ];
 
     /** Browser key prefix => [kind, owner type]. The browser addresses a file as "ph:d12", "pk:P3", "dc:d7", "cx:ed4298". */
@@ -89,6 +91,11 @@ final class FileStore
         $size = (int)filesize($tmp);
         if ($size <= 0 || $size > $max) {
             throw new HttpError(413, 'too_large', 'حجم الملف كبير. الحد الأقصى ' . intdiv($max, 1048576) . ' MB.');
+        }
+        // a full disk would stop every save (moves, orders, sessions): uploads stop first, while 200 MB are still free
+        $free = @disk_free_space(rtrim((string)Config::get('app.storage_path'), '/'));
+        if (is_float($free) && $free < 200 * 1024 * 1024) {
+            throw new HttpError(507, 'disk_full', 'مساحة السيرفر قربت تخلص، فالرفع اتوقف عشان الشغل ما يقفش. كلّم المدير.');
         }
         $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($tmp) ?: 'application/octet-stream';
         $name = self::cleanName($rawName);

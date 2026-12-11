@@ -63,6 +63,28 @@ final class RestoreController
         Response::json(['ok' => true] + Restore::undo((string)($body['name'] ?? ''), $user));
     }
 
+    /** GET /api/admin/restore/points/{name}: download one copy kept on the server. */
+    public static function download(Request $req, array $p): never
+    {
+        self::admin();
+        $path = Restore::pointPath((string)($p['name'] ?? ''));
+        header('Content-Type: application/gzip');
+        header('Content-Length: ' . filesize($path));
+        header('Content-Disposition: attachment; filename="' . basename($path) . '"');
+        header('Cache-Control: no-store');
+        readfile($path);
+        exit;
+    }
+
+    /** POST /api/admin/backup: today's automatic copy now, if it was not taken yet. */
+    public static function backupNow(Request $req): never
+    {
+        self::admin();
+        @set_time_limit(300);
+        $name = Restore::daily();
+        Response::json(['ok' => true, 'name' => $name, 'points' => Restore::points()]);
+    }
+
     private static function admin(): array
     {
         $user = Auth::requireUser();

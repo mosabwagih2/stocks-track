@@ -14,6 +14,7 @@ use Femini\Deploy;
 use Femini\Controllers\AuthController;
 use Femini\Controllers\FilesController;
 use Femini\Controllers\MarketController;
+use Femini\Controllers\OpsController;
 use Femini\Controllers\RestoreController;
 use Femini\Controllers\SyncController;
 use Femini\Controllers\UsersController;
@@ -57,7 +58,31 @@ try {
     $router->add('POST', '/api/admin/restore',     [RestoreController::class, 'restore']);
     $router->add('GET',  '/api/admin/restore/points', [RestoreController::class, 'points']);
     $router->add('POST', '/api/admin/restore/undo', [RestoreController::class, 'undo']);
+    $router->add('GET',  '/api/admin/restore/points/{name}', [RestoreController::class, 'download']);
+    $router->add('POST', '/api/admin/backup',      [RestoreController::class, 'backupNow']);
     $router->add('GET',  '/api/market/sheets',     [MarketController::class, 'sheets']);
+    // operations features (app/src/Ops): notifications, Telegram, phone push, activity, tickets, attendance, overview, AI access
+    $router->add('GET',  '/api/notices',           [OpsController::class, 'notices']);
+    $router->add('POST', '/api/notices',           [OpsController::class, 'noticesSeen']);
+    $router->add('GET',  '/api/telegram',          [OpsController::class, 'telegram']);
+    $router->add('POST', '/api/telegram',          [OpsController::class, 'telegramAct']);
+    $router->add('POST', '/api/telegram/hook',     [OpsController::class, 'telegramHook']);
+    $router->add('GET',  '/api/push',              [OpsController::class, 'push']);
+    $router->add('POST', '/api/push',              [OpsController::class, 'pushAct']);
+    $router->add('GET',  '/api/activity',          [OpsController::class, 'activity']);
+    $router->add('POST', '/api/activity',          [OpsController::class, 'activityReport']);
+    $router->add('GET',  '/api/tickets',           [OpsController::class, 'tickets']);
+    $router->add('POST', '/api/tickets',           [OpsController::class, 'ticketsAct']);
+    $router->add('GET',  '/api/attendance',        [OpsController::class, 'attendance']);
+    $router->add('POST', '/api/attendance',        [OpsController::class, 'attendanceAct']);
+    $router->add('GET',  '/api/overview',          [OpsController::class, 'overview']);
+    $router->add('POST', '/api/overview/targets',  [OpsController::class, 'targets']);
+    $router->add('GET',  '/api/ai',                [OpsController::class, 'ai']);
+    $router->add('POST', '/api/ai',                [OpsController::class, 'aiAct']);
+    $router->add('POST', '/api/mcp',               [OpsController::class, 'mcp']);
+    $router->add('GET',  '/api/mcp',               [OpsController::class, 'mcp']);
+    $router->add('POST', '/api/mcp/{key}',         [OpsController::class, 'mcp']);
+    $router->add('GET',  '/api/mcp/{key}',         [OpsController::class, 'mcp']);
 
     Auth::checkOrigin($req);
     // Login has no session yet; the others are called by machines that prove themselves another way

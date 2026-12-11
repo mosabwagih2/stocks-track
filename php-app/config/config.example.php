@@ -32,4 +32,18 @@ return [
         'url' => '',
         'key' => '',
     ],
+    // Automatic deploy from GitHub (.github/workflows/check-and-deploy.yml): the same long random key is saved in GitHub
+    // as the DEPLOY_KEY secret. It only lets the deploy job apply new database updates after a pull. Empty = switched off.
+    'deploy' => [
+        'key' => '',
+    ],
+    // Daily automatic backup into storage/restore (made by tools/tick.php). How many daily copies to keep.
+    'backup' => [
+        'keep' => 30,
+    ],
+    // Telegram notifications and check in / out from Telegram. Make a bot with @BotFather and paste its token here,
+    // then press "تفعيل البوت" in Settings once. Empty = Telegram switched off.
+    'telegram' => [
+        'token' => '',
+    ],
 ];

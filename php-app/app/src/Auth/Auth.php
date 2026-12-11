@@ -133,6 +133,21 @@ final class Auth
         $username = trim($username);
         $ip = $req->ip();
         Database::run('DELETE FROM login_attempts WHERE at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY)');   // keep the table small
+        // one sign-in at a time per username: parallel guesses would otherwise all pass the lock-out check before the
+        // first wrong one is counted. A long queue for one username is turned away.
+        $lock = 'femini_login_' . md5(strtolower($username));
+        if ((int)Database::value('SELECT GET_LOCK(?, 8)', [$lock]) !== 1) {
+            throw new HttpError(429, 'too_many_attempts', 'محاولات كتير في نفس الوقت. جرّب بعد شوية.');
+        }
+        try {
+            return self::loginLocked($req, $username, $password, $ip);
+        } finally {
+            Database::value('SELECT RELEASE_LOCK(?)', [$lock]);
+        }
+    }
+
+    private static function loginLocked(Request $req, string $username, string $password, string $ip): array
+    {
         self::assertNotLocked($username, $ip);
 
         $row = Database::one('SELECT id, pass_hash, pw_version, active, arch FROM users WHERE username = ?', [$username]);

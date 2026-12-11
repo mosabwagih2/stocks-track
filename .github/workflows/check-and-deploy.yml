@@ -81,6 +81,11 @@ jobs:
         run: |
           php tests/run.php
           php tests/features.php
+      - name: Phone notifications, checked with the reference decoder
+        working-directory: php-app
+        run: |
+          mkdir -p /tmp/ece && npm install --prefix /tmp/ece --no-save --no-audit --no-fund http_ece@1
+          NODE_PATH=/tmp/ece/node_modules node tests/push-check.mjs tests/.tmp/push-vector.json
 
   deploy:
     name: Go live (cPanel)

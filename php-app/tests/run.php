@@ -281,8 +281,8 @@ ok('users cannot be written through sync (422)', $s === 422, $j);
 ok('packer cannot list users (403)', $s === 403);
 [$s, $j] = $admin->call('GET', '/api/users');
 ok('admin lists users (no hashes leaked)', $s === 200 && count($j['users']) === 3 && !str_contains(json_encode($j), 'pass_hash') && !str_contains(json_encode($j), '$2y$'), $j);
-[$s, $j] = $admin->call('POST', '/api/users', ['username' => 'new1', 'name' => 'جديد', 'role' => 'pack', 'password' => 'short']);
-ok('a short password is refused (422)', $s === 422, $j);
+[$s, $j] = $admin->call('POST', '/api/users', ['username' => 'new1', 'name' => 'جديد', 'role' => 'pack', 'password' => 'abc']);
+ok('a password under 4 characters is refused (422)', $s === 422, $j);
 [$s, $j] = $admin->call('POST', '/api/users', ['username' => 'new1', 'name' => 'جديد', 'role' => 'pack', 'password' => 'long-enough-1']);
 ok('admin creates a user', $s === 201, $j);
 $newId = $j['id'] ?? '';
@@ -359,8 +359,9 @@ ok('the page snapshot keeps {} too', str_contains($snapRaw, '"hdr":{}') && str_c
 
 // ================= passwords
 foreach ([
-    ['12345678', 'a common password'], ['password123', 'a common password'], ['aaaaaaaaaa', 'one repeated character'],
-    ['xyz-short', null], ['Kg4-xqzvnovak-' . str_repeat('z', 70), 'longer than bcrypt reads (72 bytes)'], ['Mhoms-bad-password1', 'contains the username'],
+    // the owner's policy (Passwords.php): at least 4 characters, at most 72 bytes; nothing else
+    ['ab1', 'shorter than 4 characters'],
+    ['xyz-short', null], ['Kg4-xqzvnovak-' . str_repeat('z', 70), 'longer than bcrypt reads (72 bytes)'],
 ] as [$pw, $why]) {
     static $n = 0;
     [$s, $j] = $admin->call('POST', '/api/users', ['username' => $pw === 'Mhoms-bad-password1' ? 'mhoms' : 'weak' . ++$n, 'name' => 'x', 'role' => 'pack', 'password' => $pw]);
@@ -424,7 +425,8 @@ ok('the app page has a CSP (no objects, no framing, same-origin connections) and
 $ch = curl_init("http://127.0.0.1:$port/.htaccess");
 curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true]);
 curl_exec($ch);
-ok('only the public folder is served: /app and /config are not even under the web root', is_dir(dirname(__DIR__) . '/public') && !is_file(dirname(__DIR__) . '/public/config.php') && !is_dir(dirname(__DIR__) . '/public/app'));
+// public/app is the built browser app (static files); the server code (app/src) and config stay outside the web root
+ok('only the public folder is served: server code and config are not under the web root', is_dir(dirname(__DIR__) . '/public') && !is_file(dirname(__DIR__) . '/public/config.php') && !is_dir(dirname(__DIR__) . '/public/app/src') && !is_dir(dirname(__DIR__) . '/public/src'));
 curl_close($ch);
 
 // ================= roles are editable on the server and take effect immediately

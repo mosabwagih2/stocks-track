@@ -45,7 +45,7 @@ ok('a non-admin cannot see migrations (403)', $s === 403, $s);
 [$s, $j] = $admin->call('GET', '/api/admin/migrations');
 ok('admin sees no pending migrations', $s === 200 && $j['pending'] === [], $j);
 
-// @@more@@
+require __DIR__ . '/features-ops.php';
 
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);
