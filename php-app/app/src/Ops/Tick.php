@@ -79,7 +79,7 @@ final class Tick
 
         // 4. open tickets nobody touched for 3 days → whoever follows them (once per ticket per day)
         foreach (Database::all("SELECT id, no, owner_id, title FROM tickets WHERE status = 'open' AND updated_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 3 DAY) LIMIT 50") as $t) {
-            $n += Notify::send([(string)$t['owner_id']], 'ticket', "التذكرة {$t['no']} بقالها 3 أيام من غير تحديث", (string)$t['title'], '/tickets?id=' . $t['id'], "stale-{$t['id']}-$today");
+            $n += Notify::send([(string)$t['owner_id']], 'ticket', "التذكرة {$t['no']} بقالها 3 أيام من غير تحديث", (string)$t['title'], '/orders?tab=tickets&id=' . $t['id'], "stale-{$t['id']}-$today");
         }
         return $n;
     }

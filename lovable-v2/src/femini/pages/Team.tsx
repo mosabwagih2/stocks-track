@@ -7,8 +7,11 @@ import { useSearchParams } from '@/femini/router';
 import { useServer } from '@/femini/hooks/ops';
 import {
   ApiError, bioAssert, bioRegister, bioSupported, can, fmtDateTime, fmtDur, me, opsApi,
-  type ActivitySession, type AttDay, type AttendanceData, type AttSettings, type Plan,
+  type ActivitySession, type AttDay, type AttendanceData, type AttSettings, type BioDevice, type Plan, type SeenDevice,
 } from '@/femini/data/cpanel/ops';
+import { useDerived } from '@/femini/hooks/data';
+import { cairoDay } from '@/femini/domain/dates';
+import type { Order } from '@/femini/domain/types';
 
 const DAYS = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
 const cairoToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
@@ -19,13 +22,13 @@ const mins = (m: number | null | undefined) => (m ? fmtDur(m * 60) : '—');
 export default function Team() {
   const [sp, setSp] = useSearchParams();
   const manager = can('team');
-  const tab = (sp.get('tab') as 'att' | 'report' | 'activity' | 'settings') ?? 'att';
+  const tab = (sp.get('tab') as 'att' | 'orders' | 'report' | 'devices' | 'activity' | 'settings') ?? 'att';
   const go = (t: string) => { const p = new URLSearchParams(sp); p.set('tab', t); setSp(p, { replace: true }); };
   return (
     <>
-      <PageHead title="الحضور والفريق" sub={manager ? 'الحضور والانصراف، تقرير الفريق، وسجل النشاط' : 'سجّل حضورك وانصرافك وشوف أيامك'} />
-      {manager && <Tabs value={tab} onChange={go} tabs={[['att', 'حضوري'], ['report', 'تقرير الفريق'], ['activity', 'سجل النشاط'], ['settings', 'المواعيد والبصمة']]} />}
-      {tab === 'att' || !manager ? <MyAttendance /> : tab === 'report' ? <TeamReport /> : tab === 'activity' ? <ActivityLog /> : <AttendanceSettings />}
+      <PageHead title="الحضور والفريق" sub={manager ? 'الحضور، أوردرات الفريق، الأجهزة، وسجل النشاط' : 'سجّل حضورك وانصرافك وشوف أيامك'} />
+      {manager && <Tabs value={tab} onChange={go} tabs={[['att', 'حضوري'], ['orders', 'أوردرات الفريق'], ['report', 'تقرير الحضور'], ['devices', 'الأجهزة'], ['activity', 'سجل النشاط'], ['settings', 'المواعيد والبصمة']]} />}
+      {tab === 'att' || !manager ? <MyAttendance /> : tab === 'orders' ? <TeamOrders /> : tab === 'report' ? <TeamReport /> : tab === 'devices' ? <Devices /> : tab === 'activity' ? <ActivityLog /> : <AttendanceSettings />}
     </>
   );
 }
@@ -54,6 +57,11 @@ function MyAttendance() {
     setBusy(true); setErr('');
     try { await bioRegister(); toast('اتسجّلت البصمة على الموبايل ده'); await reload(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
+  const removePhone = async (id: string) => {
+    if (!confirm('تشيل الموبايل ده من البصمة؟')) return;
+    setBusy(true); setErr('');
+    try { await opsApi('POST', '/api/attendance', { action: 'bioRemove', id }); toast('اتشال الموبايل'); await reload(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
   const myId = me()?.id ?? '';
   const mine = data.days.filter((d) => d.user === myId);
   const total = data.totals.find((t) => t.user === myId);
@@ -72,10 +80,18 @@ function MyAttendance() {
             </div>
           </div>
           {m.bio && <p className="mt-3 text-xs text-muted"><Fingerprint className="inline size-3.5" /> الحضور عندك بالبصمة أو Face ID من موبايلك المسجّل.</p>}
-          {!m.hasDevice && (m.bio || bioSupported()) && (
-            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-lav p-3 text-sm">
-              <Smartphone className="size-4" /> {m.bio ? 'لازم تسجّل موبايلك للبصمة مرة واحدة الأول.' : 'تقدر تسجّل موبايلك للبصمة (اختياري).'}
-              <Button size="sm" className="ms-auto" disabled={busy || !bioSupported()} onClick={register}>سجّل الموبايل ده</Button>
+          {(m.bio || bioSupported() || !!data.devices?.length) && (
+            <div className="mt-3 grid gap-2 rounded-xl border border-line bg-lav p-3 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <Smartphone className="size-4" /> {!m.hasDevice ? (m.bio ? 'لازم تسجّل موبايلك للبصمة مرة واحدة الأول.' : 'تقدر تسجّل موبايلك للبصمة (اختياري).') : 'موبايلاتك المسجّلة للبصمة:'}
+                {bioSupported() && <Button size="sm" className="ms-auto" disabled={busy} onClick={register}>{m.hasDevice ? 'ضيف الموبايل ده' : 'سجّل الموبايل ده'}</Button>}
+              </div>
+              {!!data.devices?.length && (
+                <ul className="grid gap-1">{data.devices.map((x) => (
+                  <li key={x.id} className="flex flex-wrap items-center gap-2 text-xs"><b className="text-sm">{x.device || 'موبايل'}</b><span className="text-muted">آخر بصمة {x.used ? fmtDateTime(x.used) : '—'}</span>
+                    <Button size="sm" variant="ghost" className="ms-auto" disabled={busy} onClick={() => removePhone(x.id)}><Trash2 className="size-3.5" /> شيل</Button></li>))}
+                </ul>
+              )}
             </div>
           )}
           {err && <Alert tone="crit" className="mt-3">{err}</Alert>}
@@ -257,7 +273,6 @@ function AttendanceSettings() {
     setErr('');
     try { await opsApi('POST', '/api/attendance', { action: 'settings', settings: cur }); toast('اتحفظت مواعيد الحضور'); setS(null); await reload(); } catch (e) { setErr((e as Error).message); }
   };
-  const resetDevice = async (uid: string) => { await opsApi('POST', '/api/attendance', { action: 'bioReset', user: uid }); toast('اتشال الموبايل، يقدر يسجّل موبايل جديد'); await reload(); };
   return (
     <div className="grid gap-5">
       <Card title="مين بيسجّل حضور" hint={cur.people.length ? `${cur.people.length} شخص` : 'الكل'}>
@@ -287,7 +302,7 @@ function AttendanceSettings() {
         <Seg value={cur.bio.mode} onChange={(mode) => set({ bio: { ...cur.bio, mode } })} options={[['off', 'اختيارية'], ['all', 'إجباري للكل'], ['some', 'إجباري لناس معيّنة']]} />
         <ul className="mt-3 grid gap-1 text-xs text-muted">
           <li><b>اختيارية:</b> أي حد يسجّل بالزرار عادي، واللي سجّل موبايله بيتسجل له بالبصمة.</li>
-          <li><b>إجباري للكل:</b> محدش يسجّل حضور إلا بالبصمة من موبايله المسجّل (تليجرام مش هيسجّل حضور).</li>
+          <li><b>إجباري للكل:</b> محدش يسجّل حضور إلا بالبصمة من موبايل من موبايلاته المسجّلة (تليجرام مش هيسجّل حضور).</li>
           <li><b>إجباري لناس معيّنة:</b> نفس الإجباري بس للناس اللي تختارهم، والباقي اختياري.</li>
         </ul>
         {cur.bio.mode === 'some' && (
@@ -296,17 +311,114 @@ function AttendanceSettings() {
               className={`rounded-full border px-3 py-1 text-[13px] ${cur.bio.users.includes(p.id) ? 'border-accent bg-accent text-on-accent' : 'border-line2 bg-surface'}`}>{p.name}</button>))}
           </div>
         )}
-        {!!data?.devices?.length && (
-          <div className="mt-4"><span className="text-xs font-medium text-muted">الموبايلات المسجّلة</span>
-            <ul className="mt-1 grid gap-1 text-sm">{data.devices.map((d) => (
-              <li key={d.user} className="flex items-center gap-2"><Smartphone className="size-4 text-muted" />{d.name} · <span className="text-xs text-muted">{d.device}</span>
-                <Button size="sm" variant="ghost" className="ms-auto" onClick={() => resetDevice(d.user)}>شيل (موبايل جديد)</Button></li>))}
-            </ul>
-          </div>
-        )}
+        <p className="mt-3 text-xs text-muted">كل واحد يقدر يسجّل لحد 5 موبايلات. الموبايلات المسجّلة وكل الأجهزة اللي فتحوا منها في تبويب «الأجهزة».</p>
       </Card>
       {err && <Alert tone="crit">{err}</Alert>}
       <div><Button variant="primary" disabled={!s} onClick={save}><Save className="size-4" /> احفظ الإعدادات</Button></div>
+    </div>
+  );
+}
+
+/** Shipped orders per person (the scan upload's employee), in a chosen period, with each person's orders. */
+function TeamOrders() {
+  const { d } = useDerived();
+  const today = cairoToday();
+  const [from, setFrom] = useState(monthStart(today));
+  const [to, setTo] = useState(today);
+  const [open, setOpen] = useState<string | null>(null);
+  const rows = useMemo(() => {
+    const m = new Map<string, { orders: Order[]; pieces: number; days: Set<string> }>();
+    for (const o of d?.snap.orders ?? []) {
+      if (o.status !== 'shipped' || !o.shippedBy || !o.shippedAt) continue;
+      const day = cairoDay(o.shippedAt); if (day < from || day > to) continue;
+      const x = m.get(o.shippedBy) ?? { orders: [], pieces: 0, days: new Set<string>() };
+      x.orders.push(o); x.pieces += o.lines.length; x.days.add(day); m.set(o.shippedBy, x);
+    }
+    return [...m.entries()].sort((a, b) => b[1].orders.length - a[1].orders.length);
+  }, [d, from, to]);
+  if (!d) return <Card><p className="text-sm text-muted">بيحمّل…</p></Card>;
+  const total = rows.reduce((a, [, x]) => a + x.orders.length, 0);
+  const sel = rows.find(([k]) => k === open)?.[1];
+  return (
+    <div className="grid gap-5">
+      <div className="flex flex-wrap items-end gap-3">
+        <Field label="من"><input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></Field>
+        <Field label="إلى"><input type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} /></Field>
+        <span className="text-sm text-muted">{total} أوردر اتشحن في الفترة دي</span>
+      </div>
+      {!rows.length ? <Card><Empty>مفيش أوردرات اتشحنت في الفترة دي.</Empty></Card> : (
+        <TableWrap>
+          <table className="w-full text-sm">
+            <thead><tr>{['الموظف', 'أوردرات', 'قطع', 'أيام شغل', 'متوسط في اليوم', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+            <tbody>{rows.map(([k, x]) => (
+              <tr key={k}>
+                <td className={td}><b>{k}</b></td>
+                <td className={td + ' num'}>{x.orders.length} <span className="text-xs text-muted">({total ? Math.round((x.orders.length / total) * 100) : 0}%)</span></td>
+                <td className={td + ' num'}>{x.pieces}</td><td className={td + ' num'}>{x.days.size}</td>
+                <td className={td + ' num'}>{Math.round(x.orders.length / Math.max(1, x.days.size))}</td>
+                <td className={td}><Button size="sm" onClick={() => setOpen(k)}>الأوردرات</Button></td>
+              </tr>))}
+            </tbody>
+          </table>
+        </TableWrap>
+      )}
+      <p className="text-xs text-muted">الموظف هو اللي اتسجل على ملف الإسكان. وقت الإسكان هو وقت رفع الملف مش وقت التغليف.</p>
+      {open && sel && (
+        <Sheet title={`${open} · ${sel.orders.length} أوردر`} onClose={() => setOpen(null)}>
+          <TableWrap>
+            <table className="w-full text-sm">
+              <thead><tr>{['البوليصة', 'رقم الأوردر', 'اتشحن', 'قطع'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+              <tbody>{[...sel.orders].sort((a, b) => b.shippedAt!.localeCompare(a.shippedAt!)).map((o) => (
+                <tr key={o.ref}><td className={td + ' font-mono'}>{o.ref}</td><td className={td + ' font-mono'}>{o.waybill}</td><td className={td + ' num'}>{fmtDateTime(o.shippedAt!)}</td><td className={td + ' num'}>{o.lines.length}</td></tr>))}
+              </tbody>
+            </table>
+          </TableWrap>
+        </Sheet>
+      )}
+    </div>
+  );
+}
+
+/** Managers: each person's fingerprint phones (remove any) and every phone / computer they opened the system from. */
+function Devices() {
+  const today = cairoToday();
+  const { data, error, reload } = useServer<AttendanceData>(`/api/attendance?from=${today}&to=${today}`);
+  const toast = useToast(); const [err, setErr] = useState('');
+  const people = useMemo(() => {
+    const m = new Map<string, { name: string; bio: BioDevice[]; seen: SeenDevice[] }>();
+    for (const x of data?.devices ?? []) { const p = m.get(x.user) ?? { name: x.name ?? x.user, bio: [], seen: [] }; p.bio.push(x); m.set(x.user, p); }
+    for (const x of data?.seen ?? []) { const p = m.get(x.user) ?? { name: x.name, bio: [], seen: [] }; p.seen.push(x); m.set(x.user, p); }
+    return [...m.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name, 'ar'));
+  }, [data]);
+  const remove = async (id: string) => {
+    if (!confirm('تشيل الموبايل ده من البصمة؟')) return;
+    setErr('');
+    try { await opsApi('POST', '/api/attendance', { action: 'bioRemove', id }); toast('اتشال الموبايل'); await reload(); } catch (e) { setErr((e as Error).message); }
+  };
+  if (error) return <Alert tone="crit">{error}</Alert>;
+  if (!data) return <Card><p className="text-sm text-muted">بيحمّل…</p></Card>;
+  if (!people.length) return <Card><Empty>محدش سجّل موبايل أو فتح السيستم لسه.</Empty></Card>;
+  return (
+    <div className="grid gap-4">
+      {err && <Alert tone="crit">{err}</Alert>}
+      <p className="text-xs text-muted">«للبصمة» = الموبايلات اللي بيسجّل منها حضور. «فتح منها» = كل جهاز دخل منه السيستم (من سجل النشاط، آخر سنة). موبايلات أندرويد بتظهر باسم الموديل لو المتصفح بيبعته.</p>
+      <div className="grid items-start gap-4 lg:grid-cols-2">{people.map(([uid, p]) => (
+        <Card key={uid} title={p.name} hint={`${p.bio.length} للبصمة · ${p.seen.length} جهاز فتح منه`}>
+          {p.bio.length > 0 && (
+            <ul className="mb-3 grid gap-1.5">{p.bio.map((x) => (
+              <li key={x.id} className="flex flex-wrap items-center gap-2 text-sm"><Fingerprint className="size-4 text-good" /><b>{x.device || 'موبايل'}</b>
+                <span className="text-xs text-muted">آخر بصمة {x.used ? fmtDateTime(x.used) : '—'}</span>
+                <Button size="sm" variant="ghost" className="ms-auto" onClick={() => remove(x.id)}><Trash2 className="size-3.5" /> شيل</Button></li>))}
+            </ul>
+          )}
+          {p.seen.length > 0 ? (
+            <ul className="grid gap-1.5">{p.seen.map((x, i) => (
+              <li key={i} className="flex flex-wrap items-center gap-2 text-sm"><Smartphone className="size-4 text-muted" />{x.device || 'جهاز'}
+                <span className="text-xs text-muted">{x.times} مرة · من {fmtDateTime(x.first)} · آخر مرة {fmtDateTime(x.last)}{x.ips > 1 ? ` · ${x.ips} شبكات` : ''}</span></li>))}
+            </ul>
+          ) : <p className="text-xs text-muted">ما فتحش السيستم من ساعة ما سجل النشاط اشتغل.</p>}
+        </Card>))}
+      </div>
     </div>
   );
 }

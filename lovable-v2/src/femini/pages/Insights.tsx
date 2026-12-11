@@ -28,6 +28,8 @@ import { WarehouseDayView } from '@/femini/components/WarehouseDay';
 import { ShopSupplyView, shopSheets } from '@/femini/components/ShopSupply';
 import { PeriodPicker } from '@/femini/components/PeriodPicker';
 import { lateDays, lateLevel, warehouseDays } from '@/femini/domain/warehouseDay';
+import { serverEdition } from '@/femini/data';
+import { OpsSummary } from '@/femini/components/OpsSummary';
 import { LateDot } from '@/femini/components/LateDot';
 import { CancelSheet, OrderSheet } from '@/femini/components/OrderSheets';
 import { ItemCard, ItemsDetail, OrdersDetail } from '@/femini/components/DetailSheets';
@@ -234,6 +236,7 @@ export default function Insights() {
               {PARTS.filter((x) => x.id !== 'blocked' || d.open.some((o) => d.blocked.has(o.ref))).map((x) => <button key={x.id} type="button" onClick={() => jump(x.id)} className="shrink-0 rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium text-ink transition-colors hover:border-accent/50 hover:bg-lav">{x.label}</button>)}
             </div>
           </div>
+          {serverEdition && <OpsSummary />}
           <Trend cmp={trend ?? cmp} period={days} />
           {d.open.some((o) => d.blocked.has(o.ref)) && <Block id="blocked" n={2} title="الأوردرات المتوقفة" hint="ناقص فيها صنف · اضغط على أي حاجة تفتح تفاصيلها"><Deferred minHeight={320}><Blocked d={d} /></Deferred></Block>}
           <Block id="demand" n={3} title="الطلب" hint={rangeLabel}><Deferred minHeight={600}><Demand d={d} st={st} /></Deferred></Block>

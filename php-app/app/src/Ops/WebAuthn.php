@@ -10,11 +10,12 @@ use Femini\Http\Request;
 /**
  * Fingerprint / Face ID (WebAuthn passkeys), verified here with OpenSSL. The fingerprint never leaves the phone: the phone
  * signs a one-time challenge after the person unlocks it, and the server checks the signature with the key registered
- * for that person. One registered phone per person; a new phone needs a manager to remove the old one first.
+ * for that person. A person may register several phones (up to MAX_DEVICES); the manager sees them all and can remove any.
  * Supported keys: ES256 (-7) and RS256 (-257), which every phone uses.
  */
 final class WebAuthn
 {
+    public const MAX_DEVICES = 5;
     private const TTL = 300;
 
     public static function rpId(Request $req): string
@@ -56,10 +57,13 @@ final class WebAuthn
     /** Options for navigator.credentials.create() (register this phone). */
     public static function registerOptions(Request $req, array $user): array
     {
-        if ((int)Database::value('SELECT COUNT(*) FROM webauthn_creds WHERE user_id = ?', [$user['id']]) > 0) {
-            throw new HttpError(409, 'has_device', 'عندك موبايل متسجّل بالفعل. لو غيّرته، اطلب من المدير يشيل القديم.');
+        $have = Database::all('SELECT cred_id FROM webauthn_creds WHERE user_id = ?', [$user['id']]);
+        if (count($have) >= self::MAX_DEVICES) {
+            throw new HttpError(409, 'too_many_devices', 'عندك ' . self::MAX_DEVICES . ' موبايلات متسجّلة. شيل واحد قديم الأول.');
         }
         return [
+            // a phone that is already registered says so instead of making a second key
+            'excludeCredentials' => array_map(static fn($c) => ['type' => 'public-key', 'id' => $c['cred_id']], $have),
             'challenge' => self::challenge('reg'),
             'rp' => ['id' => self::rpId($req), 'name' => 'Fémini Stock'],
             'user' => ['id' => self::b64u($user['id']), 'name' => $user['username'], 'displayName' => $user['name']],
@@ -127,8 +131,8 @@ final class WebAuthn
     /** Saves this phone's key for the user. $in: {id, clientDataJSON, attestationObject} (base64url), device label. */
     public static function register(Request $req, array $user, array $in): void
     {
-        if ((int)Database::value('SELECT COUNT(*) FROM webauthn_creds WHERE user_id = ?', [$user['id']]) > 0) {
-            throw new HttpError(409, 'has_device', 'عندك موبايل متسجّل بالفعل.');
+        if ((int)Database::value('SELECT COUNT(*) FROM webauthn_creds WHERE user_id = ?', [$user['id']]) >= self::MAX_DEVICES) {
+            throw new HttpError(409, 'too_many_devices', 'عندك ' . self::MAX_DEVICES . ' موبايلات متسجّلة. شيل واحد قديم الأول.');
         }
         self::clientData($req, self::unb64u((string)($in['clientDataJSON'] ?? '')), 'webauthn.create');
         $att = Cbor::decode(self::unb64u((string)($in['attestationObject'] ?? '')));
@@ -173,7 +177,7 @@ final class WebAuthn
         if ($stored > 0 && $a['count'] > 0 && $a['count'] <= $stored) {
             throw new HttpError(403, 'cloned', 'المفتاح ده اتستخدم من جهاز تاني. كلّم المدير.');
         }
-        Database::run('UPDATE webauthn_creds SET sign_count = ? WHERE cred_id = ?', [$a['count'], $cred['cred_id']]);
+        Database::run('UPDATE webauthn_creds SET sign_count = ?, last_at = UTC_TIMESTAMP() WHERE cred_id = ?', [$a['count'], $cred['cred_id']]);
     }
 
     /** @return array{0:string,1:int} PEM public key and COSE algorithm */

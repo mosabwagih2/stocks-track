@@ -8,6 +8,9 @@ import { downloadBlob } from '@/femini/data/backup';
 import { useNavigate } from '@/femini/router';
 import { useAct, useDerived } from '@/femini/hooks/data';
 import { PageHead } from '@/femini/components/PageHead';
+import Ledger from '@/femini/pages/Ledger';
+import { serverEdition } from '@/femini/data';
+import { useSearchParams } from '@/femini/router';
 import { Alert, Button, Card, Empty, Field, Kpi, Pill, Sheet, TableWrap, Tabs, th, td } from '@/femini/components/ui';
 import { ErrorBox, Photo } from '@/femini/components/shared';
 import { OrderSheet } from '@/femini/components/OrderSheets';
@@ -81,7 +84,7 @@ function ShipmentSheet({ d, doc, onClose }: { d: Derived; doc: Doc; onClose: () 
   );
 }
 
-type FileTab = 'pk' | 'sc' | 'st' | 'rt' | 'ph' | 'hd' | 'cx';
+type FileTab = 'pk' | 'sc' | 'st' | 'rt' | 'ph' | 'hd' | 'cx' | 'lg';
 
 /** the original file of a pickup / scan sheet, kept on the server: downloads from any device */
 function useDownload() {
@@ -128,7 +131,7 @@ function FileCard({ title, sub, meta, actions }: { title: ReactNode; sub?: React
 
 export default function Files() {
   const { d, isLoading, error } = useDerived(); const download = useDownload();
-  const [range, setRange] = useState<Range | null>(null); const [tab, setTab] = useState<FileTab>('pk'); const [doc, setDoc] = useState<Doc | null>(null); const [pk, setPk] = useState<Pickup | null>(null); const [sc, setSc] = useState<Doc | null>(null); const [ord, setOrd] = useState<string | null>(null);
+  const [range, setRange] = useState<Range | null>(null); const [sp, setSp] = useSearchParams(); const tab: FileTab = serverEdition && sp.get('tab') === 'lg' ? 'lg' : ((sp.get('tab') as FileTab | null) ?? 'pk'); const setTab = (t: FileTab) => { const p = new URLSearchParams(sp); if (t === 'pk') p.delete('tab'); else p.set('tab', t); setSp(p, { replace: true }); }; const [doc, setDoc] = useState<Doc | null>(null); const [pk, setPk] = useState<Pickup | null>(null); const [sc, setSc] = useState<Doc | null>(null); const [ord, setOrd] = useState<string | null>(null);
   if (error) return <ErrorBox error={error} />;
   if (isLoading || !d) return <Spinner />;
   const inR = (day: string) => !range || (day >= range.from && day <= range.to);   // the date filter, on every tab
@@ -145,8 +148,9 @@ export default function Files() {
   return (
     <>
       <PageHead title="الملفات" sub="اختار نوع الملفات. تعديل أي ملف وتنزيل الأصلي من نفس السطر، والكارت بيفتح التفاصيل." />
-      <div className="mb-3 flex flex-wrap items-center gap-2"><DateFilter value={range} today={d.today} onChange={setRange} />{range && <span className="text-xs text-muted">بتعرض الملفات اللي تاريخها في الفترة دي.</span>}</div>
-      <Tabs value={tab} onChange={setTab} tabs={[['pk', `ملفات البيك أب (${d.snap.pickups.length})`], ['sc', `ملفات الشحن (${ships.length})`], ...(settles.length ? [['st', `شيتات التسوية (${settles.length})`] as [FileTab, string]] : []), ['rt', `شيتات المرتجعات (${rets.length})`], ['ph', `صور المستندات (${rcv.length})`], ['hd', `صور الهولد (${holds.length})`], ['cx', `الإلغاءات (${cx.length})`]]} />
+      {tab !== 'lg' && <div className="mb-3 flex flex-wrap items-center gap-2"><DateFilter value={range} today={d.today} onChange={setRange} />{range && <span className="text-xs text-muted">بتعرض الملفات اللي تاريخها في الفترة دي.</span>}</div>}
+      <Tabs value={tab} onChange={setTab} tabs={[['pk', `ملفات البيك أب (${d.snap.pickups.length})`], ['sc', `ملفات الشحن (${ships.length})`], ...(settles.length ? [['st', `شيتات التسوية (${settles.length})`] as [FileTab, string]] : []), ['rt', `شيتات المرتجعات (${rets.length})`], ['ph', `صور المستندات (${rcv.length})`], ['hd', `صور الهولد (${holds.length})`], ['cx', `الإلغاءات (${cx.length})`], ...(serverEdition ? [['lg', 'السجل'] as [FileTab, string]] : [])]} />
+      {tab === 'lg' && <Ledger embedded />}
       {tab === 'st' && settles.length > 0 && <ul className="grid gap-2 sm:hidden">{settles.map((x) => { const f = d.snap.files.filter((y) => y.owner === x.id).at(-1); return <FileCard key={x.id} title={<span className="font-mono">{x.id}</span>} sub={x.source} meta={<><span>{dmy(x.date)}</span><span>{fmt(x.rows.length)} أوردر</span><span>توريد {fmt(x.totals.due)}</span><span>{x.by}</span></>} actions={f ? <Button size="sm" aria-label="تنزيل الأصلي" onClick={() => download(f)}><Download className="size-4" /></Button> : null} />; })}</ul>}
       {tab === 'st' && <TableWrap className="max-sm:hidden"><table className="text-sm"><thead><tr>{['التاريخ', 'الرقم', 'الملف', 'الأوردرات', 'التوريد', 'رفعه', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
         <tbody>{settles.map((x) => { const f = d.snap.files.filter((y) => y.owner === x.id).at(-1); return <tr key={x.id}><td className={td + ' font-mono'}>{dmy(x.date)}</td><td className={td + ' font-mono'}>{x.id}</td><td className={td + ' text-muted'}>{x.source}</td><td className={td + ' font-mono'}>{fmt(x.rows.length)}</td><td className={td + ' font-mono'}>{fmt(x.totals.due)}</td><td className={td}>{x.by}</td><td className={td}>{f ? <Button size="sm" onClick={() => download(f)}>تنزيل الأصلي</Button> : null}</td></tr>; })}</tbody></table></TableWrap>}

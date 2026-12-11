@@ -4,7 +4,7 @@ import { Alert, Button, Card, Field, Pill } from './ui';
 import { useToast } from './toast';
 import { useServer } from '@/femini/hooks/ops';
 import {
-  fmtDateTime, isAdminUser, opsApi, pushDisable, pushEnable, pushOnThisDevice, pushSupported, type AiKey,
+  fmtDateTime, isAdminUser, opsApi, pushDisable, pushEnable, pushOnThisDevice, pushSupported, type AiKey, type Overview,
 } from '@/femini/data/cpanel/ops';
 
 /** Server edition, Settings: Telegram, phone notifications, and for the admin: backups now, database updates, AI link. */
@@ -20,7 +20,7 @@ export function OpsSettings() {
   );
 }
 
-function TelegramCard({ admin }: { admin: boolean }) {
+export function TelegramCard({ admin }: { admin: boolean }) {
   const { data, reload } = useServer<{ configured: boolean; linked: boolean; name: string; bot: string; hookSet: boolean }>('/api/telegram');
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const toast = useToast();
   const act = async (action: string) => {
@@ -53,7 +53,7 @@ function TelegramCard({ admin }: { admin: boolean }) {
   );
 }
 
-function PushCard() {
+export function PushCard() {
   const [on, setOn] = useState<boolean | null>(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const toast = useToast();
   useEffect(() => { void pushOnThisDevice().then(setOn); }, []);
   const run = async (fn: () => Promise<void>, msg: string) => {
@@ -76,8 +76,10 @@ function PushCard() {
   );
 }
 
-function ServerCard() {
+export function ServerCard() {
   const mig = useServer<{ pending: string[]; commit: string }>('/api/admin/migrations');
+  const ov = useServer<Overview>('/api/overview', 120000).data?.admin;
+  const cronOk = ov ? Date.now() / 1000 - ov.cron < 900 : true;
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(''); const toast = useToast();
   const backup = async () => {
     setErr(''); setBusy('backup');
@@ -98,6 +100,11 @@ function ServerCard() {
           تحديثات قاعدة البيانات: {mig.data ? (mig.data.pending.length ? <Pill tone="crit">{mig.data.pending.length} مستني</Pill> : <Pill tone="good">كله متطبق</Pill>) : '…'}
           {!!mig.data?.pending.length && <Button size="sm" variant="primary" className="ms-auto" disabled={!!busy} onClick={migrate}>طبّقها دلوقتي</Button>}
         </div>
+        {ov && <>
+          <div className="flex flex-wrap items-center gap-2">آخر نسخة يومية: {ov.backup.last ? <>{ov.backup.last.ok ? <Pill tone="good">اتعملت</Pill> : <Pill tone="crit">فشلت</Pill>}<span className="text-xs text-muted">{fmtDateTime(ov.backup.last.at)} · {ov.backup.daily} نسخة محفوظة</span></> : <Pill tone="warn">لسه</Pill>}</div>
+          <div className="flex flex-wrap items-center gap-2">المهام التلقائية (cron): {cronOk ? <Pill tone="good">شغّالة</Pill> : <Pill tone="warn">مش متظبطة</Pill>}</div>
+          <div className="flex flex-wrap items-center gap-2">بوت تليجرام: {ov.telegramReady ? <Pill tone="good">متظبط</Pill> : <Pill>مش متظبط</Pill>}</div>
+        </>}
         <p className="text-xs text-muted">النسخة الشغالة: <span className="num" dir="ltr">{mig.data?.commit ? mig.data.commit.slice(0, 7) : '—'}</span></p>
       </div>
       {err && <Alert tone="crit" className="mt-2">{err}</Alert>}
@@ -105,7 +112,7 @@ function ServerCard() {
   );
 }
 
-function AiCard() {
+export function AiCard() {
   const { data, set } = useServer<{ keys: AiKey[]; base: string }>('/api/ai');
   const [url, setUrl] = useState(''); const [label, setLabel] = useState(''); const [err, setErr] = useState(''); const toast = useToast();
   const create = async () => {

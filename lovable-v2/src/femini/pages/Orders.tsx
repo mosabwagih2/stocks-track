@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from '@/femini/router';
 import { Upload, XCircle } from 'lucide-react';
 import { useDerived } from '@/femini/hooks/data';
@@ -18,6 +18,8 @@ import { skuLabel } from '@/femini/domain/orders';
 import { cairoDay, dayDiff, dmy } from '@/femini/domain/dates';
 import type { Order } from '@/femini/domain/types';
 import type { Derived } from '@/femini/hooks/data';
+import { serverEdition } from '@/femini/data';
+import { TicketsPanel } from '@/femini/pages/Tickets';
 
 /** under the status: when the money came, or for how many days it has been out and not collected */
 function statusDate(o: Order, d: Derived) {
@@ -38,7 +40,9 @@ export default function Orders() {
   const [sp, setSp] = useSearchParams();
   const f = (sp.get('f') as Filter) || 'all'; const pk = sp.get('pk') || '';
   const [q, setQ] = useState(() => sp.get('q') ?? ''); const dq = useDeferredValue(q);   // ?q= from the quick search (Ctrl+K)
-  const [tab, setTab] = useState<'list' | 'pk' | 'pick'>('list'); const [n, setN] = useState(PAGE);
+  const [tab, setTabState] = useState<'list' | 'pk' | 'pick' | 'tickets'>(() => (serverEdition && sp.get('tab') === 'tickets' ? 'tickets' : 'list'));
+  const setTab = (t: typeof tab) => { setTabState(t); const p = new URLSearchParams(sp); if (t === 'tickets') p.set('tab', t); else { p.delete('tab'); p.delete('id'); p.delete('new'); } setSp(p, { replace: true }); }; const [n, setN] = useState(PAGE);
+  useEffect(() => { if (serverEdition && sp.get('tab') === 'tickets') setTabState('tickets'); }, [sp]);   // a link to a ticket while Orders is open
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [pkSheet, setPkSheet] = useState<string | null>(null); const [settle, setSettle] = useState(false);   // a pickup's orders; an order opened from it returns to it
   const [orderRef, setOrderRef] = useState<string | null>(() => sp.get('ref')); const [upload, setUpload] = useState<'scan' | 'pickup' | null>(null);
@@ -88,8 +92,9 @@ export default function Orders() {
         <Button variant="primary" onClick={() => setUpload('pickup')}><Upload className="size-4" /> رفع بيك أب</Button>
         <Button onClick={() => setUpload('scan')}><Upload className="size-4" /> رفع ملف الإسكان</Button>
       </PageHead>
-      <Tabs value={tab} onChange={setTab} tabs={[['pk', `بيك أب (${d.snap.pickups.length})`], ['list', 'الأوردرات'], ['pick', 'قائمة التجهيز']]} />
-      {tab === 'pk' ? (
+      <Tabs value={tab} onChange={setTab} tabs={[['pk', `بيك أب (${d.snap.pickups.length})`], ['list', 'الأوردرات'], ['pick', 'قائمة التجهيز'], ...(serverEdition ? [['tickets', 'التذاكر'] as ['tickets', string]] : [])]} />
+      {tab === 'tickets' ? <TicketsPanel /> : null}
+      {tab === 'tickets' ? null : tab === 'pk' ? (
         !d.snap.pickups.length ? <Card><Empty>لا يوجد بيك أب بعد. ارفع ملف البيك أب.</Empty></Card> : <>
           <p className="mb-3 text-sm text-muted">اضغط على أي بيك أب يفتح أوردراته.</p>
           <div className="mb-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

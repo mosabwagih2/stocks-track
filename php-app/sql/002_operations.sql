@@ -110,6 +110,7 @@ CREATE TABLE webauthn_creds (
   sign_count BIGINT UNSIGNED NOT NULL DEFAULT 0,
   device     VARCHAR(120) NOT NULL DEFAULT '',
   created_at DATETIME     NOT NULL,
+  last_at    DATETIME     NULL,              -- last check in / out with it
   KEY ix_wa_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

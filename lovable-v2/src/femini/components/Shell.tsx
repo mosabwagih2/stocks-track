@@ -3,7 +3,7 @@ import { Notifications } from '@/femini/components/Notifications';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { whenIdle } from '@/femini/components/Deferred';
-import { BarChart3, Boxes, ClipboardList, FileText, Gauge, LifeBuoy, Package, ReceiptText, Search, Settings as Cog, LayoutGrid, Menu, PanelRightClose, PanelRightOpen, UserCheck, X } from 'lucide-react';
+import { BarChart3, Boxes, ClipboardList, FileText, Package, ReceiptText, Search, Settings as Cog, LayoutGrid, Menu, PanelRightClose, PanelRightOpen, UserCheck, X } from 'lucide-react';
 import { serverEdition } from '@/femini/data';
 import { CommandPalette, openPalette } from '@/femini/components/CommandPalette';
 import { useActivityReport } from '@/femini/components/ActivityReport';
@@ -26,12 +26,10 @@ const NAV = [
   { to: '/settings', label: 'الإعدادات', icon: Cog },
 ] as const;
 /** server edition only: pages that need the server (php-app/app/src/Ops) */
-const OPS_NAV = [
-  { to: '/desk', label: 'قراراتك', icon: Gauge },
-  { to: '/tickets', label: 'التذاكر', icon: LifeBuoy },
-  { to: '/team', label: 'الحضور والفريق', icon: UserCheck },
-] as const;
-const MENU = serverEdition ? [NAV[0], ...OPS_NAV, ...NAV.slice(1)] : [...NAV];
+// the decisions sit on top of Insights' summary, tickets are a tab of Orders, and the ledger a tab of Files
+const TEAM_NAV = { to: '/team', label: 'الحضور والفريق', icon: UserCheck } as const;
+type NavItem = { to: string; label: string; icon: typeof TEAM_NAV.icon };
+const MENU: NavItem[] = serverEdition ? NAV.filter((n) => n.to !== '/ledger').flatMap((n): NavItem[] => (n.to === '/files' ? [TEAM_NAV, n] : [n])) : [...NAV];
 
 export default function Shell({ children }: { children: ReactNode }) {
   useEffect(() => startAccount(), []);   // the signed-in account's name is who did each operation

@@ -26,14 +26,28 @@ async function api<T = unknown>(method: string, path: string, body?: unknown): P
   return data as T;
 }
 
+const meCan = (p: string) => boot?.user?.role === 'admin' || (boot?.user?.perms ?? []).includes(p);
+export const canManageUsers = () => meCan('users');
+
 export function ServerAccount() {
+  const me = boot?.user;
+  return (
+    <>
+      <AccountCard />
+      <BackupCard canUsers={meCan('users')} />
+      {me?.role === 'admin' && <RestoreCard />}
+      {meCan('users') && <UsersCard isAdmin={me?.role === 'admin'} />}
+    </>
+  );
+}
+
+/** the signed-in account: who, change own password, sign out */
+export function AccountCard() {
   const me = boot?.user; const toast = useToast();
   const [cur, setCur] = useState(''); const [pw, setPw] = useState(''); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
-  const can = (p: string) => me?.role === 'admin' || (me?.perms ?? []).includes(p);
   const logout = async () => { try { await api('POST', '/api/auth/logout'); } finally { location.href = '/'; } };
   const changePw = async () => { setBusy(true); setErr(''); try { await api('POST', `/api/users/${me!.id}/password`, { current: cur, password: pw }); setCur(''); setPw(''); toast('اتغيرت كلمة السر، وباقي الأجهزة اتعملها خروج'); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); } };
   return (
-    <>
       <Card title="الحساب">
         <p className="text-sm">داخل باسم <b>{me?.name}</b> · {ROLE_AR[me?.role ?? ''] ?? me?.role}</p>
         <p className="mt-1 text-xs text-muted">كل عملية بتتسجل باسمك، والسيرفر بيتأكد من صلاحياتك في كل مرة.</p>
@@ -44,14 +58,10 @@ export function ServerAccount() {
         {err && <Alert tone="crit" className="mt-2">{err}</Alert>}
         <div className="mt-3 flex flex-wrap gap-2"><Button disabled={busy || !cur || pw.length < 8} onClick={changePw}>تغيير كلمة السر</Button><Button variant="ghost" onClick={logout}><LogOut className="size-4" /> تسجيل الخروج</Button></div>
       </Card>
-      <BackupCard canUsers={can('users')} />
-      {me?.role === 'admin' && <RestoreCard />}
-      {can('users') && <UsersCard isAdmin={me?.role === 'admin'} />}
-    </>
   );
 }
 
-function UsersCard({ isAdmin }: { isAdmin: boolean }) {
+export function UsersCard({ isAdmin }: { isAdmin: boolean }) {
   const toast = useToast();
   const [users, setUsers] = useState<User[]>([]); const [roles, setRoles] = useState<Roles>({}); const [err, setErr] = useState('');
   const [nu, setNu] = useState({ username: '', name: '', role: 'pack', password: '' });
@@ -63,7 +73,7 @@ function UsersCard({ isAdmin }: { isAdmin: boolean }) {
   const reset = (u: User) => { const p = window.prompt(`كلمة سر جديدة لـ ${u.name} (8 حروف أو أكتر)`); if (p) void run(() => api('POST', `/api/users/${u.id}/password`, { password: p }), `اتغيرت كلمة سر ${u.name}`); };
   const togglePerm = (role: string, p: string, on: boolean) => { const perms = new Set(roles[role].perms); if (on) perms.add(p); else perms.delete(p); void run(() => api('PUT', `/api/roles/${role}`, { perms: [...perms] }), 'اتعدّلت الصلاحيات'); };
   return (
-    <Card title="المستخدمين والصلاحيات" className="md:col-span-2">
+    <Card title="المستخدمين والصلاحيات">
       {err && <Alert tone="crit" className="mb-3">{err}</Alert>}
       <TableWrap><table className="text-sm"><thead><tr><th className={th}>الاسم</th><th className={th}>اسم الدخول</th><th className={th}>الدور</th><th className={th}>الحالة</th><th className={th} /></tr></thead>
         <tbody>{users.filter((u) => !u.arch).map((u) => (
@@ -97,7 +107,7 @@ function UsersCard({ isAdmin }: { isAdmin: boolean }) {
 /** A complete copy of the server data, downloaded to this computer as one file: every move, order, document, pickup,
  * setting and the catalog, the users list, and the attached files themselves (photos and original sheets).
  * Same shape as the original app's backup (femini-stock v3), so php-app/tools/import_backup.php can restore it. */
-function BackupCard({ canUsers }: { canUsers: boolean }) {
+export function BackupCard({ canUsers }: { canUsers: boolean }) {
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
   const run = async () => {
     setBusy(true); setErr(''); setMsg('بجيب البيانات من السيرفر…');

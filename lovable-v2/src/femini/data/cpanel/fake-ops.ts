@@ -79,7 +79,7 @@ export function createFakeOps(user: U, people: { id: string; name: string }[]) {
         const mine = can('team') ? att : att.filter((a) => a.user === user.id);
         const ids = can('team') ? people.map((x) => x.id) : [user.id];
         const totals = ids.map((id) => ({ user: id, name: name(id), days: mine.filter((a) => a.user === id && a.in).length, late: mine.filter((a) => a.user === id && a.late).length, lateMin: 0, early: 0, absent: 0, worked: 0, bio: 0, plan: settings.per[id] ?? settings.def }));
-        return ok({ me: me(), manager: can('team'), days: mine, absent: [], totals, today: day(), ...(can('team') ? { settings, devices: [] } : {}) });
+        return ok({ me: me(), manager: can('team'), days: mine, absent: [], totals, today: day(), ...(can('team') ? { settings, devices: [], seen: [...sessions.values()].map((x) => ({ user: x.user, name: x.name, device: x.device, first: x.start, last: x.last, times: 1, ips: 1 })) } : { devices: [] }) });
       }
       if (body.action === 'in') {
         if (att.some((a) => a.user === user.id && a.day === day() && a.in)) return err(409, 'already_in', 'إنت مسجّل حضور النهارده.');

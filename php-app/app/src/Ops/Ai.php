@@ -287,7 +287,7 @@ final class Ai
             $res[] = ['id' => 'order:' . $r['ref'], 'title' => 'أوردر ' . $r['ref'] . ($r['waybill'] ? ' · بوليصة ' . $r['waybill'] : '') . ' · ' . $r['status'], 'url' => '/orders?q=' . rawurlencode($r['ref'])];
         }
         foreach (Database::all('SELECT id, no, title FROM tickets WHERE no LIKE ? OR title LIKE ? OR refs LIKE ? LIMIT 15', [$like, $like, strtoupper($like)]) as $r) {
-            $res[] = ['id' => 'ticket:' . $r['id'], 'title' => $r['no'] . ' · ' . $r['title'], 'url' => '/tickets?id=' . $r['id']];
+            $res[] = ['id' => 'ticket:' . $r['id'], 'title' => $r['no'] . ' · ' . $r['title'], 'url' => '/orders?tab=tickets&id=' . $r['id']];
         }
         return $res;
     }

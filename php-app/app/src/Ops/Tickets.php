@@ -136,7 +136,7 @@ final class Tickets
             $no = sprintf('TKT-%04d', $id);   // numbered by the row itself: two tickets opened at once never share a number
             Database::run('UPDATE tickets SET no = ? WHERE id = ?', [$no, $id]);
             $to = array_diff(array_merge([$owner], Notify::usersWith('tickets')), [$user['id']]);
-            Notify::send($to, 'ticket', "تذكرة جديدة $no: " . self::TYPES[$type], ($refs !== '' ? "أوردر $refs · " : '') . "فتحها {$user['name']}", '/tickets?id=' . $id);
+            Notify::send($to, 'ticket', "تذكرة جديدة $no: " . self::TYPES[$type], ($refs !== '' ? "أوردر $refs · " : '') . "فتحها {$user['name']}", '/orders?tab=tickets&id=' . $id);
             return self::present(self::load($id), self::names());
         });
     }
@@ -233,7 +233,7 @@ final class Tickets
             Database::run('UPDATE tickets SET ' . implode(', ', $cols) . ' WHERE id = ?', $args);
             if ($notifyText !== '' || $action === 'owner') {
                 $to = array_diff([$t['opened_by'], $set['owner_id'] ?? $t['owner_id']], [$user['id']]);
-                Notify::send($to, 'ticket', "{$t['no']} · {$user['name']}", $notifyText !== '' ? $notifyText : $entry['text'], '/tickets?id=' . $id);
+                Notify::send($to, 'ticket', "{$t['no']} · {$user['name']}", $notifyText !== '' ? $notifyText : $entry['text'], '/orders?tab=tickets&id=' . $id);
             }
             return self::present(self::load($id), self::names());
         });

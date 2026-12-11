@@ -19,8 +19,7 @@ import Insights from '@/femini/pages/Insights';
 import Files from '@/femini/pages/Files';
 import Settings from '@/femini/pages/Settings';
 import Team from '@/femini/pages/Team';
-import Tickets from '@/femini/pages/Tickets';
-import Desk from '@/femini/pages/Desk';
+import { serverEdition } from '@/femini/data';
 
 function NotFound() {
   return <div className="grid min-h-[50vh] place-items-center text-center"><div><h1 className="text-2xl font-semibold">الصفحة دي مش موجودة</h1><Link to="/" className="mt-3 inline-block text-accent">ارجع للنهارده</Link></div></div>;
@@ -41,9 +40,13 @@ const page = (path: string, C: ComponentType, title: string) => createRoute({
 });
 const routeTree = root.addChildren([
   page('/', Today, 'اليوم'), page('/stock', Stock, 'المخزون'), page('/orders', Orders, 'الأوردرات'), page('/operations', Operations, 'العمليات'),
-  page('/ledger', Ledger, 'السجل'), page('/insights', Insights, 'التحليلات'), page('/files', Files, 'الملفات'), page('/settings', Settings, 'الإعدادات'),
+  ...(serverEdition ? [createRoute({ getParentRoute: () => root, path: '/ledger', beforeLoad: () => { throw redirect({ href: '/files?tab=lg' }); } })] : [page('/ledger', Ledger, 'السجل')]),
+  page('/insights', Insights, 'التحليلات'), page('/files', Files, 'الملفات'), page('/settings', Settings, 'الإعدادات'),
   // server-only pages (php-app/app/src/Ops)
-  page('/desk', Desk, 'قراراتك'), page('/tickets', Tickets, 'التذاكر'), page('/team', Team, 'الحضور والفريق'),
+  page('/team', Team, 'الحضور والفريق'),
+  // old addresses (and links already sent in notifications): the decisions are on Insights, tickets in Orders, the ledger in Files
+  createRoute({ getParentRoute: () => root, path: '/desk', beforeLoad: () => { throw redirect({ href: '/insights' }); } }),
+  createRoute({ getParentRoute: () => root, path: '/tickets', beforeLoad: ({ location }) => { const q = new URLSearchParams(location.searchStr); q.set('tab', 'tickets'); throw redirect({ href: `/orders?${q}` }); } }),
   createRoute({ getParentRoute: () => root, path: '/supplies', beforeLoad: () => { throw redirect({ to: '/stock', search: { view: 'supplies' } as never }); } }),
 ]);
 const router = createRouter({ routeTree, scrollRestoration: true, defaultPreloadStaleTime: 0 });

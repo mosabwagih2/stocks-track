@@ -26,7 +26,12 @@ final class Activity
             str_contains($ua, 'Edg/') => 'Edge', str_contains($ua, 'SamsungBrowser') => 'Samsung', str_contains($ua, 'OPR/') => 'Opera',
             str_contains($ua, 'Chrome/') => 'Chrome', str_contains($ua, 'Firefox/') => 'Firefox', str_contains($ua, 'Safari/') => 'Safari', default => '',
         };
-        return trim("$os $br");
+        // Android phones that still send their model (Samsung Internet, older Chrome): "SM-A515F" etc.; reduced ones send "K"
+        $model = '';
+        if (preg_match('/Android [\d.]+; ([^;)]+?)(?: Build\/[^;)]*)?\)/', $ua, $m) && trim($m[1]) !== 'K') {
+            $model = ' · ' . mb_substr(trim($m[1]), 0, 40);
+        }
+        return trim("$os $br") . $model;
     }
 
     public static function report(Request $req, array $user, array $in): void

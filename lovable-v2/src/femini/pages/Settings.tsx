@@ -15,21 +15,41 @@ import { backupDue } from '@/femini/domain/reports';
 import { friendlyError } from '@/femini/data/errors';
 // the cloud sign-in is only for the browser edition: loaded on demand, never in the server edition
 const AccountPanel = lazy(() => import('@/femini/components/AccountPanel').then((m) => ({ default: m.AccountPanel })));
-import { ServerAccount } from '@/femini/components/ServerAccount';
+import { AccountCard, BackupCard, UsersCard, canManageUsers } from '@/femini/components/ServerAccount';
+import { RestoreCard } from '@/femini/components/RestoreCard';
+import { Tabs } from '@/femini/components/ui';
+import { useSearchParams } from '@/femini/router';
+import { isAdminUser } from '@/femini/data/cpanel/ops';
 import { serverEdition } from '@/femini/data';
 import { ModelCosts } from '@/femini/components/ModelCosts';
-import { OpsSettings } from '@/femini/components/OpsSettings';
+import { AiCard, PushCard, ServerCard, TelegramCard } from '@/femini/components/OpsSettings';
+
+type STab = 'me' | 'users' | 'prices' | 'data' | 'ai';
+/** Server edition: the settings in a few tabs, each with what belongs together. */
+function ServerSettings() {
+  const [sp, setSp] = useSearchParams();
+  const admin = isAdminUser(); const users = canManageUsers();
+  const tabs: [STab, string][] = [['me', 'حسابي والإشعارات'], ...(users ? [['users', 'المستخدمين والصلاحيات'] as [STab, string]] : []), ['prices', 'سعر التوريد'], ['data', 'النسخ الاحتياطية والسيرفر'], ...(admin ? [['ai', 'الذكاء الاصطناعي'] as [STab, string]] : [])];
+  const want = sp.get('tab') as STab | null; const tab = tabs.some(([k]) => k === want) ? want! : 'me';
+  const go = (t: STab) => { const p = new URLSearchParams(sp); p.set('tab', t); setSp(p, { replace: true }); };
+  return (
+    <>
+      <PageHead title="الإعدادات" />
+      <Tabs value={tab} onChange={go} tabs={tabs} />
+      {tab === 'me' && <div className="grid items-start gap-4 lg:grid-cols-2"><AccountCard /><div className="grid gap-4"><TelegramCard admin={admin} /><PushCard /></div></div>}
+      {tab === 'users' && <UsersCard isAdmin={admin} />}
+      {tab === 'prices' && <ModelCosts />}
+      {tab === 'data' && <div className="grid items-start gap-4 lg:grid-cols-2"><BackupCard canUsers={users} />{admin && <ServerCard />}{admin && <div className="lg:col-span-2"><RestoreCard /></div>}</div>}
+      {tab === 'ai' && <div className="max-w-2xl"><AiCard /></div>}
+    </>
+  );
+}
 
 export default function Settings() {
   const qc = useQueryClient(); const toast = useToast(); const { d } = useDerived(); 
   const [preview, setPreview] = useState<ImportPreview | null>(null); const [ack, setAck] = useState(false); const [search, setSearch] = useState(''); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
   const run = async (fn: () => Promise<void>) => { setBusy(true); setError(''); try { await fn(); await qc.invalidateQueries({ queryKey: SNAP_KEY }); } catch(e) { setError(friendlyError(e)); } finally { setBusy(false); } };
-  if (serverEdition) return (
-    <>
-      <PageHead title="الإعدادات" sub="الحساب والمستخدمين وسعر التوريد والإشعارات." />
-      <div className="grid gap-4 md:grid-cols-2"><ServerAccount /><ModelCosts /><OpsSettings /></div>
-    </>
-  );
+  if (serverEdition) return <ServerSettings />;
   return (
     <>
       <PageHead title="الإعدادات" sub="النسخ الاحتياطي وسلامة البيانات." />

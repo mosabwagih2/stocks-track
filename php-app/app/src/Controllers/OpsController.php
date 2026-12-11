@@ -236,12 +236,26 @@ final class OpsController
         $from = (string)($req->query['from'] ?? substr($today, 0, 8) . '01');
         $to = (string)($req->query['to'] ?? $today);
         Response::json(['ok' => true, 'me' => Attendance::me($user), 'manager' => $manager] + Attendance::report($user, $manager, $from, $to)
-            + ($manager ? ['settings' => Attendance::settings(), 'devices' => self::devices()] : []));
+            + ($manager ? ['settings' => Attendance::settings(), 'devices' => self::devices(), 'seen' => self::seen()] : ['devices' => self::myDevices($user['id'])]));
+    }
+
+    private static function myDevices(string $uid): array
+    {
+        return Database::all('SELECT cred_id AS id, user_id AS user, device, created_at AS at, last_at AS used FROM webauthn_creds WHERE user_id = ? ORDER BY created_at', [$uid]);
     }
 
     private static function devices(): array
     {
-        return Database::all('SELECT c.user_id AS user, u.name, c.device, c.created_at AS at FROM webauthn_creds c JOIN users u ON u.id = c.user_id ORDER BY u.name');
+        return Database::all('SELECT c.cred_id AS id, c.user_id AS user, u.name, c.device, c.created_at AS at, c.last_at AS used FROM webauthn_creds c JOIN users u ON u.id = c.user_id ORDER BY u.name, c.created_at');
+    }
+
+    /** Every phone / computer each person opened the system from (from the activity log), newest first. */
+    private static function seen(): array
+    {
+        return array_map(static fn($r) => ['user' => $r['user_id'], 'name' => $r['name'], 'device' => $r['device'], 'first' => gmdate('c', strtotime($r['first'] . ' UTC')),
+            'last' => gmdate('c', strtotime($r['last'] . ' UTC')), 'times' => (int)$r['times'], 'ips' => (int)$r['ips']],
+            Database::all('SELECT s.user_id, u.name, s.device, MIN(s.started_at) AS first, MAX(s.last_at) AS last, COUNT(*) AS times, COUNT(DISTINCT s.ip) AS ips
+                FROM activity_sessions s JOIN users u ON u.id = s.user_id GROUP BY s.user_id, u.name, s.device ORDER BY u.name, last DESC'));
     }
 
     public static function attendanceAct(Request $req): never
@@ -263,6 +277,16 @@ final class OpsController
             case 'bioRegister':
                 WebAuthn::register($req, $user, (array)($b['cred'] ?? []));
                 Response::json(['ok' => true, 'me' => Attendance::me($user)]);
+            case 'bioRemove':   // one phone: the person's own, or anyone's for a manager
+                $cred = Database::one('SELECT user_id FROM webauthn_creds WHERE cred_id = ?', [(string)($b['id'] ?? '')]);
+                if ($cred === null) {
+                    throw new HttpError(404, 'not_found', 'الموبايل ده مش متسجّل.');
+                }
+                if ($cred['user_id'] !== $user['id']) {
+                    self::team($user);
+                }
+                Database::run('DELETE FROM webauthn_creds WHERE cred_id = ?', [(string)$b['id']]);
+                Response::json(['ok' => true, 'devices' => Permissions::can($user, 'team') ? self::devices() : self::myDevices($user['id'])]);
             case 'bioReset':
                 self::team($user);
                 $uid = (string)($b['user'] ?? '');

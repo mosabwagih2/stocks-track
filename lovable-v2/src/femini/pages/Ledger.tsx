@@ -16,7 +16,7 @@ import { EventTable, docEvents, type DocEvent } from '@/femini/components/MoveRo
 import { DateFilter } from '@/femini/components/PeriodPicker';
 import type { Range } from '@/femini/domain/range';
 
-export default function Ledger() {
+export default function Ledger({ embedded = false }: { embedded?: boolean } = {}) {
   const { d, isLoading, error } = useDerived();
   const act = useAct(); const [tab, setTab] = useState<'events' | 'sku' | 'archive'>('events'); const [person, setPerson] = useState(''); const [range, setRange] = useState<Range | null>(null); const [event, setEvent] = useState<Move[] | null>(null);
   const [restore, setRestore] = useState<{ label: string; run: () => Promise<unknown> } | null>(null);
@@ -52,7 +52,7 @@ export default function Ledger() {
   const types = [...new Set(d.snap.moves.map((m) => m.type))];
   return (
     <>
-      <PageHead title="السجل" sub="الأحداث وتتبّع الأصناف والأرشيف؛ الحركات المؤكدة ثابتة." />
+      {embedded ? <p className="mb-3 text-sm text-muted">الأحداث وتتبّع الأصناف والأرشيف؛ الحركات المؤكدة ثابتة.</p> : <PageHead title="السجل" sub="الأحداث وتتبّع الأصناف والأرشيف؛ الحركات المؤكدة ثابتة." />}
       <Tabs value={tab} onChange={setTab} tabs={[['events','اللي حصل'],['sku','تتبّع صنف'],['archive','المؤرشف']]} />
       {tab === 'archive' ? <div className="grid gap-3">
         {archivedPickups.map((x) => <ArchivedPickup key={x.pickup.id} x={x} d={d} who={who} dup={dupOf(x)} returned={x.orders.filter((o) => retRefs.has(o.ref)).length} onRestore={() => setRestore({ label: x.pickup.label, run: () => repo.restoreArchive('pickup', x.pickup.id) })} />)}

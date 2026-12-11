@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Paperclip, Plus, RotateCcw, Search, Send } from 'lucide-react';
-import { PageHead } from '@/femini/components/PageHead';
 import { Alert, Button, Card, Empty, Field, Pill, Seg, Sheet, TableWrap, th, td } from '@/femini/components/ui';
 import { useToast } from '@/femini/components/toast';
 import { useSearchParams } from '@/femini/router';
@@ -10,7 +9,7 @@ import { ApiError, fmtDateTime, opsApi, uploadTicketFile, type Ticket, type Tick
 const ageDays = (iso: string) => Math.floor((Date.now() - Date.parse(iso)) / 864e5);
 
 /** Server edition: tickets on orders (a return, a shipping problem, a lost or damaged piece …), followed until closed with an outcome. */
-export default function Tickets() {
+export function TicketsPanel() {
   const [sp, setSp] = useSearchParams();
   const [status, setStatus] = useState<'open' | 'closed' | 'all'>('open');
   const [q, setQ] = useState(sp.get('q') ?? '');
@@ -28,11 +27,10 @@ export default function Tickets() {
   const replace = (t: Ticket) => data && set({ ...data, list: data.list.some((x) => x.id === t.id) ? data.list.map((x) => (x.id === t.id ? t : x)) : [t, ...data.list] });
   return (
     <>
-      <PageHead title="تذاكر الأوردرات" sub="مرتجع، مشكلة شحن، قطعة مفقودة أو تالفة: افتح تذكرة وتابعها لحد ما تتقفل">
-        {data?.canOpen && <Button variant="primary" onClick={() => setCreating(true)}><Plus className="size-4" /> تذكرة جديدة</Button>}
-      </PageHead>
+      <p className="mb-3 text-sm text-muted">مرتجع، مشكلة شحن، قطعة مفقودة أو تالفة: افتح تذكرة على الأوردر وتابعها لحد ما تتقفل. التذكرة مش بتحرّك المخزون.</p>
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <Seg value={status} onChange={setStatus} options={[['open', 'مفتوحة'], ['closed', 'مقفولة'], ['all', 'الكل']]} />
+        {data?.canOpen && <Button variant="primary" onClick={() => setCreating(true)}><Plus className="size-4" /> تذكرة جديدة</Button>}
         <label className="relative ms-auto w-full max-w-xs"><Search className="pointer-events-none absolute start-3 top-2.5 size-4 text-muted" />
           <input className="w-full ps-9" placeholder="كود أوردر، بوليصة، أو رقم تذكرة" value={q} onChange={(e) => setQ(e.target.value)} /></label>
       </div>

@@ -57,9 +57,13 @@ export interface AttTotal { user: string; name: string; days: number; late: numb
 export interface AttMe { tracked: boolean; today: AttDay | null; plan: Plan; bio: boolean; hasDevice: boolean; open: boolean }
 export interface AttendanceData {
   me: AttMe; manager: boolean; days: AttDay[]; absent: { user: string; name: string; day: string }[]; totals: AttTotal[]; today: string;
-  settings?: AttSettings; devices?: { user: string; name: string; device: string; at: string }[];
+  settings?: AttSettings; devices?: BioDevice[];
+  /** managers: every device each person opened the system from (activity log) */
+  seen?: SeenDevice[];
 }
 
+export interface BioDevice { id: string; user: string; name?: string; device: string; at: string; used: string | null }
+export interface SeenDevice { user: string; name: string; device: string; first: string; last: string; times: number; ips: number }
 export interface ActivitySession { sid: string; user: string; name: string; device: string; ip: string; start: string; last: string; active: number; n: number; events?: [string, string][] }
 
 export interface Overview {
@@ -81,12 +85,30 @@ export const bioSupported = () => typeof window !== 'undefined' && !!window.Publ
 
 /** Registers this phone's fingerprint / Face ID for the signed-in account. */
 export async function bioRegister(): Promise<void> {
-  const { options: o } = await opsApi<{ options: { challenge: string; rp: { id: string; name: string }; user: { id: string; name: string; displayName: string }; pubKeyCredParams: PublicKeyCredentialParameters[]; authenticatorSelection: AuthenticatorSelectionCriteria; attestation: AttestationConveyancePreference; timeout: number } }>('POST', '/api/attendance', { action: 'bioOptions', purpose: 'register' });
-  const cred = await navigator.credentials.create({ publicKey: { ...o, challenge: fromB64u(o.challenge), user: { ...o.user, id: fromB64u(o.user.id) } } }) as PublicKeyCredential | null;
+  const { options: o } = await opsApi<{ options: { challenge: string; rp: { id: string; name: string }; user: { id: string; name: string; displayName: string }; pubKeyCredParams: PublicKeyCredentialParameters[]; authenticatorSelection: AuthenticatorSelectionCriteria; attestation: AttestationConveyancePreference; timeout: number; excludeCredentials?: { type: 'public-key'; id: string }[] } }>('POST', '/api/attendance', { action: 'bioOptions', purpose: 'register' });
+  let cred: PublicKeyCredential | null;
+  try {
+    cred = await navigator.credentials.create({ publicKey: { ...o, challenge: fromB64u(o.challenge), user: { ...o.user, id: fromB64u(o.user.id) }, excludeCredentials: (o.excludeCredentials ?? []).map((c) => ({ type: c.type, id: fromB64u(c.id) })) } }) as PublicKeyCredential | null;
+  } catch (e) {
+    if ((e as DOMException)?.name === 'InvalidStateError') throw new Error('الموبايل ده متسجّل بالفعل لحسابك.');
+    throw e;
+  }
   if (!cred) throw new Error('اتلغى التسجيل.');
   const r = cred.response as AuthenticatorAttestationResponse;
-  const device = `${/iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : 'جهاز'} · ${new Date().toLocaleDateString('en-GB')}`;
+  const device = await deviceName();
   await opsApi('POST', '/api/attendance', { action: 'bioRegister', cred: { id: cred.id, clientDataJSON: toB64u(r.clientDataJSON), attestationObject: toB64u(r.attestationObject), device } });
+}
+
+/** a readable name for this phone: the model where the browser tells it (Android Chrome), else the system */
+async function deviceName(): Promise<string> {
+  const ua = navigator.userAgent;
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : 'جهاز';
+  let model = '';
+  try {
+    const uad = (navigator as Navigator & { userAgentData?: { getHighEntropyValues(h: string[]): Promise<{ model?: string }> } }).userAgentData;
+    model = (await uad?.getHighEntropyValues(['model']))?.model ?? '';
+  } catch { /* not offered */ }
+  return `${os}${model ? ` ${model}` : ''} · اتسجّل ${new Date().toLocaleDateString('en-GB')}`;
 }
 
 /** Asks the phone for the fingerprint / Face ID and returns the signed answer for a check in / out. */

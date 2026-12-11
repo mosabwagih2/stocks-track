@@ -40,7 +40,7 @@ export function CommandPalette({ items }: { items: { to: string; label: string }
     const actions: Hit[] = [
       { key: 'a-scan', kind: 'action', title: 'رفع شيت إسكان', sub: 'الأوردرات', to: '/orders' },
       { key: 'a-op', kind: 'action', title: 'عملية مخزون جديدة', sub: 'استلام، مرتجع، جرد…', to: '/operations' },
-      ...(serverEdition ? [{ key: 'a-tkt', kind: 'action' as const, title: 'تذكرة جديدة على أوردر', to: '/tickets?new=1' }, { key: 'a-att', kind: 'action' as const, title: 'سجّل حضور / انصراف', to: '/team' }] : []),
+      ...(serverEdition ? [{ key: 'a-tkt', kind: 'action' as const, title: 'تذكرة جديدة على أوردر', to: '/orders?tab=tickets&new=1' }, { key: 'a-att', kind: 'action' as const, title: 'سجّل حضور / انصراف', to: '/team' }] : []),
     ];
     if (!t) return [...pages, ...actions];
     const out: Hit[] = [...pages, ...actions].filter((h) => h.title.toLowerCase().includes(t) || (h.sub ?? '').toLowerCase().includes(t));
@@ -52,7 +52,7 @@ export function CommandPalette({ items }: { items: { to: string; label: string }
           n++;
           const st = o.status === 'shipped' ? 'اتشحن' : o.status === 'cancelled' ? 'ملغي' : d.blocked.has(o.ref) ? 'متوقف' : 'منتظر';
           out.push({ key: 'o' + o.ref, kind: 'order', title: o.ref, sub: `${o.waybill ? `بوليصة ${o.waybill} · ` : ''}${o.lines.length} قطعة · ${st}`, to: `/orders?ref=${encodeURIComponent(o.ref)}` });
-          if (serverEdition) out.push({ key: 't' + o.ref, kind: 'ticket', title: `تذاكر ${o.ref}`, sub: 'افتح أو تابع تذكرة على الأوردر ده', to: `/tickets?q=${encodeURIComponent(o.ref)}` });
+          if (serverEdition) out.push({ key: 't' + o.ref, kind: 'ticket', title: `تذاكر ${o.ref}`, sub: 'افتح أو تابع تذكرة على الأوردر ده', to: `/orders?tab=tickets&q=${encodeURIComponent(o.ref)}` });
         }
       }
       let m = 0;
@@ -66,7 +66,7 @@ export function CommandPalette({ items }: { items: { to: string; label: string }
         if (k.id.toLowerCase().includes(t)) { s++; out.push({ key: 's' + k.id, kind: 'sku', title: skuLabel(d.skuMap, k.id), sub: k.id, to: `/stock?q=${encodeURIComponent(k.model)}` }); }
       }
     }
-    if (serverEdition && /^tkt-?\d+$/i.test(t)) out.unshift({ key: 'tk', kind: 'ticket', title: t.toUpperCase(), sub: 'افتح التذكرة', to: `/tickets?q=${encodeURIComponent(t.toUpperCase())}` });
+    if (serverEdition && /^tkt-?\d+$/i.test(t)) out.unshift({ key: 'tk', kind: 'ticket', title: t.toUpperCase(), sub: 'افتح التذكرة', to: `/orders?tab=tickets&q=${encodeURIComponent(t.toUpperCase())}` });
     return out.slice(0, 40);
   }, [dq, d, items]);
 

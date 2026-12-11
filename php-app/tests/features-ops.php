@@ -134,6 +134,7 @@ ok('another account cannot write into that session', $s === 409, $s);
 ok('a packer cannot read the activity log', $s === 403, $s);
 [$s, $j] = $admin->call('GET', '/api/activity?events=1&user=' . $PACKER);
 $one = $j['sessions'][0] ?? [];
+ok('a phone that sends its model shows it', \Femini\Ops\Activity::device('Mozilla/5.0 (Linux; Android 13; SM-A515F) SamsungBrowser/23') === 'Android Samsung · SM-A515F' && \Femini\Ops\Activity::device('Mozilla/5.0 (Linux; Android 14; K) Chrome/120') === 'Android Chrome');
 ok('the admin reads it: device, active time and what was done', $s === 200 && count($j['sessions']) === 1 && $one['active'] === 180 && $one['n'] === 3 && $one['device'] === 'Android Chrome', $j);
 
 // ================= attendance
@@ -183,7 +184,7 @@ $att = cbor(['fmt' => 'none', 'attStmt' => [], 'authData' => new CborB($authData
 [$s, $j] = $viewer->call('POST', '/api/attendance', ['action' => 'bioRegister', 'cred' => ['id' => b64u($credId), 'clientDataJSON' => b64u($cdj), 'attestationObject' => b64u($att), 'device' => 'Test phone']]);
 ok('the viewer registers the phone for the fingerprint', $s === 200, $j);
 [$s, $j] = $viewer->call('POST', '/api/attendance', ['action' => 'bioOptions', 'purpose' => 'register']);
-ok('a second phone is refused until a manager removes the first', $s === 409 && $j['error'] === 'has_device', $j);
+ok('a second phone may be registered, and this one is listed as already there', $s === 200 && in_array(b64u($credId), array_column($j['options']['excludeCredentials'] ?? [], 'id'), true), $j);
 [$s, $j] = $viewer->call('POST', '/api/attendance', ['action' => 'bioOptions', 'purpose' => 'punch']);
 $bad = $assertion((string)($j['options']['challenge'] ?? ''));
 $bad['signature'] = b64u(str_repeat("\x30", 70));
@@ -206,6 +207,14 @@ ok('the manager report: who came, who was late, who used the fingerprint',
 ok('a manager fixes a day by hand, with a note', $s === 200 && ($j['rec']['note'] ?? '') !== '', $j);
 [$s, $j] = $packer->call('GET', '/api/attendance');
 ok('an employee sees only their own days', $s === 200 && $j['manager'] === false && count(array_unique(array_column($j['days'], 'user'))) <= 1 && !isset($j['settings']), $j);
+[$s, $j] = $admin->call('GET', '/api/attendance');
+$vd = array_values(array_filter($j['devices'] ?? [], static fn($x) => $x['user'] === $VIEWER));
+ok('the manager sees the viewer\'s phone with its last use', count($vd) === 1 && $vd[0]['device'] === 'Test phone' && $vd[0]['used'] !== null, $j['devices'] ?? $j);
+ok('... and every device each person opened the system from', in_array('Android Chrome', array_column(array_filter($j['seen'] ?? [], static fn($x) => $x['user'] === $PACKER), 'device'), true), $j['seen'] ?? $j);
+[$s, $j] = $packer->call('POST', '/api/attendance', ['action' => 'bioRemove', 'id' => $vd[0]['id'] ?? 'x']);
+ok('an employee cannot remove someone else\'s phone', $s === 403, $j);
+[$s, $j] = $viewer->call('GET', '/api/attendance');
+ok('the viewer sees their own phones', count($j['devices'] ?? []) === 1 && !isset($j['seen']), $j);
 [$s, $j] = $admin->call('POST', '/api/attendance', ['action' => 'bioReset', 'user' => $VIEWER]);
 ok('a manager removes a lost phone', $s === 200 && $j['devices'] === [], $j);
 [$s, $j] = $admin->call('GET', '/api/notices');
