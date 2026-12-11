@@ -23,3 +23,7 @@ php-app/storage/installed.lock*
 php-app/storage/sessions/
 php-app/public/.well-known/
 deploy-out/
+
+# the installed-app icons
+!lovable-v2/public/icons/*.png
+!php-app/public/app/icons/*.png
