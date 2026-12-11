@@ -81,7 +81,7 @@ final class Telegram
         $r = self::call('setWebhook', [
             'url' => 'https://' . $host . '/api/telegram/hook',
             'secret_token' => self::secret(),
-            'allowed_updates' => ['message', 'callback_query'],
+            'allowed_updates' => ['message'],
             'drop_pending_updates' => true,
         ]);
         Kv::set('tg.host', $host);
@@ -106,17 +106,10 @@ final class Telegram
         self::send($chat, $text);
     }
 
-    /** The webhook: /start <code> links, /stop unlinks, the buttons check in / out and show today. */
+    /** The webhook: /start <code> links, /stop unlinks; anything else gets a short note (the bot only delivers alerts). */
     public static function handle(array $update): void
     {
         $msg = $update['message'] ?? null;
-        $cb = $update['callback_query'] ?? null;
-        if (is_array($cb)) {
-            $chat = (string)($cb['message']['chat']['id'] ?? '');
-            self::call('answerCallbackQuery', ['callback_query_id' => (string)($cb['id'] ?? '')]);
-            self::button($chat, (string)($cb['data'] ?? ''));
-            return;
-        }
         if (!is_array($msg)) {
             return;
         }
@@ -127,7 +120,7 @@ final class Telegram
         }
         if (preg_match('/^\/start(?:\s+([0-9a-f]{24}))?$/', $text, $m)) {
             if (empty($m[1])) {
-                self::send($chat, self::linkedUser($chat) ? 'إنت مربوط بالفعل. اختار من الزراير تحت.' : 'افتح البرنامج ← الإعدادات ← تليجرام، واضغط «اربط تليجرام».', self::linkedUser($chat) ? self::keyboard() : null);
+                self::send($chat, self::linkedUser($chat) ? 'إنت مربوط بالفعل. التنبيهات هتوصلك هنا.' : 'افتح البرنامج ← الإعدادات ← تليجرام، واضغط «اربط تليجرام».', self::noKeyboard());
                 return;
             }
             $codes = (array)Kv::get('tg.codes', []);
@@ -142,7 +135,7 @@ final class Telegram
             Database::run('DELETE FROM telegram_links WHERE chat_id = ? OR user_id = ?', [$chat, $c['uid']]);
             Database::run('INSERT INTO telegram_links (user_id, chat_id, tg_name, linked_at) VALUES (?,?,?,UTC_TIMESTAMP())', [$c['uid'], $chat, mb_substr($name, 0, 80)]);
             $who = (string)Database::value('SELECT name FROM users WHERE id = ?', [$c['uid']]);
-            self::send($chat, 'اتربط حساب <b>' . self::esc($who) . '</b>. هتوصلك هنا تنبيهات المخزن، وتقدر تسجّل حضورك من الزراير.', self::keyboard());
+            self::send($chat, 'اتربط حساب <b>' . self::esc($who) . '</b>. هتوصلك هنا تنبيهات المخزن والفريق. الحضور والانصراف من البرنامج بس.', self::noKeyboard());
             return;
         }
         if ($text === '/stop') {
@@ -150,33 +143,10 @@ final class Telegram
             self::send($chat, 'اتفك الربط. مش هيوصلك حاجة تاني هنا.');
             return;
         }
-        $map = ['✅ حضور' => 'in', '🏁 انصراف' => 'out', '📋 النهارده' => 'today'];
-        if (isset($map[$text])) {
-            self::button($chat, $map[$text]);
-            return;
-        }
-        self::send($chat, 'اختار من الزراير تحت.', self::linkedUser($chat) ? self::keyboard() : null);
-    }
-
-    private static function button(string $chat, string $what): void
-    {
-        $uid = self::linkedUser($chat);
-        if ($uid === null) {
-            self::send($chat, 'الشات ده مش مربوط بحساب. اربطه من الإعدادات في البرنامج.');
-            return;
-        }
-        try {
-            if ($what === 'in' || $what === 'out') {
-                $r = Attendance::punch($uid, $what, false, 'telegram');
-                self::send($chat, self::esc($r['msg']), self::keyboard());
-                return;
-            }
-            if ($what === 'today') {
-                self::send($chat, self::esc(Attendance::todayLine($uid)), self::keyboard());
-            }
-        } catch (HttpError $e) {
-            self::send($chat, self::esc($e->getMessage()), self::keyboard());
-        }
+        // the bot only delivers alerts: attendance is taken in the app (fingerprint and location); old buttons get a short answer
+        self::send($chat, self::linkedUser($chat)
+            ? 'البوت ده للتنبيهات بس. الحضور والانصراف من البرنامج (من الموبايل).'
+            : 'الشات ده مش مربوط بحساب. اربطه من الإعدادات في البرنامج.', self::noKeyboard());
     }
 
     private static function linkedUser(string $chat): ?string
@@ -188,9 +158,10 @@ final class Telegram
         return is_string($uid) ? $uid : null;
     }
 
-    private static function keyboard(): array
+    /** Takes away the old attendance buttons from the chat. */
+    private static function noKeyboard(): array
     {
-        return ['keyboard' => [[['text' => '✅ حضور'], ['text' => '🏁 انصراف']], [['text' => '📋 النهارده']]], 'resize_keyboard' => true, 'is_persistent' => true];
+        return ['remove_keyboard' => true];
     }
 
     public static function send(string $chat, string $html, ?array $markup = null): void

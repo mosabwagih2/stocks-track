@@ -23,7 +23,7 @@ export function createFakeOps(user: U, people: { id: string; name: string }[]) {
   const sessions = new Map<string, Json>();
   const keys: Json[] = [];
   let targets: Json = {};
-  let settings: Json = { people: [], def: { start: '10:00', end: '18:00', off: [5], grace: 15 }, per: {}, bio: { mode: 'off', users: [] } };
+  let settings: Json = { people: [], def: { start: '10:00', end: '18:00', off: [5], grace: 15 }, per: {}, bio: { mode: 'off', users: [] }, place: { lat: null, lng: null, radius: 150, mode: 'off' } };
   const err = (status: number, error: string, message: string, extra: Json = {}) => ({ status, body: { ok: false, error, message, ...extra } });
   const ok = (body: Json, status = 200) => ({ status, body: { ok: true, ...body } });
   const name = (id: string) => people.find((p) => p.id === id)?.name ?? id;
@@ -90,6 +90,7 @@ export function createFakeOps(user: U, people: { id: string; name: string }[]) {
         const rec = att.find((a) => a.user === user.id && a.day === day() && a.in && !a.out); if (!rec) return err(409, 'not_in', 'سجّل حضور الأول.');
         rec.out = hhmm(); return ok({ msg: `اتسجّل انصرافك الساعة ${rec.out}.`, rec, me: me() });
       }
+      if (body.action === 'where') return ok({ at: null, track: false });
       if (body.action === 'settings') { if (!can('team')) return err(403, 'forbidden', 'دورك مش بيسمح.'); settings = body.settings; return ok({ settings }); }
       if (body.action === 'fix') { const rec = att.find((a) => a.user === body.user && a.day === body.day) ?? (att.push({ user: body.user, name: name(body.user), day: body.day }), att[att.length - 1]); Object.assign(rec, { in: body.in || null, out: body.out || null, note: body.note, fixed: true }); return ok({ rec }); }
       return err(409, 'local', 'البصمة مش متاحة في السيرفر التجريبي.');

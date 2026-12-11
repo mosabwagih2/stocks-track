@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
-import { Fingerprint, LogIn, LogOut, Save, Smartphone, Trash2 } from 'lucide-react';
+import { Crosshair, Fingerprint, LogIn, LogOut, MapPin, Save, Smartphone, Trash2 } from 'lucide-react';
+import { ATT_CHANGED } from '@/femini/components/WorkplacePing';
 import { PageHead } from '@/femini/components/PageHead';
 import { Alert, Button, Card, Empty, Field, Kpi, Pill, Seg, TableWrap, Tabs, Sheet, th, td } from '@/femini/components/ui';
 import { useToast } from '@/femini/components/toast';
 import { useSearchParams } from '@/femini/router';
 import { useServer } from '@/femini/hooks/ops';
 import {
-  ApiError, bioAssert, bioRegister, bioSupported, can, fmtDateTime, fmtDur, me, opsApi,
-  type ActivitySession, type AttDay, type AttendanceData, type AttSettings, type BioDevice, type Plan, type SeenDevice,
+  ApiError, bioAssert, bioRegister, bioSupported, can, fmtDateTime, fmtDur, getLocation, me, opsApi,
+  type ActivitySession, type AtPlace, type AttDay, type Place, type AttendanceData, type AttSettings, type BioDevice, type Plan, type SeenDevice,
 } from '@/femini/data/cpanel/ops';
 import { useDerived } from '@/femini/hooks/data';
 import { cairoDay } from '@/femini/domain/dates';
@@ -47,8 +48,10 @@ function MyAttendance() {
     try {
       // a registered phone signs with the fingerprint; where it is optional, a cancelled fingerprint still checks in
       const bio = m.hasDevice ? await bioAssert().catch((e) => { if (m.bio) throw e; return undefined; }) : undefined;
-      const r = await opsApi<{ msg: string }>('POST', '/api/attendance', { action, bio });
-      toast(r.msg); await reload();
+      // where a workplace is set, the location goes with it ("block" refuses without it; "note" goes through anyway)
+      const loc = m.place && m.place !== 'off' ? await getLocation().catch((e) => { if (m.place === 'block') throw e; return undefined; }) : undefined;
+      const r = await opsApi<{ msg: string }>('POST', '/api/attendance', { action, bio, ...(loc ? { loc } : {}) });
+      toast(r.msg); window.dispatchEvent(new Event(ATT_CHANGED)); await reload();
     } catch (e) {
       setErr(e instanceof ApiError || e instanceof Error ? e.message : String(e));
     } finally { setBusy(false); }
@@ -80,6 +83,7 @@ function MyAttendance() {
             </div>
           </div>
           {m.bio && <p className="mt-3 text-xs text-muted"><Fingerprint className="inline size-3.5" /> الحضور عندك بالبصمة أو Face ID من موبايلك المسجّل.</p>}
+          {m.place && m.place !== 'off' && <p className="mt-1 text-xs text-muted"><MapPin className="inline size-3.5" /> الحضور والانصراف {m.place === 'block' ? 'من مكان الشغل بس' : 'بيتسجّل معاه مكانك'}، فهيطلب الموقع (GPS). وطول ما إنت مسجّل حضور والبرنامج مفتوح، بيتأكد كل كام دقيقة إنك في المكان.</p>}
           {(m.bio || bioSupported() || !!data.devices?.length) && (
             <div className="mt-3 grid gap-2 rounded-xl border border-line bg-lav p-3 text-sm">
               <div className="flex flex-wrap items-center gap-2">
@@ -110,6 +114,13 @@ function MyAttendance() {
   );
 }
 
+/** Where a check in / out was made, against the workplace (only when the workplace check was on). */
+function Where({ at }: { at?: AtPlace | null }) {
+  if (!at) return null;
+  return at.far ? <Pill tone="crit">بعيد {at.dist >= 1000 ? `${(at.dist / 1000).toFixed(1)} كم` : `${at.dist} م`}</Pill>
+    : <MapPin className="inline size-3.5 text-good" aria-label={`من مكان الشغل (${at.dist} م)`} />;
+}
+
 function DaysTable({ days, absent, showName, onFix }: { days: AttDay[]; absent: { user: string; name: string; day: string }[]; showName: boolean; onFix?: (d: AttDay | { user: string; name: string; day: string }) => void }) {
   const rows = [...days.map((d) => ({ ...d, abs: false as const })), ...absent.map((a) => ({ ...a, abs: true as const }))].sort((a, b) => (b.day + b.name).localeCompare(a.day + a.name));
   if (!rows.length) return <Card><Empty>مفيش أيام في الفترة دي.</Empty></Card>;
@@ -122,8 +133,8 @@ function DaysTable({ days, absent, showName, onFix }: { days: AttDay[]; absent: 
             <td className={td}><span className="num">{r.day}</span> <span className="text-xs text-muted">{DAYS[new Date(r.day + 'T12:00:00Z').getUTCDay()]}</span></td>
             {showName && <td className={td}>{r.name}</td>}
             {r.abs ? <td className={td} colSpan={3}><Pill tone="crit">غياب</Pill></td> : (<>
-              <td className={td}><span className="num">{r.in ?? '—'}</span> {r.late ? <Pill tone="warn">+{r.late} د</Pill> : null} {r.inBio ? <Fingerprint className="inline size-3.5 text-good" aria-label="بالبصمة" /> : null}</td>
-              <td className={td}><span className="num">{r.out ?? '—'}</span> {r.early ? <Pill tone="warn">−{r.early} د</Pill> : null}</td>
+              <td className={td}><span className="num">{r.in ?? '—'}</span> {r.late ? <Pill tone="warn">+{r.late} د</Pill> : null} {r.inBio ? <Fingerprint className="inline size-3.5 text-good" aria-label="بالبصمة" /> : null} <Where at={r.inAt} /></td>
+              <td className={td}><span className="num">{r.out ?? '—'}</span> {r.early ? <Pill tone="warn">−{r.early} د</Pill> : null} <Where at={r.outAt} /></td>
               <td className={td}>{mins(r.worked)}</td>
             </>)}
             <td className={td + ' text-xs text-muted'}>{r.abs ? '' : <>{r.plan === 'إجازة' ? 'يوم إجازة · ' : ''}{r.fixed ? 'اتعدّل يدوي' : ''}{r.note ? ` · ${r.note}` : ''}</>}</td>
@@ -313,9 +324,54 @@ function AttendanceSettings() {
         )}
         <p className="mt-3 text-xs text-muted">كل واحد يقدر يسجّل لحد 5 موبايلات. الموبايلات المسجّلة وكل الأجهزة اللي فتحوا منها في تبويب «الأجهزة».</p>
       </Card>
+      <PlaceCard place={cur.place ?? { lat: null, lng: null, radius: 150, mode: 'off' }} onChange={(place) => set({ place })} />
       {err && <Alert tone="crit">{err}</Alert>}
       <div><Button variant="primary" disabled={!s} onClick={save}><Save className="size-4" /> احفظ الإعدادات</Button></div>
     </div>
+  );
+}
+
+/** The workplace: a point and a radius, and what happens when someone checks in / out from far away. */
+function PlaceCard({ place, onChange }: { place: Place; onChange: (p: Place) => void }) {
+  const [text, setText] = useState(place.lat != null ? `${place.lat}, ${place.lng}` : '');
+  const [msg, setMsg] = useState('');
+  const parse = (v: string) => {
+    setText(v);
+    const m = v.match(/(-?\d{1,2}\.\d+)\s*[,،\s]\s*(-?\d{1,3}\.\d+)/);
+    onChange({ ...place, lat: m ? Number(m[1]) : null, lng: m ? Number(m[2]) : null });
+  };
+  const here = async () => {
+    setMsg('بيجيب مكانك…');
+    try {
+      const l = await getLocation();
+      setText(`${l.lat.toFixed(6)}, ${l.lng.toFixed(6)}`);
+      onChange({ ...place, lat: Number(l.lat.toFixed(6)), lng: Number(l.lng.toFixed(6)) });
+      setMsg(l.acc > 50 ? `اتحدد بدقة حوالي ${l.acc} متر. الأحسن تعملها وإنت جوه المخزن والـGPS شغّال.` : `اتحدد بدقة ${l.acc} متر.`);
+    } catch (e) { setMsg((e as Error).message); }
+  };
+  return (
+    <Card title="مكان الشغل" hint={place.lat != null ? `نص قطر ${place.radius} متر` : 'مش متحدد'}>
+      <Seg value={place.mode} onChange={(mode) => onChange({ ...place, mode })} options={[['off', 'مقفول'], ['note', 'سجّل المكان ونبّهني'], ['block', 'من المكان بس']]} />
+      <ul className="mt-3 grid gap-1 text-xs text-muted">
+        <li><b>سجّل المكان ونبّهني:</b> الحضور والانصراف بيتسجلوا من أي مكان، بس بيتكتب جنبهم بعيد ولا لأ، ويوصلك تنبيه لو حد سجّل من بعيد.</li>
+        <li><b>من المكان بس:</b> محدش يقدر يسجّل حضور أو انصراف غير وهو جوه المكان.</li>
+        <li>في الحالتين: طول ما حد مسجّل حضور والبرنامج مفتوح على موبايله، بيتأكد كل 5 دقايق، ولو بعد عن المكان يوصلك «فلان بعيد عن مكان الشغل» (مرة كل نص ساعة بالكتير). لو قفل البرنامج مش بنقدر نعرف مكانه.</li>
+      </ul>
+      <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_8rem]">
+        <Field label="الإحداثيات (انسخها من خرائط جوجل: دوس مطوّل على المكان)">
+          <input dir="ltr" value={text} onChange={(e) => parse(e.target.value)} placeholder="30.044420, 31.235712" />
+        </Field>
+        <Field label="نص القطر (متر)">
+          <input type="number" min={30} max={5000} step={10} value={place.radius} onChange={(e) => onChange({ ...place, radius: Number(e.target.value) || 150 })} />
+        </Field>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Button size="sm" onClick={here}><Crosshair className="size-4" /> استخدم مكاني دلوقتي</Button>
+        {place.lat != null && <a className="text-xs text-accent underline" href={`https://www.google.com/maps?q=${place.lat},${place.lng}`} target="_blank" rel="noreferrer">شوفه على الخريطة</a>}
+        {text && place.lat == null && <span className="text-xs text-crit">الإحداثيات مش مفهومة. اكتبها كده: 30.0444, 31.2357</span>}
+        {msg && <span className="text-xs text-muted">{msg}</span>}
+      </div>
+    </Card>
   );
 }
 

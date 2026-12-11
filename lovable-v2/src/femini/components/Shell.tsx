@@ -7,6 +7,7 @@ import { BarChart3, Boxes, ClipboardList, FileText, Package, ReceiptText, Search
 import { serverEdition } from '@/femini/data';
 import { CommandPalette, openPalette } from '@/femini/components/CommandPalette';
 import { useActivityReport } from '@/femini/components/ActivityReport';
+import { useWorkplacePing } from '@/femini/components/WorkplacePing';
 import { useDerived } from '@/femini/hooks/data';
 import { useMarketAutoPost } from '@/femini/hooks/market';
 import { qty } from '@/femini/domain/ledger';
@@ -34,6 +35,7 @@ const MENU: NavItem[] = serverEdition ? NAV.filter((n) => n.to !== '/ledger').fl
 export default function Shell({ children }: { children: ReactNode }) {
   useEffect(() => startAccount(), []);   // the signed-in account's name is who did each operation
   useActivityReport();   // server edition: the activity log (when, how long, what was done)
+  useWorkplacePing();    // server edition: "far from the workplace" while checked in
   // Numbers and dates in English digits everywhere: the page is Arabic, so the browser would draw number and date fields
   // in Arabic-Indic digits (١، ٠٨/١١/٢٠٢٦). Those fields get an English (day/month/year) language of their own.
   useEffect(() => {

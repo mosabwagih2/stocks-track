@@ -237,7 +237,57 @@ $sent = array_values(array_filter($outbox('telegram-outbox.jsonl'), static fn($m
 ok('a test notice reaches the linked chat', $s === 200 && $sent && str_contains((string)end($sent)['text'], 'تجربة'), $sent);
 Database::run('DELETE FROM attendance WHERE user_id = ?', [$PACKER]);
 $hook(['text' => '✅ حضور']);
-ok('check in from the Telegram button', Database::value('SELECT in_at FROM attendance WHERE user_id = ? AND day = ?', [$PACKER, $today]) !== null);
+$last = $outbox('telegram-outbox.jsonl');
+$last = end($last);
+ok('the bot no longer checks anyone in: it only delivers alerts and takes the old buttons away',
+    Database::value('SELECT in_at FROM attendance WHERE user_id = ? AND day = ?', [$PACKER, $today]) === null
+    && str_contains((string)($last['text'] ?? ''), 'للتنبيهات') && ($last['reply_markup']['remove_keyboard'] ?? false) === true, $last);
+
+// ================= the workplace: location on check in / out, and "far from work" while checked in
+$notices = static function () use ($admin): array {
+    [, $j] = $admin->call('GET', '/api/notices');
+    return $j['list'] ?? [];
+};
+$base = ['people' => [$PACKER, $VIEWER], 'def' => $allDay, 'bio' => ['mode' => 'off']];
+[$s, $j] = $admin->call('POST', '/api/attendance', ['action' => 'settings', 'settings' => $base + ['place' => ['mode' => 'block']]]);
+ok('the location check needs a workplace first', $s === 422 && $j['error'] === 'no_place', $j);
+[$s, $j] = $admin->call('POST', '/api/attendance', ['action' => 'settings', 'settings' => $base + ['place' => ['lat' => 30.0444, 'lng' => 31.2357, 'radius' => 150, 'mode' => 'block']]]);
+ok('the admin sets the workplace', $s === 200 && $j['settings']['place']['lat'] == 30.0444 && $j['settings']['place']['mode'] === 'block', $j);
+$near = ['lat' => 30.0446, 'lng' => 31.2358, 'acc' => 20];
+$far = ['lat' => 30.0600, 'lng' => 31.2357, 'acc' => 20];   // about 1.7 km north
+[$s, $j] = $packer->call('POST', '/api/attendance', ['action' => 'in']);
+ok('no location, no check in (block mode)', $s === 422 && $j['error'] === 'need_location', $j);
+[$s, $j] = $packer->call('POST', '/api/attendance', ['action' => 'in', 'loc' => $far]);
+ok('a check in from far away is refused', $s === 403 && $j['error'] === 'too_far' && str_contains($j['message'] ?? '', 'متر'), $j);
+$before = count($notices());
+[$s, $j] = $packer->call('POST', '/api/attendance', ['action' => 'in', 'loc' => $near]);
+ok('a check in at the workplace goes through and keeps the distance', $s === 200 && $j['rec']['inAt']['far'] === false && $j['rec']['inAt']['dist'] < 50 && $j['me']['place'] === 'block', $j);
+$n = $notices();
+ok('the managers hear who checked in, and that it was at the workplace',
+    count($n) === $before + 1 && str_contains($n[0]['title'], 'سجّل حضور') && str_contains($n[0]['body'], 'من مكان الشغل'), $n[0] ?? $n);
+[$s, $j] = $packer->call('POST', '/api/attendance', ['action' => 'where', 'loc' => $far]);
+ok('the open app reports the phone is far', $s === 200 && $j['at']['far'] === true && $j['track'] === true, $j);
+$packer->call('POST', '/api/attendance', ['action' => 'where', 'loc' => $far]);
+$away = array_values(array_filter($notices(), static fn($x) => $x['kind'] === 'away'));
+ok('the managers hear once that he is far from the workplace (not on every ping)', count($away) === 1 && str_contains($away[0]['title'], 'بعيد عن مكان الشغل'), $away);
+[$s, $j] = $packer->call('POST', '/api/attendance', ['action' => 'out', 'loc' => $far]);
+ok('a check out from far away is refused too', $s === 403 && $j['error'] === 'too_far', $j);
+[$s, $j] = $packer->call('POST', '/api/attendance', ['action' => 'out', 'loc' => $near]);
+$n = $notices();
+ok('the check out goes through and the managers hear it', $s === 200 && str_contains($n[0]['title'], 'سجّل انصراف'), $n[0] ?? $j);
+[$s, $j] = $packer->call('POST', '/api/attendance', ['action' => 'where', 'loc' => $far]);
+ok('after check out the location is no longer asked for', $s === 200 && $j['track'] === false && $j['at'] === null, $j);
+[$s, $j] = $admin->call('POST', '/api/attendance', ['action' => 'settings', 'settings' => $base + ['place' => ['lat' => 30.0444, 'lng' => 31.2357, 'radius' => 150, 'mode' => 'note']]]);
+Database::run('DELETE FROM attendance WHERE user_id = ?', [$PACKER]);
+[$s, $j] = $packer->call('POST', '/api/attendance', ['action' => 'in', 'loc' => $far]);
+$n = $notices();
+ok('"note" mode lets a far check in through and tells the managers how far',
+    $s === 200 && $j['rec']['inAt']['far'] === true && str_contains($n[0]['body'], 'بعيد عن المكان'), $n[0] ?? $j);
+[$s, $j] = $packer->call('POST', '/api/attendance', ['action' => 'in']);
+Database::run('DELETE FROM attendance WHERE user_id = ?', [$PACKER]);
+[$s, $j] = $packer->call('POST', '/api/attendance', ['action' => 'in']);
+ok('"note" mode still lets a phone without location check in', $s === 200, $j);
+Database::run('DELETE FROM attendance WHERE user_id = ?', [$PACKER]);
 
 // ================= phone notifications (Web Push)
 [$s, $j] = $packer->call('GET', '/api/push');

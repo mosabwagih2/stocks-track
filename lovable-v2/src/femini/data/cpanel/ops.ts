@@ -50,11 +50,15 @@ export interface TicketsData {
 }
 
 export interface Plan { start: string; end: string; off: number[]; grace: number }
-export interface AttSettings { people: string[]; def: Plan; per: Record<string, Plan>; bio: { mode: 'off' | 'all' | 'some'; users: string[] } }
+/** The workplace: note = record the distance and tell the managers when far; block = also refuse a check in / out from far away */
+export type PlaceMode = 'off' | 'note' | 'block';
+export interface Place { lat: number | null; lng: number | null; radius: number; mode: PlaceMode }
+export interface AttSettings { people: string[]; def: Plan; per: Record<string, Plan>; bio: { mode: 'off' | 'all' | 'some'; users: string[] }; place: Place }
+export interface AtPlace { dist: number; far: boolean }
 /** in / out are Cairo "HH:MM"; worked in minutes */
-export interface AttDay { user: string; name: string; day: string; in: string | null; out: string | null; inBio: boolean; outBio: boolean; plan: string; late: number; early: number; note: string; fixed: boolean; worked: number | null }
+export interface AttDay { user: string; name: string; day: string; in: string | null; out: string | null; inBio: boolean; outBio: boolean; plan: string; late: number; early: number; note: string; fixed: boolean; worked: number | null; inAt?: AtPlace | null; outAt?: AtPlace | null }
 export interface AttTotal { user: string; name: string; days: number; late: number; lateMin: number; early: number; absent: number; worked: number; bio: number; plan: Plan }
-export interface AttMe { tracked: boolean; today: AttDay | null; plan: Plan; bio: boolean; hasDevice: boolean; open: boolean }
+export interface AttMe { tracked: boolean; today: AttDay | null; plan: Plan; bio: boolean; hasDevice: boolean; open: boolean; place?: PlaceMode }
 export interface AttendanceData {
   me: AttMe; manager: boolean; days: AttDay[]; absent: { user: string; name: string; day: string }[]; totals: AttTotal[]; today: string;
   settings?: AttSettings; devices?: BioDevice[];
@@ -118,6 +122,22 @@ export async function bioAssert(): Promise<Record<string, string>> {
   if (!cred) throw new Error('اتلغت البصمة.');
   const r = cred.response as AuthenticatorAssertionResponse;
   return { id: cred.id, clientDataJSON: toB64u(r.clientDataJSON), authenticatorData: toB64u(r.authenticatorData), signature: toB64u(r.signature) };
+}
+
+// ---------------------------------------------------------------- the phone's location (only for the workplace check)
+
+export interface Loc { lat: number; lng: number; acc: number }
+
+/** The phone's location now, or an error the person can act on (location off, permission refused). */
+export function getLocation(timeout = 15000): Promise<Loc> {
+  return new Promise((resolve, reject) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) { reject(new Error('الموبايل ده مش بيدي الموقع للمتصفح.')); return; }
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) }),
+      (e) => reject(new Error(e.code === 1 ? 'اسمح للبرنامج يشوف الموقع (من إعدادات المتصفح للموقع ده) وشغّل الـGPS.' : 'مقدرناش نعرف مكانك دلوقتي. شغّل الـGPS وجرّب تاني.')),
+      { enableHighAccuracy: true, timeout, maximumAge: 60000 },
+    );
+  });
 }
 
 // ---------------------------------------------------------------- phone notifications (Web Push) in the browser

@@ -14,6 +14,9 @@ use Femini\Http\HttpError;
  *   def:    {start:"10:00", end:"18:00", off:[5], grace:15}      everyone's hours (off: 0=Sunday … 6=Saturday)
  *   per:    {userId: {start, end, off, grace}}                    hours for chosen people, instead of def
  *   bio:    {mode: "off" | "all" | "some", users:[userId…]}       when the fingerprint / Face ID is required
+ *   place:  {lat, lng, radius, mode: "off" | "note" | "block"}    the workplace: "note" records the distance of every check
+ *           in / out and tells the managers when someone is far (also while checked in, from the open app); "block"
+ *           also refuses a check in / out from far away or without the phone's location.
  *
  * Late = minutes after the start time beyond the grace minutes (counted from the start). Early = minutes before the end.
  * A day off still accepts a check in (counted as extra, never late).
@@ -25,7 +28,10 @@ final class Attendance
         'def' => ['start' => '10:00', 'end' => '18:00', 'off' => [5], 'grace' => 15],
         'per' => [],
         'bio' => ['mode' => 'off', 'users' => []],
+        'place' => ['lat' => null, 'lng' => null, 'radius' => 150, 'mode' => 'off'],
     ];
+    /** at most one "far from the workplace" alert per person in this many seconds (the phone's location jumps) */
+    private const AWAY_EVERY = 1800;
 
     public static function settings(): array
     {
@@ -44,7 +50,41 @@ final class Attendance
             $out['bio'] = ['mode' => in_array($s['bio']['mode'] ?? '', ['off', 'all', 'some'], true) ? $s['bio']['mode'] : 'off',
                            'users' => array_values(array_filter((array)($s['bio']['users'] ?? []), 'is_string'))];
         }
+        if (isset($s['place']) && is_array($s['place'])) {
+            $out['place'] = self::cleanPlace($s['place']);
+        }
         return $out;
+    }
+
+    private static function cleanPlace(array $p): array
+    {
+        $lat = is_numeric($p['lat'] ?? null) ? round((float)$p['lat'], 6) : null;
+        $lng = is_numeric($p['lng'] ?? null) ? round((float)$p['lng'], 6) : null;
+        if ($lat === null || $lng === null || abs($lat) > 90 || abs($lng) > 180 || ($lat == 0 && $lng == 0)) {
+            $lat = $lng = null;
+        }
+        $mode = in_array($p['mode'] ?? '', ['off', 'note', 'block'], true) ? $p['mode'] : 'off';
+        return ['lat' => $lat, 'lng' => $lng, 'radius' => max(30, min(5000, (int)($p['radius'] ?? 150))), 'mode' => $lat === null ? 'off' : $mode];
+    }
+
+    /**
+     * Where a phone is against the workplace. $loc: {lat, lng, acc (metres)} from the phone. Null when no workplace is set.
+     * @return array{dist:int,acc:int,far:bool}|null
+     */
+    public static function where(?array $loc, ?array $s = null): ?array
+    {
+        $p = ($s ?? self::settings())['place'];
+        if ($p['mode'] === 'off' || !$loc || !is_numeric($loc['lat'] ?? null) || !is_numeric($loc['lng'] ?? null)) {
+            return null;
+        }
+        $r = 6371000;
+        $f1 = deg2rad((float)$p['lat']); $f2 = deg2rad((float)$loc['lat']);
+        $dl = deg2rad((float)$loc['lng'] - (float)$p['lng']);
+        $a = sin(($f2 - $f1) / 2) ** 2 + cos($f1) * cos($f2) * sin($dl / 2) ** 2;
+        $dist = (int)round(2 * $r * asin(min(1, sqrt($a))));
+        $acc = max(0, min(5000, (int)($loc['acc'] ?? 0)));
+        // a weak fix (indoors) gets up to 100 m of benefit of the doubt
+        return ['dist' => $dist, 'acc' => $acc, 'far' => $dist > $p['radius'] + min($acc, 100)];
     }
 
     public static function saveSettings(array $in): array
@@ -72,7 +112,11 @@ final class Attendance
             'def' => $def,
             'per' => (object)$per,
             'bio' => ['mode' => in_array($mode, ['off', 'all', 'some'], true) ? $mode : 'off', 'users' => $only($in['bio']['users'] ?? [])],
+            'place' => self::cleanPlace((array)($in['place'] ?? [])),
         ];
+        if (($in['place']['mode'] ?? 'off') !== 'off' && $s['place']['lat'] === null) {
+            throw new HttpError(422, 'no_place', 'حدد مكان الشغل الأول (استخدم مكانك دلوقتي أو اكتب الإحداثيات).');
+        }
         Kv::set('att', $s);
         return self::settings();
     }
@@ -125,9 +169,18 @@ final class Attendance
      * Check in or out. $bio: the fingerprint / Face ID was verified for this request (WebAuthn).
      * @return array{msg:string,rec:array<string,mixed>}
      */
-    public static function punch(string $userId, string $action, bool $bio, string $via = 'app'): array
+    public static function punch(string $userId, string $action, bool $bio, string $via = 'app', ?array $loc = null): array
     {
         $s = self::settings();
+        $at = self::where($loc, $s);
+        if ($s['place']['mode'] === 'block' && in_array($action, ['in', 'out'], true)) {
+            if ($at === null) {
+                throw new HttpError(422, 'need_location', 'شغّل الموقع (GPS) واسمح للبرنامج يشوفه عشان تسجّل.');
+            }
+            if ($at['far']) {
+                throw new HttpError(403, 'too_far', 'إنت بعيد عن مكان الشغل (حوالي ' . $at['dist'] . ' متر). سجّل من المكان.');
+            }
+        }
         if (!self::tracked($userId, $s)) {
             throw new HttpError(403, 'not_tracked', 'حسابك مش ضمن الحضور والانصراف.');
         }
@@ -141,7 +194,12 @@ final class Attendance
         $isOff = in_array((int)$now->format('w'), $plan['off'], true);
         $utc = gmdate('Y-m-d H:i:s');
 
-        return Database::transaction(function () use ($userId, $action, $bio, $via, $day, $now, $nowMin, $plan, $isOff, $utc): array {
+        $name = (string)Database::value('SELECT name FROM users WHERE id = ?', [$userId]);
+        $where = $at === null ? '' : ($at['far'] ? " · بعيد عن المكان (~{$at['dist']} م)" : ' · من مكان الشغل');
+        $managers = array_values(array_diff(Notify::usersWith('team'), [$userId]));
+        $entry = ['t' => gmdate('c'), 'via' => $via, 'bio' => $bio] + ($at === null ? [] : ['dist' => $at['dist'], 'acc' => $at['acc'], 'far' => $at['far']]);
+
+        return Database::transaction(function () use ($userId, $action, $bio, $via, $day, $now, $nowMin, $plan, $isOff, $utc, $name, $where, $managers, $entry): array {
             if ($action === 'in') {
                 $row = Database::one('SELECT * FROM attendance WHERE user_id = ? AND day = ? FOR UPDATE', [$userId, $day]);
                 if ($row !== null && $row['in_at'] !== null) {
@@ -153,7 +211,7 @@ final class Attendance
                     $late = $after > $plan['grace'] ? $after : 0;
                 }
                 $planTxt = $isOff ? 'إجازة' : $plan['start'] . '-' . $plan['end'];
-                $log = json_encode([['t' => gmdate('c'), 'k' => 'in', 'via' => $via, 'bio' => $bio]], JSON_UNESCAPED_UNICODE);
+                $log = json_encode([['k' => 'in'] + $entry], JSON_UNESCAPED_UNICODE);
                 if ($row === null) {
                     Database::run('INSERT INTO attendance (user_id, day, in_at, in_bio, plan, late_min, log) VALUES (?,?,?,?,?,?,?)',
                         [$userId, $day, $utc, $bio ? 1 : 0, $planTxt, $late, $log]);
@@ -161,10 +219,10 @@ final class Attendance
                     Database::run('UPDATE attendance SET in_at = ?, in_bio = ?, plan = ?, late_min = ? WHERE id = ?', [$utc, $bio ? 1 : 0, $planTxt, $late, $row['id']]);
                 }
                 $msg = 'اتسجّل حضورك الساعة ' . $now->format('H:i') . ($late ? " (متأخر $late دقيقة)" : '') . '.';
-                if ($late) {
-                    $name = (string)Database::value('SELECT name FROM users WHERE id = ?', [$userId]);
-                    Notify::send(Notify::usersWith('team'), 'late', "$name اتأخر $late دقيقة", "حضور الساعة {$now->format('H:i')} · الميعاد {$plan['start']}", '/attendance', "late-$userId-$day");
-                }
+                // every check in reaches the managers (bell, Telegram, phone); late or far says so in the title
+                Notify::send($managers, $late ? 'late' : 'att', "$name سجّل حضور {$now->format('H:i')}" . ($late ? " · متأخر $late د" : ''),
+                    ($isOff ? 'يوم إجازة' : "الميعاد {$plan['start']}") . $where . ($bio ? ' · بالبصمة' : ''), '/team?tab=report');
+                self::setAway($userId, null);
                 return ['msg' => $msg, 'rec' => self::rec($userId, $day)];
             }
             if ($action === 'out') {
@@ -185,10 +243,13 @@ final class Attendance
                     $early = max(0, $endMin - $nowMin);
                 }
                 $log = json_decode((string)$row['log'], true) ?: [];
-                $log[] = ['t' => gmdate('c'), 'k' => 'out', 'via' => $via, 'bio' => $bio];
+                $log[] = ['k' => 'out'] + $entry;
                 Database::run('UPDATE attendance SET out_at = ?, out_bio = ?, early_min = ?, log = ? WHERE id = ?',
                     [$utc, $bio ? 1 : 0, $early, json_encode($log, JSON_UNESCAPED_UNICODE), $row['id']]);
                 $msg = 'اتسجّل انصرافك الساعة ' . $now->format('H:i') . ($early ? " (بدري $early دقيقة)" : '') . '.';
+                Notify::send($managers, 'att', "$name سجّل انصراف {$now->format('H:i')}" . ($early ? " · بدري $early د" : ''),
+                    ($row['plan'] === 'إجازة' ? 'يوم إجازة' : "الميعاد {$plan['end']}") . $where, '/team?tab=report');
+                self::setAway($userId, null);
                 return ['msg' => $msg, 'rec' => self::rec($userId, (string)$row['day'])];
             }
             throw new HttpError(422, 'bad_action', 'إجراء غير معروف.');
@@ -259,11 +320,20 @@ final class Attendance
     {
         $t = static fn($v) => $v === null ? null : self::cairo($v . ' UTC')->format('H:i');
         $log = json_decode((string)$r['log'], true) ?: [];
+        $last = static function (string $k) use ($log): ?array {
+            for ($i = count($log) - 1; $i >= 0; $i--) {
+                if (($log[$i]['k'] ?? '') === $k) {
+                    return isset($log[$i]['dist']) ? ['dist' => (int)$log[$i]['dist'], 'far' => (bool)($log[$i]['far'] ?? false)] : null;
+                }
+            }
+            return null;
+        };
         return [
             'user' => (string)$r['user_id'], 'name' => (string)($r['name'] ?? ''), 'day' => (string)$r['day'],
             'in' => $t($r['in_at']), 'out' => $t($r['out_at']), 'inBio' => (bool)$r['in_bio'], 'outBio' => (bool)$r['out_bio'],
             'plan' => (string)$r['plan'], 'late' => (int)$r['late_min'], 'early' => (int)$r['early_min'], 'note' => (string)$r['note'],
             'fixed' => count(array_filter($log, static fn($e) => ($e['k'] ?? '') === 'fix')) > 0, 'log' => $log,
+            'inAt' => $last('in'), 'outAt' => $last('out'),
             'worked' => $r['in_at'] !== null && $r['out_at'] !== null ? (int)round((strtotime($r['out_at'] . ' UTC') - strtotime($r['in_at'] . ' UTC')) / 60) : null,
         ];
     }
@@ -335,7 +405,9 @@ final class Attendance
             'bio' => self::bioRequired($user['id'], $s),
             'hasDevice' => (int)Database::value('SELECT COUNT(*) FROM webauthn_creds WHERE user_id = ?', [$user['id']]) > 0,
             'today' => self::rec($user['id'], $today),
-            'open' => (bool)Database::value('SELECT COUNT(*) FROM attendance WHERE user_id = ? AND in_at IS NOT NULL AND out_at IS NULL AND in_at > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 16 HOUR)', [$user['id']]),
+            'open' => self::isIn($user['id']),
+            // the workplace check: the app sends the phone's location with a check in / out, and every few minutes while checked in
+            'place' => $s['place']['mode'],
         ];
     }
 
@@ -374,5 +446,61 @@ final class Attendance
             return 0;
         }
         return Notify::send(Notify::usersWith('team'), 'absent', 'لسه ما سجلوش حضور: ' . implode('، ', $missing), 'عدّى ساعة على ميعادهم.', '/attendance', 'absent-' . $day . '-' . md5(implode('|', $missing)));
+    }
+
+    /** Someone checked in and not out yet (today, or a shift that ran past midnight). */
+    public static function isIn(string $userId): bool
+    {
+        return Database::value('SELECT id FROM attendance WHERE user_id = ? AND in_at IS NOT NULL AND out_at IS NULL AND in_at > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 16 HOUR) LIMIT 1', [$userId]) !== null;
+    }
+
+    /** Whether the open app should send this person's location (a workplace is set and they are checked in). */
+    public static function wantsLocation(string $userId): bool
+    {
+        $s = self::settings();
+        return $s['place']['mode'] !== 'off' && self::tracked($userId, $s) && self::isIn($userId);
+    }
+
+    /**
+     * The open app's location while checked in: far from the workplace tells the managers (once, then again only after
+     * AWAY_EVERY seconds). Coming back clears it. Nothing is kept but the last alert time.
+     */
+    public static function track(string $userId, array $loc): ?array
+    {
+        if (!self::wantsLocation($userId)) {
+            return null;
+        }
+        $at = self::where($loc);
+        if ($at === null) {
+            return null;
+        }
+        $away = (array)Kv::get('att.away', []);
+        if (!$at['far']) {
+            if (isset($away[$userId])) {
+                self::setAway($userId, null);
+            }
+            return $at;
+        }
+        if (time() - (int)($away[$userId] ?? 0) >= self::AWAY_EVERY) {
+            self::setAway($userId, time());
+            $name = (string)Database::value('SELECT name FROM users WHERE id = ?', [$userId]);
+            $now = self::cairo()->format('H:i');
+            Notify::send(Notify::usersWith('team'), 'away', "$name بعيد عن مكان الشغل", "حوالي {$at['dist']} متر من المكان · الساعة $now · وهو مسجّل حضور", '/team?tab=report');
+        }
+        return $at;
+    }
+
+    private static function setAway(string $userId, ?int $t): void
+    {
+        $away = (array)Kv::get('att.away', []);
+        if ($t === null) {
+            if (!array_key_exists($userId, $away)) {
+                return;
+            }
+            unset($away[$userId]);
+        } else {
+            $away[$userId] = $t;
+        }
+        Kv::set('att.away', $away);
     }
 }

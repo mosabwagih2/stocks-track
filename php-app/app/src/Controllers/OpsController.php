@@ -239,6 +239,21 @@ final class OpsController
             + ($manager ? ['settings' => Attendance::settings(), 'devices' => self::devices(), 'seen' => self::seen()] : ['devices' => self::myDevices($user['id'])]));
     }
 
+    /** Check in / out and "far from work" alerts go out right after the answer, not at the next cron run. */
+    private static function sendNoticesAfter(): void
+    {
+        register_shutdown_function(static function (): void {
+            if (function_exists('fastcgi_finish_request')) {
+                fastcgi_finish_request();
+            }
+            try {
+                Notify::deliver(20);
+            } catch (\Throwable $e) {
+                error_log('[femini] notices: ' . $e->getMessage());
+            }
+        });
+    }
+
     private static function myDevices(string $uid): array
     {
         return Database::all('SELECT cred_id AS id, user_id AS user, device, created_at AS at, last_at AS used FROM webauthn_creds WHERE user_id = ? ORDER BY created_at', [$uid]);
@@ -271,7 +286,14 @@ final class OpsController
                     WebAuthn::verify($req, $user, $b['bio']);
                     $bio = true;
                 }
-                Response::json(['ok' => true] + Attendance::punch($user['id'], $action, $bio, 'app') + ['me' => Attendance::me($user)]);
+                $loc = is_array($b['loc'] ?? null) ? $b['loc'] : null;
+                $out = ['ok' => true] + Attendance::punch($user['id'], $action, $bio, 'app', $loc) + ['me' => Attendance::me($user)];
+                self::sendNoticesAfter();
+                Response::json($out);
+            case 'where':   // the open app's location while checked in (only when a workplace is set)
+                $at = Attendance::track($user['id'], (array)($b['loc'] ?? []));
+                self::sendNoticesAfter();
+                Response::json(['ok' => true, 'at' => $at, 'track' => Attendance::wantsLocation($user['id'])]);
             case 'bioOptions':
                 Response::json(['ok' => true, 'options' => ($b['purpose'] ?? '') === 'register' ? WebAuthn::registerOptions($req, $user) : WebAuthn::punchOptions($req, $user)]);
             case 'bioRegister':
