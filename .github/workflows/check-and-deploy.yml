@@ -1,0 +1,132 @@
+# Every push is checked: the browser app (types, tests, build) and the PHP server (syntax, and the API tests on a real MySQL).
+# A push to the live branch (add-lovable-v2) that passes every check then goes live by itself:
+#   1. cPanel pulls the branch into its own Git clone (the same as Git Version Control → "Update from Remote"),
+#   2. the server applies any new database tables (POST /api/deploy/migrate),
+#   3. /api/health must report the pushed commit.
+# Until the secrets below are set, the deploy job only says so and stops: nothing goes live by surprise.
+#
+# One-time setup (GitHub → Settings → Secrets and variables → Actions):
+#   Secrets:   CPANEL_HOST   the cPanel address without https:// or port (e.g. server123.web-hosting.com)
+#              CPANEL_USER   the cPanel user name
+#              CPANEL_TOKEN  cPanel → Security → Manage API Tokens → Create
+#              DEPLOY_KEY    the same long random text as 'deploy' => ['key' => ...] in php-app/config/config.php
+#   Variables (optional): CPANEL_REPO (default /home/<user>/stocks-track), SITE_URL (default https://stock.whynet.shop),
+#              LIVE_BRANCH (default add-lovable-v2)
+name: Check and deploy
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  web:
+    name: Browser app (types, tests, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: lovable-v2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: lovable-v2/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+      - run: npx vitest run
+      - run: npm run build:cpanel
+      - name: The committed bundle matches the source
+        working-directory: .
+        run: |
+          if [ -n "$(git status --porcelain php-app/public/app)" ]; then
+            echo "::warning::php-app/public/app differs from a fresh build. Run 'npm run build:cpanel' and commit the result."
+            git status --short php-app/public/app | head -20
+          else
+            echo "bundle is up to date"
+          fi
+
+  php:
+    name: PHP server (syntax and API tests)
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: femini_test
+          MYSQL_USER: femini
+          MYSQL_PASSWORD: femini_pw
+        ports: ['3306:3306']
+        options: --health-cmd="mysqladmin ping -h 127.0.0.1" --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_mysql, mbstring, fileinfo, gd, curl, json, openssl, zlib
+          coverage: none
+      - name: Syntax of every PHP file
+        working-directory: php-app
+        run: find app public tools config tests -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+      - name: API tests (real MySQL)
+        working-directory: php-app
+        env:
+          FEMINI_TEST_DB_HOST: 127.0.0.1
+        run: |
+          php tests/run.php
+          php tests/features.php
+
+  deploy:
+    name: Go live (cPanel)
+    needs: [web, php]
+    if: github.event_name == 'push' && github.ref_name == (vars.LIVE_BRANCH || 'add-lovable-v2')
+    runs-on: ubuntu-latest
+    environment: live
+    steps:
+      - name: Pull the branch on cPanel, apply new tables, check the live site
+        env:
+          CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
+          CPANEL_USER: ${{ secrets.CPANEL_USER }}
+          CPANEL_TOKEN: ${{ secrets.CPANEL_TOKEN }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          CPANEL_REPO: ${{ vars.CPANEL_REPO }}
+          SITE_URL: ${{ vars.SITE_URL || 'https://stock.whynet.shop' }}
+          BRANCH: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          if [ -z "$CPANEL_HOST" ] || [ -z "$CPANEL_USER" ] || [ -z "$CPANEL_TOKEN" ] || [ -z "$DEPLOY_KEY" ]; then
+            echo "::notice::Automatic deploy is not set up yet (CPANEL_HOST, CPANEL_USER, CPANEL_TOKEN, DEPLOY_KEY). Deploy by hand from cPanel → Git Version Control → Update from Remote."
+            exit 0
+          fi
+          REPO="${CPANEL_REPO:-/home/$CPANEL_USER/stocks-track}"
+          echo "== cPanel pulls $BRANCH into $REPO"
+          out=$(curl -sS --fail-with-body -G "https://$CPANEL_HOST:2083/execute/VersionControl/update" \
+                 -H "Authorization: cpanel $CPANEL_USER:$CPANEL_TOKEN" \
+                 --data-urlencode "repository_root=$REPO" --data-urlencode "branch=$BRANCH")
+          echo "$out" | head -c 600; echo
+          echo "$out" | grep -q '"status":1' || { echo "::error::cPanel refused the pull"; exit 1; }
+
+          echo "== waiting for the live site to run $SHA"
+          live=""
+          for i in $(seq 1 30); do
+            live=$(curl -s "$SITE_URL/api/health" | sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p')
+            [ "$live" = "$SHA" ] && break
+            sleep 6
+          done
+          [ "$live" = "$SHA" ] || { echo "::error::the live site reports commit '$live', expected $SHA"; exit 1; }
+
+          echo "== new database tables"
+          curl -sS --fail-with-body -X POST "$SITE_URL/api/deploy/migrate" -H "Authorization: Bearer $DEPLOY_KEY"; echo
+
+          echo "== final check"
+          health=$(curl -sS --fail-with-body "$SITE_URL/api/health")
+          echo "$health"
+          echo "$health" | grep -q '"pending":0' || { echo "::error::migrations still pending"; exit 1; }
+          echo "live: $SHA"

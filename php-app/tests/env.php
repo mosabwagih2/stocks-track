@@ -5,7 +5,7 @@ declare(strict_types=1);
  * Shared test setup: writes a test config, resets the test database and creates the test users.
  * WARNING: drops every table in the test database. Use a throw-away database.
  */
-function femini_test_env(): array
+function femini_test_env(array $extra = []): array
 {
     $root = dirname(__DIR__);
     $tmp = $root . '/tests/.tmp';
@@ -19,7 +19,7 @@ function femini_test_env(): array
     file_put_contents($tmp . '/config.php', '<?php return ' . var_export([
         'db' => $db,
         'app' => ['timezone' => 'Africa/Cairo', 'storage_path' => $tmp . '/storage', 'max_upload' => 2 * 1024 * 1024, 'install_key' => 'test', 'debug' => true],
-    ], true) . ';');
+    ] + $extra, true) . ';');
     putenv('FEMINI_CONFIG=' . $tmp . '/config.php');
 
     require_once $root . '/app/bootstrap.php';

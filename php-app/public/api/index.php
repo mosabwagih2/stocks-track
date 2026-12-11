@@ -10,6 +10,7 @@ require dirname(__DIR__, 2) . '/app/bootstrap.php';
 
 use Femini\Auth\Auth;
 use Femini\Config;
+use Femini\Deploy;
 use Femini\Controllers\AuthController;
 use Femini\Controllers\FilesController;
 use Femini\Controllers\MarketController;
@@ -22,6 +23,9 @@ use Femini\Http\Response;
 use Femini\Http\Router;
 use Femini\Http\SecurityHeaders;
 
+/** POST endpoints without the session's CSRF token. Their handlers never read the session; each checks its own secret. */
+const CSRF_FREE = ['/api/auth/login', '/api/deploy/migrate', '/api/telegram/hook', '/api/mcp'];
+
 try {
     if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 64 * 1024 * 1024) {
         throw new HttpError(413, 'too_large', 'الطلب كبير قوي.');
@@ -31,7 +35,12 @@ try {
     Auth::startSession($req);
 
     $router = new Router();
-    $router->add('GET',  '/api/health',            static fn() => Response::json(['ok' => true, 'time' => gmdate('c')]));
+    $router->add('GET',  '/api/health',            static fn() => Response::json(['ok' => true, 'time' => gmdate('c'), 'commit' => Deploy::commit(), 'pending' => count(Deploy::pending())]));
+    // the deploy job (GitHub Actions) after cPanel pulled the new code: Bearer deploy.key from config.php
+    $router->add('POST', '/api/deploy/migrate',    static function (Request $r) { Deploy::requireKey($r); Response::json(['ok' => true, 'applied' => Deploy::migrate(), 'commit' => Deploy::commit()]); });
+    // the same from Settings, for an admin (when the deploy job is not set up)
+    $router->add('GET',  '/api/admin/migrations',  static function () { Auth::requirePermission(Auth::requireUser(), '*'); Response::json(['ok' => true, 'pending' => Deploy::pending(), 'commit' => Deploy::commit()]); });
+    $router->add('POST', '/api/admin/migrations',  static function () { Auth::requirePermission(Auth::requireUser(), '*'); Response::json(['ok' => true, 'applied' => Deploy::migrate()]); });
     $router->add('POST', '/api/auth/login',        [AuthController::class, 'login']);
     $router->add('POST', '/api/auth/logout',       [AuthController::class, 'logout']);
     $router->add('GET',  '/api/auth/me',           [AuthController::class, 'me']);
@@ -51,8 +60,9 @@ try {
     $router->add('GET',  '/api/market/sheets',     [MarketController::class, 'sheets']);
 
     Auth::checkOrigin($req);
-    // Login is the only state-changing endpoint that does not need a session CSRF token yet.
-    if ($req->path !== '/api/auth/login') {
+    // Login has no session yet; the others are called by machines that prove themselves another way
+    // (the deploy key, Telegram's webhook secret, an AI assistant's key) and never use the browser's session cookie.
+    if (!in_array(rtrim($req->path, '/'), CSRF_FREE, true) && !str_starts_with($req->path, '/api/mcp/')) {
         Auth::checkCsrf($req);
     }
     $router->dispatch($req);
