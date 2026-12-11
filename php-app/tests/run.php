@@ -19,6 +19,7 @@ use Femini\Database;
 UserRepository::create('admin', 'المدير', 'admin', 'Qx7-Lunar-Tide-91');
 UserRepository::create('packer', 'موظف شحن', 'pack', 'Rb4-Silver-Reed-62');
 UserRepository::create('sup', 'مشرف', 'sup', 'Mv9-Amber-Gate-35');
+UserRepository::create('factory', 'المصنع', 'factory', 'Fk2-Cotton-Loom-57');
 
 // ---- server
 $port = 8700 + random_int(0, 99);
@@ -582,6 +583,33 @@ ok('later moves cannot be added to an already confirmed document', $s === 409 &&
 [$s, $j] = $sup->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['sup_log' => ['up' => [['id' => 'lg-forge', 'by' => 'المدير', 'item' => 'FLY', 'q' => 1, 'kind' => 'man']]]]]);
 ok('a supply-log entry written in the admin\'s name is refused', $s === 403 && $j['error'] === 'forged_actor', $j);
 $packer->autoDoc = true;
+
+// ================= production orders (mfg): pickup makes the day's order, the factory only moves its state and writes notes
+$factory = new Client($port);
+ok('the factory logs in (role created by default)', $factory->login('factory', 'Fk2-Cotton-Loom-57') === 200);
+$mfgDay = date('Y-m-d');
+$mfg = ['id' => "MFG-$mfgDay", 'day' => $mfgDay, 'at' => gmdate('c'), 'by' => 'مشرف', 'lines' => [['sku' => 'BR2-RED-L', 'qty' => 12, 'ready' => 0, 'open' => 2, 'rate' => 1.5, 'owed' => 0]], 'cover' => 7, 'target' => 14, 'pickups' => ['P1'], 'status' => 'new'];
+[$s, $j] = $factory->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['mfg' => ['up' => [$mfg]]]]);
+ok('the factory cannot make a production order (403)', $s === 403, $j);
+[$s, $j] = $packer->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['mfg' => ['up' => [$mfg]]]]);
+ok('a packer cannot either (403)', $s === 403, $j);
+[$s, $j] = $sup->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['mfg' => ['up' => [$mfg]]]]);
+ok('whoever uploads pickups makes it', $s === 200, $j);
+$started = $mfg + ['statusAt' => gmdate('c'), 'statusBy' => 'المصنع'];
+$started['status'] = 'working';
+$started['notes'] = [['at' => gmdate('c'), 'by' => 'المصنع', 'text' => 'بدأنا']];
+[$s, $j] = $factory->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['mfg' => ['up' => [$started]]]]);
+ok('the factory marks it started and writes a note', $s === 200, $j);
+$more = $started;
+$more['lines'][0]['qty'] = 5;
+[$s, $j] = $factory->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['mfg' => ['up' => [$more]]]]);
+ok('but cannot change the quantities (403)', $s === 403, $j);
+[$s, $j] = $packer->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['mfg' => ['up' => [$started + ['note' => 'x']]]]]);
+ok('a packer cannot touch it (403)', $s === 403, $j);
+[$s, $snapF] = $factory->call('GET', '/api/sync/pull?since=0');
+$mfgRows = array_values(array_filter($snapF['coll']['mfg'] ?? [], static fn($r) => !$r['gone']));
+ok('the factory reads it back as it saved it', $s === 200 && ($mfgRows[0]['row']['status'] ?? '') === 'working', $snapF['coll']['mfg'] ?? null);
+ok('the notice of the day\'s order goes to the factory once', \Femini\Ops\Tick::mfgNotice($mfgDay) >= 1 && \Femini\Ops\Tick::mfgNotice($mfgDay) === 0);
 
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);

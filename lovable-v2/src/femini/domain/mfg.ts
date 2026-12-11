@@ -1,0 +1,127 @@
+/**
+ * Production orders (أوردرات التصنيع): one a day, made by the system after the day's pickup, saying what the factory should make.
+ *
+ * - What to make (planMfg), the rule of Settings › «النواقص والتصنيع»: an item is short when what is left for it (ready − open
+ *   orders + what the factory still owes on earlier production orders) covers fewer than `cover` days at its draw rate
+ *   (Vendoor + Amazon + noon); then make enough for `target` days plus the open orders. Without enough history (fewer than
+ *   3 pickup days) the item's minimum alert stands in for the draw rate.
+ * - What the factory still owes is netted, so the same shortage is never ordered twice on two days.
+ * - Progress is never typed in: the factory receipts (RCV, المصنع → جاهز) are given to the production orders oldest first
+ *   (mfgProgress), each receipt only to orders of its day or before. A receipt undone on its day cancels itself out.
+ * Pure: no React, no storage.
+ */
+import type { Balances, Move, Sku } from './types';
+import { qty } from './ledger';
+
+export interface MfgLine {
+  sku: string; qty: number;
+  /** why: ready stock, pieces on open orders, pieces per day, and what the factory still owed on earlier orders, when it was made */
+  ready: number; open: number; rate: number; owed: number;
+}
+/** the factory's state of an order; "done" is not here, it comes from the receipts */
+export type MfgStatus = 'new' | 'working' | 'closed';
+export interface MfgNote { at: string; by: string; text: string }
+export interface MfgOrder {
+  /** MFG-YYYY-MM-DD: one order a day */
+  id: string; day: string; at: string; by: string; lines: MfgLine[];
+  /** the planning days it was made with, and the pickups of the day it counted (today's order follows new pickups until the factory starts it) */
+  cover: number; target: number; pickups: string[];
+  status: MfgStatus; statusAt?: string; statusBy?: string;
+  notes?: MfgNote[];
+}
+
+export const mfgId = (day: string) => `MFG-${day}`;
+export const MFG_STATUS_AR: Record<MfgStatus, string> = { new: 'جديد', working: 'المصنع شغال عليه', closed: 'اتقفل' };
+
+/** Factory receipts (net) per item per day: RCV moves EXT_FACTORY → READY, minus their reversals READY → EXT_FACTORY. */
+export function receiptsByDay(moves: Pick<Move, 'type' | 'from' | 'to' | 'sku' | 'qty' | 'date'>[]): Record<string, Record<string, number>> {
+  const r: Record<string, Record<string, number>> = {};
+  for (const m of moves) {
+    if (m.type !== 'RCV') continue;
+    const sign = m.from === 'EXT_FACTORY' && m.to === 'READY' ? 1 : m.from === 'READY' && m.to === 'EXT_FACTORY' ? -1 : 0;
+    if (!sign) continue;
+    const s = (r[m.sku] ??= {}); s[m.date] = (s[m.date] ?? 0) + sign * m.qty;
+  }
+  return r;
+}
+
+export interface MfgProgress {
+  /** per order id, per item: pieces received against it */
+  got: Record<string, Record<string, number>>;
+  /** per order id: asked, received, left (closed orders leave nothing) */
+  sum: Record<string, { asked: number; got: number; left: number }>;
+  /** per item: pieces the factory still owes on open orders (not closed) */
+  owed: Record<string, number>;
+}
+
+/**
+ * Gives the factory receipts to the production orders, oldest first: a receipt counts for orders of its day or before, and
+ * never more than an order asked for. Closed orders take nothing more after they were closed. `skip` leaves one order out
+ * (today's, while it is made again).
+ */
+export function mfgProgress(orders: MfgOrder[], receipts: Record<string, Record<string, number>>, skip?: string): MfgProgress {
+  const list = orders.filter((o) => o.id !== skip).sort((a, b) => a.day.localeCompare(b.day));
+  const got: MfgProgress['got'] = {}; const sum: MfgProgress['sum'] = {}; const owed: Record<string, number> = {};
+  for (const o of list) got[o.id] = {};
+  const skus = new Set(list.flatMap((o) => o.lines.map((l) => l.sku)));
+  for (const sku of skus) {
+    const rows = list.filter((o) => o.lines.some((l) => l.sku === sku));
+    const days = Object.entries(receipts[sku] ?? {}).filter(([, n]) => n > 0).sort((a, b) => a[0].localeCompare(b[0]));
+    for (const [day, n0] of days) {
+      let n = n0;
+      for (const o of rows) {
+        if (n <= 0) break;
+        if (o.day > day) break;   // orders are sorted: later ones cannot take this receipt
+        if (o.status === 'closed' && o.statusAt && day > o.statusAt.slice(0, 10)) continue;
+        const asked = o.lines.filter((l) => l.sku === sku).reduce((a, l) => a + l.qty, 0);
+        const has = got[o.id][sku] ?? 0; const take = Math.min(n, asked - has);
+        if (take > 0) { got[o.id][sku] = has + take; n -= take; }
+      }
+    }
+  }
+  for (const o of list) {
+    const asked = o.lines.reduce((a, l) => a + l.qty, 0); const g = Object.values(got[o.id]).reduce((a, n) => a + n, 0);
+    sum[o.id] = { asked, got: g, left: o.status === 'closed' ? 0 : asked - g };
+    if (o.status !== 'closed') for (const l of o.lines) { const left = l.qty - Math.min(l.qty, got[o.id][l.sku] ?? 0); if (left > 0) owed[l.sku] = (owed[l.sku] ?? 0) + left; }
+  }
+  return { got, sum, owed };
+}
+
+export interface PlanInput {
+  skus: Sku[]; balances: Balances;
+  /** pieces on open orders per item (all channels) */
+  open: Record<string, number>;
+  /** pieces per day per item (all channels) */
+  rate: Record<string, number>;
+  /** enough history to trust the rate (else the minimum alert stands in) */
+  rateOK: boolean;
+  cover: number; target: number;
+  /** what the factory still owes on earlier production orders */
+  owed: Record<string, number>;
+}
+
+/** What to make today, per item (see the top of this file). The biggest amounts first. */
+export function planMfg(i: PlanInput): MfgLine[] {
+  const out: MfgLine[] = [];
+  for (const s of i.skus) {
+    const ready = qty(i.balances, s.id, 'READY'); const open = i.open[s.id] ?? 0; const rate = i.rate[s.id] ?? 0; const owed = i.owed[s.id] ?? 0;
+    const left = ready - open + owed;   // what this item has once the open orders are served and the factory delivers
+    const low = i.rateOK ? rate * i.cover : s.minAlert;
+    const want = i.rateOK ? rate * i.target : s.minAlert;
+    if (!(left < 0 || (low > 0 && left < low))) continue;
+    const n = Math.ceil(want - left - 1e-9);
+    if (n > 0) out.push({ sku: s.id, qty: n, ready, open, rate: Math.round(rate * 100) / 100, owed });
+  }
+  return out.sort((a, b) => b.qty - a.qty || a.sku.localeCompare(b.sku, 'en', { numeric: true }));
+}
+
+/** The order's number in the row of orders (#1 the first day there was one). */
+export function mfgNumbers(orders: Pick<MfgOrder, 'id' | 'day'>[]): Map<string, number> {
+  return new Map([...orders].sort((a, b) => a.day.localeCompare(b.day)).map((o, i) => [o.id, i + 1]));
+}
+
+/** Today's order may still be made again (a new pickup came): it is today's, the factory has not started it, nothing came for it. */
+export const canRemake = (o: MfgOrder, today: string, gotPieces: number) => o.day === today && o.status === 'new' && gotPieces === 0;
+
+/** Days since an order was made (0 = today). */
+export const mfgAge = (o: Pick<MfgOrder, 'day'>, today: string) => Math.max(0, Math.round((Date.parse(today) - Date.parse(o.day)) / 864e5));

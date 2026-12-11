@@ -74,6 +74,14 @@ final class Tick
             }
         }
 
+        // 2b. the day's production order (made by the app after the day's pickup, row MFG-<day>): tell the factory and the
+        //     managers once a day what to make. Its own try: a bad row must not stop the other alerts.
+        try {
+            $n += self::mfgNotice($today);
+        } catch (\Throwable $e) {
+            error_log('mfg notice: ' . $e->getMessage());
+        }
+
         // 3. people who did not check in an hour after their start time
         $n += Attendance::missingAlerts();
 
@@ -82,6 +90,30 @@ final class Tick
             $n += Notify::send([(string)$t['owner_id']], 'ticket', "التذكرة {$t['no']} بقالها 3 أيام من غير تحديث", (string)$t['title'], '/orders?tab=tickets&id=' . $t['id'], "stale-{$t['id']}-$today");
         }
         return $n;
+    }
+
+    /** The day's production order, once a day, to everyone with the "mfg" permission (the factory, and the admins). */
+    public static function mfgNotice(string $today): int
+    {
+        $payload = Database::value("SELECT payload FROM coll_rows WHERE coll = 'mfg' AND k = ? AND gone = 0", ['MFG-' . $today]);
+        if (!is_string($payload)) {
+            return 0;
+        }
+        $lines = (array)((json_decode($payload, true) ?: [])['lines'] ?? []);
+        if (!$lines) {
+            return 0;
+        }
+        $pcs = 0;
+        $rows = [];
+        foreach ($lines as $l) {
+            $q = (int)($l['qty'] ?? 0);
+            $pcs += $q;
+            if (count($rows) < 8) {
+                $rows[] = '• ' . Catalog::label((string)($l['sku'] ?? '')) . " — $q";
+            }
+        }
+        $body = implode("\n", $rows) . (count($lines) > 8 ? "\n… و" . (count($lines) - 8) . ' صنف كمان' : '') . "\n\nالأوردر كله في صفحة التصنيع.";
+        return Notify::send(Notify::usersWith('mfg'), 'mfg', '🏭 أوردر التصنيع النهارده: ' . count($lines) . " صنف · $pcs قطعة", $body, '/mfg', "mfg-$today");
     }
 
     /** Pieces per day for each item: pieces in pickups of the last 7 days ÷ days since the first of those pickups. */

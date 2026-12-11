@@ -24,6 +24,7 @@ final class Permissions
         'users' => 'المستخدمين والصلاحيات',
         'tickets' => 'متابعة كل تذاكر الأوردرات',
         'team' => 'الحضور وسجل النشاط',
+        'mfg' => 'أوردرات التصنيع (المصنع)',
     ];
 
     /** Document / move type => permission needed to post it. */
@@ -40,6 +41,8 @@ final class Permissions
         'sup'   => ['name' => 'مشرف مخزن', 'perms' => ['scan', 'returns', 'receive', 'internal', 'ship', 'count', 'pickup', 'cancel', 'catalog', 'supplies', 'close']],
         'pack'  => ['name' => 'موظف شحن', 'perms' => ['scan', 'returns']],
         'view'  => ['name' => 'مراجعة (قراءة فقط)', 'perms' => ['money']],
+        // the factory: sees the production orders, marks them started / closed and writes notes; nothing else
+        'factory' => ['name' => 'المصنع', 'perms' => ['mfg']],
     ];
 
     public static function can(array $user, string $perm): bool

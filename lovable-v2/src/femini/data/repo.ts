@@ -53,6 +53,12 @@ export interface Repo {
   deleteSettlement(id: string): Promise<void>;
   /** confirms (or changes) what an Amazon / noon code is made of; a change applies to orders from today */
   saveRecipe(i: { ch: import('@/femini/domain/market').Channel; family: string; lines: import('@/femini/domain/market').RecipeLine[]; againstTitle?: boolean }): Promise<'new' | 'changed'>;
+  /** the day's production order, made by the system (or made again while the factory has not started it) */
+  saveMfg(o: import('@/femini/domain/mfg').MfgOrder): Promise<'new' | 'remade'>;
+  /** the factory's state of a production order (started / closed) */
+  setMfgStatus(id: string, status: import('@/femini/domain/mfg').MfgStatus): Promise<void>;
+  /** a note on a production order (the factory or the warehouse) */
+  addMfgNote(id: string, text: string): Promise<void>;
   /** takes back the last confirmation or change of a code */
   undoRecipe(id: string): Promise<void>;
   /** Amazon / noon lines the sales sheet says left: out of READY to the channel, once per line (null when nothing was new) */

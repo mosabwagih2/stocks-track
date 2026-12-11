@@ -83,6 +83,8 @@ export interface Snapshot {
   recipes: import('./market').Recipe[];
   /** Amazon / noon sheet lines and what the stock did with them */
   mkposts: import('./market').MkPost[];
+  /** production orders (أوردرات التصنيع), one a day */
+  mfg: import('./mfg').MfgOrder[];
   closes: DayClose[];
   autoClose: boolean;
   /** shortage planning (Settings): a piece is short when it lasts fewer than `cover` days; make enough for `target` days */

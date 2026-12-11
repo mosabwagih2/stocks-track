@@ -227,6 +227,16 @@ final class Rules
             case 'settles':
                 $this->need('pickup');   // uploaded with the channel's files
                 break;
+            case 'mfg':
+                // The system makes the day's order from the browser of whoever runs the day (pickup). The factory (mfg) only
+                // moves the state and adds notes: a new order, or changed lines, needs pickup. Mirrored in fake-server.ts.
+                $same = is_array($old) && ($old['lines'] ?? null) == ($row['lines'] ?? null) && ($old['day'] ?? null) === ($row['day'] ?? null);
+                if (!$same) {
+                    $this->need('pickup');
+                } elseif (!Permissions::canAny($this->user, ['mfg', 'pickup'])) {
+                    throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بأوردرات التصنيع.', ['needs' => 'mfg']);
+                }
+                break;
             case 'oldOrd':
                 if (!Permissions::canAny($this->user, ['pickup', 'returns'])) {
                     throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بالبيك أب القديم.', ['needs' => 'pickup']);

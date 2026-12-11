@@ -54,6 +54,7 @@ final class Snapshot
             'settles'  => $live($data['coll']['settles']),
             'mkrec'    => $live($data['coll']['mkrec']),
             'mkpost'   => $live($data['coll']['mkpost']),
+            'mfg'      => $live($data['coll']['mfg'] ?? []),
             'audit'    => array_slice($data['audit'], -300),
             'roles'    => self::rolesForApp(),
             'users'    => self::usersForApp($user),

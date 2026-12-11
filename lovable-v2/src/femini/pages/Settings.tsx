@@ -20,6 +20,7 @@ import { RestoreCard } from '@/femini/components/RestoreCard';
 import { Tabs } from '@/femini/components/ui';
 import { useSearchParams } from '@/femini/router';
 import { isAdminUser } from '@/femini/data/cpanel/ops';
+import { isFactoryOnly } from '@/femini/hooks/mfg';
 import { serverEdition } from '@/femini/data';
 import { ModelCosts } from '@/femini/components/ModelCosts';
 import { PlanCard } from '@/femini/components/PlanCard';
@@ -31,7 +32,7 @@ type STab = 'me' | 'users' | 'prices' | 'data' | 'ai';
 function ServerSettings() {
   const [sp, setSp] = useSearchParams();
   const admin = isAdminUser(); const users = canManageUsers();
-  const tabs: [STab, string][] = [['me', 'حسابي والإشعارات'], ...(users ? [['users', 'المستخدمين والصلاحيات'] as [STab, string]] : []), ['prices', 'سعر التوريد والنواقص'], ['data', 'النسخ الاحتياطية والسيرفر'], ...(admin ? [['ai', 'الذكاء الاصطناعي'] as [STab, string]] : [])];
+  const tabs: [STab, string][] = isFactoryOnly() ? [['me', 'حسابي والإشعارات']] : [['me', 'حسابي والإشعارات'], ...(users ? [['users', 'المستخدمين والصلاحيات'] as [STab, string]] : []), ['prices', 'سعر التوريد والنواقص'], ['data', 'النسخ الاحتياطية والسيرفر'], ...(admin ? [['ai', 'الذكاء الاصطناعي'] as [STab, string]] : [])];
   const want = sp.get('tab') as STab | null; const tab = tabs.some(([k]) => k === want) ? want! : 'me';
   const go = (t: STab) => { const p = new URLSearchParams(sp); p.set('tab', t); setSp(p, { replace: true }); };
   return (

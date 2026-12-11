@@ -19,11 +19,14 @@ import { validateBackup } from './backup';
 import type { Backend } from './cpanel/backend';
 import type { OriginalFile, DayClose } from '@/femini/domain/types';
 import { dayReport } from '@/femini/domain/reports';
+import { mfgId, type MfgOrder } from '@/femini/domain/mfg';
 
 interface Catalog { skus: Sku[]; models: Model[]; archived: Record<string, true | { by: string; at: string }>; names: Record<string, string>; colors: { code: string; ar: string }[]; sizes: string[]}
 export interface State {
   v: 2; mid: number; sid: number; moves: Move[]; pickups: Pickup[]; orders: Order[]; supplies: Supply[]; log: SupplyEntry[]; docs: Doc[]; seq: Record<string, number>; costs?: Record<string,{cost:number;price:number}>;
   images: Record<string, string | null>; cat: Catalog; drafts?: OpDraft[]; shops?: string[]; files?: OriginalFile[]; archivedPickups?: { pickup: Pickup; orders: Order[]; by?: string; at?: string }[]; archivedDrafts?: OpDraft[]; closes?: DayClose[]; autoClose?: boolean; lastBackup?: string; holds?: Hold[]; settles?: Settlement[]; recipes?: Recipe[]; mkposts?: MkPost[];
+  /** production orders (أوردرات التصنيع), one a day: domain/mfg.ts */
+  mfg?: MfgOrder[];
   /** shortage planning: a piece is short when it lasts fewer than `cover` days; make enough for `target` days */
   plan?: { cover: number; target: number };
   /** server edition only: every day up to this date is closed (the server's single lock), and the next document id */
@@ -183,7 +186,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const colors = [...seed.colors, ...S.cat.colors];
       // copies, so React Query's structural sharing can see in-place edits of the demo state
       const c = structuredClone({ drafts: S.drafts ?? [], shops: S.shops ?? [], pickups: S.pickups, orders: S.orders, supplies: S.supplies, supplyLog: S.log, docs: S.docs, moves: S.moves.slice().reverse() });
-      return { today: cairoToday(), models, archivedModels, skus, archivedSkus, archivedSkuBy, balances: bal(), ...c, colors, sizes, files: structuredClone(S.files ?? []), archivedPickups: structuredClone(S.archivedPickups ?? []), archivedDrafts: structuredClone(S.archivedDrafts ?? []), holds: structuredClone(S.holds ?? []), settles: (S.settles ?? []).map((x) => supplyOnly(structuredClone(x))), recipes: structuredClone(S.recipes ?? []), mkposts: structuredClone(S.mkposts ?? []), plan: { cover: S.plan?.cover ?? 14, target: S.plan?.target ?? 30 }, closes: structuredClone(S.closes ?? []), autoClose: S.autoClose ?? true, lastBackup: S.lastBackup ?? null, costs: structuredClone(S.costs??{}), ...(backend ? { lock: S.lock ?? '' } : {}) };
+      return { today: cairoToday(), models, archivedModels, skus, archivedSkus, archivedSkuBy, balances: bal(), ...c, colors, sizes, files: structuredClone(S.files ?? []), archivedPickups: structuredClone(S.archivedPickups ?? []), archivedDrafts: structuredClone(S.archivedDrafts ?? []), holds: structuredClone(S.holds ?? []), settles: (S.settles ?? []).map((x) => supplyOnly(structuredClone(x))), recipes: structuredClone(S.recipes ?? []), mkposts: structuredClone(S.mkposts ?? []), mfg: structuredClone(S.mfg ?? []), plan: { cover: S.plan?.cover ?? 14, target: S.plan?.target ?? 30 }, closes: structuredClone(S.closes ?? []), autoClose: S.autoClose ?? true, lastBackup: S.lastBackup ?? null, costs: structuredClone(S.costs??{}), ...(backend ? { lock: S.lock ?? '' } : {}) };
     },
     async importPickup(i) {
       inWindow(i.date); unlocked(i.date);
@@ -682,6 +685,29 @@ export function createMemoryRepo(backend?: Backend): Repo {
       if (!(c >= 1 && c <= 180) || !(t >= 1 && t <= 365)) fail('الأيام لازم تبقى رقم صحيح: الإنذار من 1 لـ 180 يوم، والكمية من 1 لـ 365 يوم.');
       if (t < c) fail('أيام الكمية المطلوبة لازم تبقى أكتر من أو قد أيام الإنذار.');
       S.plan = { cover: c, target: t }; save();
+    },
+    async saveMfg(o) {
+      guard();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(o.day) || o.id !== mfgId(o.day)) fail('أوردر التصنيع ليه رقم غلط.');
+      if (!o.lines.length) fail('أوردر التصنيع فاضي.');
+      if (o.lines.some((l) => !(Number.isInteger(l.qty) && l.qty > 0 && l.qty <= 1e5) || !allSkus().some((k) => k.id === l.sku))) fail('في سطر في أوردر التصنيع كميته أو صنفه غلط.');
+      S.mfg ??= []; const i = S.mfg.findIndex((x) => x.id === o.id);
+      if (i >= 0 && S.mfg[i].status !== 'new') fail('المصنع بدأ في الأوردر ده؛ ما ينفعش يتحسب تاني.');
+      const row: MfgOrder = { ...structuredClone(o), at: new Date().toISOString(), by: actor(), status: 'new', notes: i >= 0 ? S.mfg[i].notes ?? [] : [] };
+      if (i >= 0) S.mfg[i] = row; else S.mfg.push(row);
+      save(); return i >= 0 ? 'remade' : 'new';
+    },
+    async setMfgStatus(id, status) {
+      guard();
+      const o = (S.mfg ?? []).find((x) => x.id === id); if (!o) fail('أوردر التصنيع ده مش موجود.');
+      if (!['new', 'working', 'closed'].includes(status)) fail('حالة غير معروفة.');
+      o!.status = status; o!.statusAt = new Date().toISOString(); o!.statusBy = actor(); save();
+    },
+    async addMfgNote(id, text) {
+      guard();
+      const t = String(text ?? '').trim(); if (!t) fail('اكتب الملاحظة الأول.'); if (t.length > 500) fail('الملاحظة طويلة؛ 500 حرف بالكتير.');
+      const o = (S.mfg ?? []).find((x) => x.id === id); if (!o) fail('أوردر التصنيع ده مش موجود.');
+      (o!.notes ??= []).push({ at: new Date().toISOString(), by: actor(), text: t }); save();
     },
     async setAutoClose(on) { guard(); S.autoClose = on; save(); },
     async setModelCosts(model,cost,price) { guard();if(!baseModels.concat(S.cat.models).some((m)=>m.code===model))fail('موديل غير معروف');if(!Number.isFinite(cost)||!Number.isFinite(price)||cost<0||price<0)fail('سعر التوريد لازم يكون رقم مش سالب');S.costs??={};S.costs[model]={cost,price};save(); },

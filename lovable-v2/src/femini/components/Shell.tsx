@@ -3,7 +3,7 @@ import { Notifications } from '@/femini/components/Notifications';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { whenIdle } from '@/femini/components/Deferred';
-import { AlarmClock, BarChart3, Boxes, ClipboardList, FileText, Package, ReceiptText, Search, Settings as Cog, LayoutGrid, Menu, PanelRightClose, PanelRightOpen, UserCheck, X } from 'lucide-react';
+import { AlarmClock, BarChart3, Boxes, Factory, ClipboardList, FileText, Package, ReceiptText, Search, Settings as Cog, LayoutGrid, Menu, PanelRightClose, PanelRightOpen, UserCheck, X } from 'lucide-react';
 import { serverEdition } from '@/femini/data';
 import { CommandPalette, openPalette } from '@/femini/components/CommandPalette';
 import { useActivityReport } from '@/femini/components/ActivityReport';
@@ -15,6 +15,7 @@ import { lateDays } from '@/femini/domain/warehouseDay';
 import { LateDot } from '@/femini/components/LateDot';
 import { dayLabel } from '@/femini/domain/dates';
 import { startAccount } from '@/femini/data/account';
+import { isFactoryOnly, useMfgAuto } from '@/femini/hooks/mfg';
 
 const NAV = [
   { to: '/', label: 'اليوم', icon: LayoutGrid },
@@ -31,8 +32,12 @@ const NAV = [
 const TEAM_NAV = { to: '/team', label: 'الحضور والفريق', icon: UserCheck } as const;
 /** open orders from an earlier pickup, with their number always in view (the same list as Today's «متأخر من أيام سابقة») */
 const LATE_NAV = { to: '/late', label: 'أوردرات متأخرة', icon: AlarmClock } as const;
+/** production orders: one a day, made by the system after the pickup; the factory's account sees only this page */
+const MFG_NAV = { to: '/mfg', label: 'التصنيع', icon: Factory } as const;
 type NavItem = { to: string; label: string; icon: typeof TEAM_NAV.icon };
-const MENU: NavItem[] = serverEdition ? NAV.filter((n) => n.to !== '/ledger').flatMap((n): NavItem[] => (n.to === '/files' ? [TEAM_NAV, n] : n.to === '/' ? [n, LATE_NAV] : [n])) : [...NAV];
+/** an account that holds only the factory's permission (role «المصنع») */
+const factoryOnly = isFactoryOnly();
+const MENU: NavItem[] = factoryOnly ? [MFG_NAV] : serverEdition ? NAV.filter((n) => n.to !== '/ledger').flatMap((n): NavItem[] => (n.to === '/files' ? [TEAM_NAV, n] : n.to === '/' ? [n, LATE_NAV] : n.to === '/operations' ? [n, MFG_NAV] : [n])) : [...NAV];
 
 export default function Shell({ children }: { children: ReactNode }) {
   useEffect(() => startAccount(), []);   // the signed-in account's name is who did each operation
@@ -50,6 +55,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   }, []);
   const { d } = useDerived();
   useMarketAutoPost(d);   // Amazon / noon lines that left go out of the stock by themselves
+  useMfgAuto(factoryOnly ? null : d);   // the day's production order, made by itself after the day's pickup
   const path = useRouterState({ select: (state) => state.location.pathname });
   const isToday = path === '/';
   const [menu, setMenu] = useState(false);
@@ -57,6 +63,8 @@ export default function Shell({ children }: { children: ReactNode }) {
   const [mini, setMiniState] = useState(() => { try { return localStorage.getItem('femini-rail') === 'mini'; } catch { return false; } });
   const setMini = (v: boolean) => { setMiniState(v); try { localStorage.setItem('femini-rail', v ? 'mini' : 'full'); } catch { /* private mode */ } };
   useEffect(() => setMenu(false), [path]);   // a choice in the phone menu closes it
+  const routerNav = useRouter();
+  useEffect(() => { if (factoryOnly && path !== '/mfg' && path !== '/settings') void routerNav.navigate({ to: '/mfg' as never }); }, [path, routerNav]);   // the factory sees only its page (and its own account in Settings)
   const current = MENU.find((n) => (n.to === '/' ? path === '/' : path.startsWith(n.to)));
   const router = useRouter();
   // Like the original app (all views ready in one page): preload every section's code once the app is idle,
@@ -82,6 +90,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   if (d) {
     badge['/orders'] = d.blocked.size;
     badge['/late'] = d.late.length;
+    badge['/mfg'] = d.snap.mfg.filter((o) => o.status === 'new').length;
     badge['/stock'] = d.snap.skus.filter((s) => qty(d.snap.balances, s.id, 'READY') < 0).length;
   }
   return (
