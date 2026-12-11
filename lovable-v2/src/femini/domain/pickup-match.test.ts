@@ -21,11 +21,11 @@ describe('which catalog model a pickup code stands for', () => {
     expect(resolveModel(['موديل'], 'FC-غيره')).toBeNull();   // two codes with no Latin letters or digits are never "the same"
     expect(resolveModel(['PAN6 Bundle', 'PAN6BUNDLE'], 'FC-PAN6-Bundle')).toBe('PAN6BUNDLE');   // an exact fit wins
   });
-  it('a pickup line of the legacy model: its own size links, a size it lacks is known to be missing', () => {
+  it('a pickup line of the legacy model: free size, so any size the order says goes on its one variant', () => {
     const skus = [{ id: 'PAN6_Bundle-X1-FREE', model: 'PAN6 Bundle', color: 'باندل خمس قطع', size: 'FREE', minAlert: 0 }] as unknown as Sku[];
     const map = itemMapper(skus);
     expect(map('FC-PAN6-Bundle', 'FREE', 'باندل خمس قطع')).toEqual({ model: 'PAN6 Bundle', id: 'PAN6_Bundle-X1-FREE' });
-    expect(map('FC-PAN6-Bundle', 'L', 'باندل خمس قطع')).toEqual({ model: 'PAN6 Bundle', id: undefined });
+    expect(map('FC-PAN6-Bundle', 'L', 'باندل خمس قطع')).toEqual({ model: 'PAN6 Bundle', id: 'PAN6_Bundle-X1-FREE' });
   });
   it('an item code the server accepts: a space becomes an underscore', () => {
     expect(skuPrefix('PAN6 Bundle')).toBe('PAN6_Bundle');

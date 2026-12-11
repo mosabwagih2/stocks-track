@@ -15,7 +15,7 @@ import { lateDays } from '@/femini/domain/warehouseDay';
 import { LateDot } from '@/femini/components/LateDot';
 import { dayLabel } from '@/femini/domain/dates';
 import { startAccount } from '@/femini/data/account';
-import { isFactoryOnly, useMfgAuto } from '@/femini/hooks/mfg';
+import { isFactoryOnly, useFreeSizeFix, useMfgAuto } from '@/femini/hooks/mfg';
 import { mfgId } from '@/femini/domain/mfg';
 
 const NAV = [
@@ -56,6 +56,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   }, []);
   const { d } = useDerived();
   useMarketAutoPost(d);   // Amazon / noon lines that left go out of the stock by themselves
+  useFreeSizeFix(factoryOnly ? null : d);   // the five-piece bundle is one size (FREE SIZE) whatever the order says
   useMfgAuto(factoryOnly ? null : d);   // the day's production order, made by itself after the day's pickup
   const path = useRouterState({ select: (state) => state.location.pathname });
   const isToday = path === '/';

@@ -5,6 +5,7 @@ import { can, isAdminUser, me } from '@/femini/data/cpanel/ops';
 import { SNAP_KEY } from '@/femini/hooks/data';
 import { useMarketData } from '@/femini/hooks/market';
 import type { Derived } from '@/femini/hooks/data';
+import { freeFold, validSkuId, isFreeSize } from '@/femini/domain/freeSize';
 import { canRemake, mfgId, mfgProgress, planMfg, receiptsByDay, type MfgOrder } from '@/femini/domain/mfg';
 
 /** Factory receipts given to the production orders (who got what, what is still owed). */
@@ -16,7 +17,7 @@ export function useMfgProgress(d: Derived | null) {
 export function buildMfg(d: Derived): MfgOrder {
   const id = mfgId(d.today);
   const owed = mfgProgress(d.snap.mfg, receiptsByDay(d.snap.moves), id).owed;   // earlier orders only
-  const lines = planMfg({ skus: d.snap.skus, balances: d.snap.balances, open: d.openAll, rate: d.rateAll, rateOK: d.velocityOK, cover: d.snap.plan.cover, target: d.snap.plan.target, owed });
+  const lines = planMfg({ skus: d.snap.skus, balances: d.snap.balances, open: d.openAll, rate: d.rateAll, rateOK: d.velocityOK, cover: d.snap.plan.cover, target: d.snap.plan.target, owed, fold: freeFold(d.snap.skus) });
   const pickups = d.snap.pickups.filter((p) => p.date === d.today).map((p) => p.id).sort();
   return { id, day: d.today, at: '', by: '', lines, cover: d.snap.plan.cover, target: d.snap.plan.target, pickups, status: 'new' };
 }
@@ -57,4 +58,25 @@ export function useMfgAuto(d: Derived | null) {
       finally { busy.current = false; await qc.invalidateQueries({ queryKey: SNAP_KEY }); }
     })();
   }, [ready, d, todayPk, key, cur, qc]);
+}
+
+/**
+ * Free-size models (the five-piece bundle): once per page, someone with the catalog permission gives an unused «FREE SIZE»
+ * variant a code the server can move, and someone who may edit orders moves the open orders' sized lines onto it.
+ */
+export function useFreeSizeFix(d: Derived | null) {
+  const qc = useQueryClient(); const busy = useRef(false); const tried = useRef('');
+  const badCode = !!d && d.snap.skus.some((k) => isFreeSize(k.size) && !validSkuId(k.id));
+  const fold = useMemo(() => (d ? freeFold(d.snap.skus) : new Map<string, string>()), [d]);
+  const sized = !!d && fold.size > 0 && d.open.some((o) => o.lines.some((l) => fold.has(l)));
+  const catalog = serverEdition && can('catalog'); const orders = serverEdition && ['pickup', 'scan', 'cancel'].some(can);
+  const key = `${badCode}|${sized}`;
+  useEffect(() => {
+    if (busy.current || tried.current === key || !((badCode && catalog) || (sized && orders))) return;
+    tried.current = key; busy.current = true;
+    void (async () => {
+      try { await repo.fixFreeSize({ catalog: badCode && catalog, orders: sized && orders }); } catch { /* the next page load tries again */ }
+      finally { busy.current = false; await qc.invalidateQueries({ queryKey: SNAP_KEY }); }
+    })();
+  }, [key, badCode, sized, catalog, orders, qc]);
 }

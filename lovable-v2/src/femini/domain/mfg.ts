@@ -98,11 +98,19 @@ export interface PlanInput {
   cover: number; target: number;
   /** what the factory still owes on earlier production orders */
   owed: Record<string, number>;
+  /** sized variants of a free-size model → its free-size variant: their pull and open orders count there, and they are never made
+   * themselves (their old balances are not real stock) */
+  fold?: Map<string, string>;
 }
 
 /** What to make today, per item (see the top of this file). The biggest amounts first. */
 export function planMfg(i: PlanInput): MfgLine[] {
   const out: MfgLine[] = [];
+  if (i.fold?.size) {   // the bundle's sizes are one item
+    const rate = { ...i.rate }; const open = { ...i.open };
+    for (const [from, to] of i.fold) { rate[to] = (rate[to] ?? 0) + (rate[from] ?? 0); open[to] = (open[to] ?? 0) + (open[from] ?? 0); }
+    i = { ...i, rate, open, skus: i.skus.filter((s) => !i.fold!.has(s.id)) };
+  }
   for (const s of i.skus) {
     const ready = qty(i.balances, s.id, 'READY'); const open = i.open[s.id] ?? 0; const rate = i.rate[s.id] ?? 0; const owed = i.owed[s.id] ?? 0;
     const left = ready - open + owed;   // what this item has once the open orders are served and the factory delivers

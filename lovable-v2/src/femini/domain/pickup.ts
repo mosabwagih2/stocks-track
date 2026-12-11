@@ -1,4 +1,5 @@
 import type { Sku } from './types';
+import { freeTargets } from './freeSize';
 
 export interface ParsedOrder {
   ref: string; waybill: string; type: 'new' | 'exchange'; gov: string; total: number; lines: string[]; unmapped: unknown[];
@@ -32,7 +33,12 @@ export function itemMapper(skus: Sku[], alias: Record<string, string> = {}) {
   const toModel = (code: string): string | null => {
     const k = String(code); if (!seen.has(k)) seen.set(k, resolveModel(models, k, alias)); return seen.get(k) ?? null;
   };
-  return (code: string, size: string, color: string) => { const model = toModel(code); return { model, id: model ? idx.get(`${model}|${String(color).trim()}|${String(size).trim()}`) : undefined }; };
+  const free = freeTargets(skus);   // a free-size model + colour: every size is its one variant (the five-piece bundle)
+  return (code: string, size: string, color: string) => {
+    const model = toModel(code); if (!model) return { model, id: undefined };
+    const c = String(color).trim();
+    return { model, id: free.get(`${model}|${c}`) ?? idx.get(`${model}|${c}|${String(size).trim()}`) };
+  };
 }
 
 /** Vendoor pickup sheet -> orders. Item format: "FC-BR2 ( name )-L-احمر-2". Customer data is never read. */

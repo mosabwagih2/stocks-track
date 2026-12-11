@@ -20,6 +20,7 @@ import type { Backend } from './cpanel/backend';
 import type { OriginalFile, DayClose } from '@/femini/domain/types';
 import { dayReport } from '@/femini/domain/reports';
 import { mfgId, type MfgOrder } from '@/femini/domain/mfg';
+import { freeFold, isFreeSize, sizeCode, validSkuId } from '@/femini/domain/freeSize';
 
 interface Catalog { skus: Sku[]; models: Model[]; archived: Record<string, true | { by: string; at: string }>; names: Record<string, string>; colors: { code: string; ar: string }[]; sizes: string[]}
 export interface State {
@@ -453,7 +454,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       if (baseModels.concat(S.cat.models).some((m) => (exact ? m.code.toUpperCase() === c.toUpperCase() : m.code === c))) fail('كود الموديل موجود بالفعل');
       if (!name.trim()) fail('أدخل نوع الموديل'); if (!colors.length || !sizes.length) fail('اختر لونًا ومقاسًا على الأقل');
       for (const z of sizes) if (![...seed.sizes, ...S.cat.sizes].includes(z)) S.cat.sizes.push(z);
-      const ids = colors.flatMap((col) => sizes.map((z) => ({ col, z, id: `${c}-${colorCode(col)}-${z}` })));
+      const ids = colors.flatMap((col) => sizes.map((z) => ({ col, z, id: `${c}-${colorCode(col)}-${sizeCode(z)}` })));   // «FREE SIZE» → FREESIZE: the server refuses spaces in item codes
       if (ids.some((x) => x.id.length > 40)) fail('الكود طويل: اسم الصنف بيعدّي 40 حرف. اختصر الكود');   // the server keeps item codes to 40 characters
       S.cat.models.push({ code: c, name: name.trim() }); let n = 0;
       for (const x of ids) { S.cat.skus.push({ id: x.id, model: c, color: x.col, size: x.z, minAlert }); n++; }
@@ -465,7 +466,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       for (const x of add) {
         if (![...seed.sizes, ...S.cat.sizes].includes(x.size)) S.cat.sizes.push(x.size);
         const ex = allSkus().find((k) => k.model === code && k.color === x.color && k.size === x.size);
-        if (ex) { if (S.cat.archived[ex.id]) { delete S.cat.archived[ex.id]; a++; } } else { const id = `${skuPrefix(code)}-${colorCode(x.color)}-${x.size}`; if (id.length > 40) fail('الكود طويل: اسم الصنف بيعدّي 40 حرف'); S.cat.skus.push({ id, model: code, color: x.color, size: x.size, minAlert: 0 }); a++; }
+        if (ex) { if (S.cat.archived[ex.id]) { delete S.cat.archived[ex.id]; a++; } } else { const id = `${skuPrefix(code)}-${colorCode(x.color)}-${sizeCode(x.size)}`; if (id.length > 40) fail('الكود طويل: اسم الصنف بيعدّي 40 حرف'); S.cat.skus.push({ id, model: code, color: x.color, size: x.size, minAlert: 0 }); a++; }
       }
       for (const id of remove) { const b = blockers(id); if (b) fail(`لا يمكن إزالته: ${b}`); S.cat.archived[id] = { by: actor(), at: new Date().toISOString() }; r++; }
       relink(); save(); return { added: a, removed: r };
@@ -480,6 +481,25 @@ export function createMemoryRepo(backend?: Backend): Repo {
       relink(); save(); return n;
     },
     async remapUnmapped() { const n = relink(); save(); return n;
+    },
+    async fixFreeSize({ catalog, orders }) {
+      guard(); let renamed = 0; let moved = 0;
+      // 1. a free-size variant whose code the server cannot move («…-FREE SIZE»): a valid code, only while nothing uses it
+      if (catalog) for (const k of S.cat.skus) {
+        if (!isFreeSize(k.size) || validSkuId(k.id)) continue;
+        const id = k.id.replace(/[^A-Za-z0-9_.-]/g, '');
+        const used = S.moves.some((m) => m.sku === k.id) || S.orders.some((o) => o.lines.includes(k.id)) || (S.archivedPickups ?? []).some((a) => a.orders.some((o) => o.lines.includes(k.id)));
+        if (used || !validSkuId(id) || allSkus().some((x) => x.id === id)) continue;
+        if (S.cat.archived[k.id]) { S.cat.archived[id] = S.cat.archived[k.id]; delete S.cat.archived[k.id]; }
+        k.id = id; renamed++;
+      }
+      // 2. open orders: every sized line of a free-size model + colour on its free-size variant (nothing left yet: no stock moved)
+      if (orders) { const fold = freeFold(allSkus().filter((k) => !S.cat.archived[k.id])); for (const o of S.orders) {
+        if (o.status !== 'open' || !o.lines.some((l) => fold.has(l))) continue;
+        o.lines = o.lines.map((l) => fold.get(l) ?? l); moved++;
+      } }
+      if (renamed || moved) save();
+      return { renamed, orders: moved };
     },
     // ---------- supplies administration ----------
     async supplySave(i) {
