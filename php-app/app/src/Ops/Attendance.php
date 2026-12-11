@@ -199,7 +199,7 @@ final class Attendance
         $managers = array_values(array_diff(Notify::usersWith('team'), [$userId]));
         $entry = ['t' => gmdate('c'), 'via' => $via, 'bio' => $bio] + ($at === null ? [] : ['dist' => $at['dist'], 'acc' => $at['acc'], 'far' => $at['far']]);
 
-        return Database::transaction(function () use ($userId, $action, $bio, $via, $day, $now, $nowMin, $plan, $isOff, $utc, $name, $where, $managers, $entry): array {
+        return Database::transaction(function () use ($userId, $action, $bio, $via, $day, $now, $nowMin, $plan, $isOff, $utc, $name, $where, $managers, $entry, $at): array {
             if ($action === 'in') {
                 $row = Database::one('SELECT * FROM attendance WHERE user_id = ? AND day = ? FOR UPDATE', [$userId, $day]);
                 if ($row !== null && $row['in_at'] !== null) {
