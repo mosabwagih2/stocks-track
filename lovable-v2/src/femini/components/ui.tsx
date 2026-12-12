@@ -216,3 +216,16 @@ export function Tip({ tip, children, className }: { tip?: ReactNode; children: R
     </T.Provider>
   );
 }
+
+/**
+ * A comment box: it grows with what is written (up to about six lines, then it scrolls), so nothing typed before slips out
+ * of sight. On a computer Enter sends and Shift+Enter starts a new line; on a phone Enter is a new line and the button sends.
+ */
+export function NoteBox({ value, onChange, onSend, placeholder, maxLength = 500, className }: { value: string; onChange: (v: string) => void; onSend?: () => void; placeholder?: string; maxLength?: number; className?: string }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => { const el = ref.current; if (!el) return; el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight + 2, 168)}px`; }, [value]);
+  return <textarea ref={ref} rows={1} value={value} maxLength={maxLength} placeholder={placeholder} dir="auto"
+    onChange={(e) => onChange(e.target.value)}
+    onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && onSend && window.matchMedia('(hover: hover) and (pointer: fine)').matches) { e.preventDefault(); if (value.trim()) onSend(); } }}
+    className={cn('min-w-0 flex-1 resize-none overflow-y-auto leading-relaxed', className)} />;
+}

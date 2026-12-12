@@ -3,7 +3,7 @@ import { DateField } from '@/femini/components/DateField';
 import { ArrowDownToLine, ArrowLeft, ArrowUpFromLine, Ban, ClipboardCheck, Download, Factory, FileText, Minus, Plus, Printer, Pencil, Recycle, RotateCcw, ScanLine, Search, Shuffle, ArrowLeftRight, Hand, Store, Trash2, Truck, Undo2, Save, Upload, ChevronDown } from 'lucide-react';
 import { useAct, useDerived } from '@/femini/hooks/data';
 import { PageHead } from '@/femini/components/PageHead';
-import { Alert, Button, Card, Chip, Empty, Field, Pill, Seg, Sheet, Tabs, TableWrap, th, td } from '@/femini/components/ui';
+import { NoteBox, Alert, Button, Card, Chip, Empty, Field, Pill, Seg, Sheet, Tabs, TableWrap, th, td } from '@/femini/components/ui';
 import { ErrorBox, Photo, PhotoInput } from '@/femini/components/shared';
 import { VariantPicker } from '@/femini/components/VariantPicker';
 import { FileDrop } from '@/femini/components/FileDrop';
@@ -379,7 +379,7 @@ function ReturnReviewBox({ review, approver, note, setNote, onNote }: { review?:
         <li key={i} className={cn('rounded-lg p-2 text-xs', n.kind === 'reject' ? 'bg-crit/10' : n.kind === 'ok' ? 'bg-good/10' : 'bg-lav')}>
           <b>{n.by}</b> · {REVIEW_KIND[n.kind]} · <span className="num text-muted">{n.at.slice(0, 16).replace('T', ' ')}</span>{n.text && <p className="mt-0.5 whitespace-pre-wrap">{n.text}</p>}
         </li>))}</ul>}
-      <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={approver && review ? 'ملاحظة للمخزن (لازم لو هترجّعه)' : 'ملاحظة لمدير المخزن (اختياري)'} className="w-full rounded-lg border border-line p-2 text-sm" />
+      <NoteBox value={note} onChange={setNote} placeholder={approver && review ? 'ملاحظة للمخزن (لازم لو هترجّعه)' : 'ملاحظة لمدير المخزن (اختياري)'} className="w-full" />
       {onNote && <Button size="sm" disabled={!note.trim()} onClick={onNote}>اكتب الملاحظة بس</Button>}
     </div>
   );

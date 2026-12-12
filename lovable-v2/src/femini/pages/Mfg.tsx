@@ -7,7 +7,7 @@ import { repo } from '@/femini/data';
 import { can } from '@/femini/data/cpanel/ops';
 import { PageHead } from '@/femini/components/PageHead';
 import { LevelsCard } from '@/femini/components/PlanCard';
-import { Alert, Button, Card, Empty, Kpi, Pill, Tabs, TableWrap, Tip, th, td } from '@/femini/components/ui';
+import { Alert, Button, Card, Empty, Kpi, NoteBox, Pill, Tabs, TableWrap, Tip, th, td } from '@/femini/components/ui';
 import { perDay } from '@/femini/components/RateTip';
 import { ErrorBox } from '@/femini/components/shared';
 import { Spinner } from '@/femini/components/Spinner';
@@ -273,7 +273,7 @@ function OrderView({ d, o, p, n, why, setWhy, maker, factory, note, setNote, rem
       <Lines d={d} groups={groups} owedOnly={false} plan={{ cover: o.cover, target: o.target, lv: o.lv }} why={why && maker} title={`أوردر تصنيع #${n} · ${dmy(o.day)}`} file={`أوردر-تصنيع-${n}-${o.day}.xlsx`} />
       <Card title="ملاحظات" hint="بين المخزن والمصنع على الأوردر ده" className="print:hidden">
         {(o.notes ?? []).length ? <ul className="mb-3 grid gap-2">{(o.notes ?? []).map((x, i) => <li key={i} className="rounded-xl bg-lav px-3 py-2 text-sm"><b>{x.by}</b> <span className="num text-xs text-muted">{when(x.at)}</span><p className="mt-0.5 whitespace-pre-wrap">{x.text}</p></li>)}</ul> : <p className="mb-3 text-sm text-muted">لسه مفيش ملاحظات.</p>}
-        {(factory || maker) && <div className="flex gap-2"><input value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && note.trim()) void send(); }} placeholder="اكتب ملاحظة (مثلًا: القماش الأحمر هيوصل الخميس)" className="flex-1" maxLength={500} /><Button variant="primary" disabled={!note.trim()} onClick={send}><Send className="size-4" /> إرسال</Button></div>}
+        {(factory || maker) && <div className="flex items-end gap-2"><NoteBox value={note} onChange={setNote} onSend={() => void send()} placeholder="اكتب ملاحظة (مثلًا: القماش الأحمر هيوصل الخميس)" /><Button variant="primary" disabled={!note.trim()} onClick={send}><Send className="size-4" /> إرسال</Button></div>}
       </Card>
     </div>
   );
