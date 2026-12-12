@@ -120,7 +120,7 @@ export function MarketView({ d, from, to }: { d: Derived; from: string; to: stri
       </div>
 
       <ChannelsCard lines={mk.data.lines} from={from} to={to} recipes={v.recipes} />
-      <MovesCard d={d} posts={[...v.posts.values()]} waiting={v.ship.waiting.length} ready={v.ship.ready.length} missing={v.ship.missing} stale={v.stale.length} />
+      <MovesCard d={d} posts={[...v.posts.values()]} waiting={v.ship.waiting.length} waitingOld={(() => { const f = stockFrom(d.snap.archivedPickups); return f ? v.ship.waiting.filter((l) => l.date < f).length : 0; })()} ready={v.ship.ready.length} missing={v.ship.missing} stale={v.stale.length} />
       <ReturnsCard d={d} returns={v.returns} />
       <MarketOrdersCard d={d} recipes={v.recipes} />
 
@@ -198,7 +198,7 @@ function ChannelsCard({ lines, from, to, recipes }: { lines: MkLine[]; from: str
 }
 
 /** what the sheet moved in the stock: lines posted out per channel, and what still waits */
-function MovesCard({ d, posts, waiting, ready, missing, stale }: { d: Derived; posts: MkPost[]; waiting: number; ready: number; missing: string[]; stale: number }) {
+function MovesCard({ d, posts, waiting, waitingOld, ready, missing, stale }: { d: Derived; posts: MkPost[]; waiting: number; waitingOld: number; ready: number; missing: string[]; stale: number }) {
   const from = stockFrom(d.snap.archivedPickups);
   const chs: Channel[] = ['AMAZON', 'NOON'];
   const sum = (ch: Channel) => { const all = posts.filter((p) => p.ch === ch); const ps = all.filter((p) => !p.pre); const pre = all.filter((p) => p.pre); return { preLines: pre.length, prePieces: pre.reduce((a, p) => a + p.pieces.reduce((b, x) => b + x.qty, 0), 0), lines: ps.length, pieces: ps.reduce((a, p) => a + p.pieces.reduce((b, x) => b + x.qty, 0), 0), back: ps.filter((p) => p.ret?.how === 'received').reduce((a, p) => a + (p.ret?.pieces ?? []).reduce((b, x) => b + x.qty, 0), 0) }; };
@@ -213,7 +213,7 @@ function MovesCard({ d, posts, waiting, ready, missing, stale }: { d: Derived; p
       </div>; })}
     </div>
     {ready > 0 && <Alert className="mt-3">{fmt(ready)} سطر خرجوا ولسه هيتسجلوا{canPostMarket() ? ' دلوقتي…' : '. هيتسجلوا أول ما حد من المخزن يفتح السيستم.'}</Alert>}
-    {waiting > 0 && <Alert tone="warn" className="mt-3">{fmt(waiting)} سطر خرجوا ومش متسجلين لسه: كودهم محتاج تأكيد{missing.length ? <> أو قطعة مش في الكتالوج (<bdi dir="ltr" className="font-mono">{missing.slice(0, 6).join('، ')}{missing.length > 6 ? '…' : ''}</bdi>)</> : null}.</Alert>}
+    {waiting > 0 && <Alert tone="warn" className="mt-3">{fmt(waiting)} سطر خرجوا ومش متسجلين لسه{waitingOld > 0 ? <> ({fmt(waitingOld)} منهم قبل {dmy(from)}: بيتسجلوا من غير خصم، و{fmt(waiting - waitingOld)} من {dmy(from)} وبعده: بيتخصموا)</> : null}: كودهم محتاج تأكيد{missing.length ? <> أو قطعة مش في الكتالوج (<bdi dir="ltr" className="font-mono">{missing.slice(0, 6).join('، ')}{missing.length > 6 ? '…' : ''}</bdi>)</> : null}.</Alert>}
     {stale > 0 && <Alert tone="warn" className="mt-3">{fmt(stale)} سطر في الشيت لسه «ماخرجش» من أكتر من 3 أيام. غالبًا التقرير ما اتحدثش: نزّل تقرير جديد والصقه في الشيت، عشان اللي خرج يتخصم.</Alert>}
     {docs && <div className="mt-3 text-xs text-muted">آخر مستند: <bdi className="font-mono">{docs.no}</bdi> · {docs.date} · {docs.by}</div>}
   </Card>;
