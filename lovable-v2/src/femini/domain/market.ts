@@ -347,9 +347,21 @@ export interface PieceQty { sku: string; qty: number }
 export interface MkPost {
   id: string; ch: Channel; order: string; item: string; code: string; date: string; qty: number;
   pieces: PieceQty[]; doc: string; at: string;
+  /** an order of a day before the stock count («بداية جديدة»): recorded as left, without touching the stock (no document) */
+  pre?: true;
   ret?: { how: 'received' | 'none'; doc: string | null; at: string; by: string; pieces: (PieceQty & { to: string })[]; note: string } | null;
 }
 export const postId = (ch: Channel, item: string) => `${ch}|${item}`;
+
+/**
+ * The first order day whose Amazon / noon lines move the stock: the day of the latest «بداية جديدة» (its count already holds
+ * what left before). Older orders are recorded as left without a move, even when their code is confirmed later. '' = every day.
+ */
+export function stockFrom(archived: { fresh?: string }[]): string {
+  let f = '';
+  for (const a of archived) { const m = /(\d{4}-\d{2}-\d{2})/.exec(a.fresh ?? ''); if (m && m[1] > f) f = m[1]; }
+  return f;
+}
 
 /** the states in which the pieces have left the warehouse (coming back still means they left first) */
 const LEFT: MkState[] = ['out', 'done', 'back'];

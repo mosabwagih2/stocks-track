@@ -65,6 +65,8 @@ try {
     $router->add('GET',  '/api/admin/fresh-start', [RestoreController::class, 'freshPreview']);
     $router->add('POST', '/api/admin/fresh-start', [RestoreController::class, 'fresh']);
     $router->add('POST', '/api/admin/backup',      [RestoreController::class, 'backupNow']);
+    $router->add('GET',  '/api/market/orders',     [MarketController::class, 'orders']);
+    $router->add('GET',  '/api/market/orders/{ch}/{order}', [MarketController::class, 'order']);
     $router->add('GET',  '/api/market/sheets',     [MarketController::class, 'sheets']);
     // operations features (app/src/Ops): notifications, Telegram, phone push, activity, tickets, attendance, overview, AI access
     $router->add('GET',  '/api/notices',           [OpsController::class, 'notices']);

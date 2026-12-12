@@ -5,9 +5,10 @@ import { mkTaken, useAct } from '@/femini/hooks/data';
 import { RateCell, RATE_HOW, READY_HOW, COVER_HOW, coverTip } from './RateTip';
 import { canPostMarket, MARKET_DAYS, MarketNotSet, useMarketData, useMarketView } from '@/femini/hooks/market';
 import { repo } from '@/femini/data';
-import { channelCounts, MK_NAME, MK_STATE_AR, RETURN_KIND_AR, piecesOf, propose, recipeId, titleIssues, titlePieces, type Channel, type MkLine, type ExpectedReturn, type MkPost, type Recipe, type RecipeLine, type Unconfirmed } from '@/femini/domain/market';
+import { channelCounts, MK_NAME, MK_STATE_AR, RETURN_KIND_AR, piecesOf, propose, recipeId, stockFrom, titleIssues, titlePieces, type Channel, type MkLine, type ExpectedReturn, type MkPost, type Recipe, type RecipeLine, type Unconfirmed } from '@/femini/domain/market';
 import { skuLabel } from '@/femini/domain/orders';
-import { addDays, dayDiff, timeCairo } from '@/femini/domain/dates';
+import { addDays, dayDiff, dmy, timeCairo } from '@/femini/domain/dates';
+import { MarketOrdersCard } from './MarketOrders';
 import { fmt } from '@/femini/cn';
 import { Alert, Button, Card, Empty, Field, Pill, Sheet, TableWrap, Tip, th, td } from './ui';
 import { Thumb } from './Thumb';
@@ -121,6 +122,7 @@ export function MarketView({ d, from, to }: { d: Derived; from: string; to: stri
       <ChannelsCard lines={mk.data.lines} from={from} to={to} recipes={v.recipes} />
       <MovesCard d={d} posts={[...v.posts.values()]} waiting={v.ship.waiting.length} ready={v.ship.ready.length} missing={v.ship.missing} stale={v.stale.length} />
       <ReturnsCard d={d} returns={v.returns} />
+      <MarketOrdersCard d={d} recipes={v.recipes} />
 
       <Card title={`أكواد محتاجة تأكيد (${fmt(v.waiting.length)})`} hint={v.waiting.length ? `${fmt(waitingLines)} سطر مبيعات مستنيين، مش داخلين في الحساب لحد ما تتأكد · اضغط على الكود` : undefined}>
         {v.waiting.length ? <TableWrap maxHeight="22rem"><table className="text-sm"><thead><tr>{['الكود', 'القناة', 'مستني', 'السيستم فهمه', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>
@@ -197,15 +199,17 @@ function ChannelsCard({ lines, from, to, recipes }: { lines: MkLine[]; from: str
 
 /** what the sheet moved in the stock: lines posted out per channel, and what still waits */
 function MovesCard({ d, posts, waiting, ready, missing, stale }: { d: Derived; posts: MkPost[]; waiting: number; ready: number; missing: string[]; stale: number }) {
+  const from = stockFrom(d.snap.archivedPickups);
   const chs: Channel[] = ['AMAZON', 'NOON'];
-  const sum = (ch: Channel) => { const ps = posts.filter((p) => p.ch === ch); return { lines: ps.length, pieces: ps.reduce((a, p) => a + p.pieces.reduce((b, x) => b + x.qty, 0), 0), back: ps.filter((p) => p.ret?.how === 'received').reduce((a, p) => a + (p.ret?.pieces ?? []).reduce((b, x) => b + x.qty, 0), 0) }; };
+  const sum = (ch: Channel) => { const all = posts.filter((p) => p.ch === ch); const ps = all.filter((p) => !p.pre); const pre = all.filter((p) => p.pre); return { preLines: pre.length, prePieces: pre.reduce((a, p) => a + p.pieces.reduce((b, x) => b + x.qty, 0), 0), lines: ps.length, pieces: ps.reduce((a, p) => a + p.pieces.reduce((b, x) => b + x.qty, 0), 0), back: ps.filter((p) => p.ret?.how === 'received').reduce((a, p) => a + (p.ret?.pieces ?? []).reduce((b, x) => b + x.qty, 0), 0) }; };
   const docs = d.snap.docs.filter((x) => x.type === 'MKS' || x.type === 'MKR').slice(-1)[0];
-  return <Card title="حركات المخزن من الشيت" hint="اللي الشيت بيقول إنه خرج بيتخصم من الجاهز لوحده (مرة واحدة لكل سطر)، والمرتجع بيدخل بإيدك لما يوصل">
+  return <Card title="حركات المخزن من الشيت" hint={`اللي الشيت بيقول إنه خرج بيتخصم من الجاهز لوحده (مرة واحدة لكل سطر)، والمرتجع بيدخل بإيدك لما يوصل${from ? ` · أوردرات قبل ${dmy(from)} (قبل الجرد) ما بتتخصمش حتى لو كودها اتأكد` : ''}`}>
     <div className="grid gap-3 sm:grid-cols-2">
       {chs.map((ch) => { const s = sum(ch); return <div key={ch} className="rounded-2xl border border-line p-3">
         {chPill(ch)}
         <div className="mt-2 text-sm"><b className="font-mono text-2xl">{fmt(s.pieces)}</b> قطعة خرجت · {fmt(s.lines)} سطر</div>
         <div className="text-xs text-muted">رجع واتسجل: {fmt(s.back)} قطعة</div>
+        {s.preLines > 0 && <div className="text-xs text-muted">قبل الجرد (ما اتخصمش من المخزن): {fmt(s.prePieces)} قطعة · {fmt(s.preLines)} سطر</div>}
       </div>; })}
     </div>
     {ready > 0 && <Alert className="mt-3">{fmt(ready)} سطر خرجوا ولسه هيتسجلوا{canPostMarket() ? ' دلوقتي…' : '. هيتسجلوا أول ما حد من المخزن يفتح السيستم.'}</Alert>}
