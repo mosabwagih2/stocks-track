@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dmy, dmyText, plainText } from './dates';
+import { cairoDay, dmy, dmyText, plainText, timeCairo } from './dates';
 
 const L = '⁦', P = '⁩';   // the left-to-right isolate around a date
 
@@ -12,5 +12,12 @@ describe('dates are shown day-month-year', () => {
   it('fixes every date inside a sentence', () => {
     expect(plainText(dmyText('من 2026-10-20 لـ 2026-10-27 (أوردر 23604496)'))).toBe('من 20-10-2026 لـ 27-10-2026 (أوردر 23604496)');
     expect(dmyText('2026-10-20')).toBe(`${L}20-10-2026${P}`);
+  });
+});
+
+describe('a missing or broken time never stops a page', () => {
+  it('gives an empty text instead of throwing', () => {
+    expect(timeCairo('')).toBe(''); expect(cairoDay('')).toBe(''); expect(timeCairo('x')).toBe('');
+    expect(timeCairo('2026-11-06T22:30:00.000Z')).toBe('00:30');
   });
 });
