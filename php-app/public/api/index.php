@@ -62,6 +62,8 @@ try {
     $router->add('GET',  '/api/admin/restore/points', [RestoreController::class, 'points']);
     $router->add('POST', '/api/admin/restore/undo', [RestoreController::class, 'undo']);
     $router->add('GET',  '/api/admin/restore/points/{name}', [RestoreController::class, 'download']);
+    $router->add('GET',  '/api/admin/fresh-start', [RestoreController::class, 'freshPreview']);
+    $router->add('POST', '/api/admin/fresh-start', [RestoreController::class, 'fresh']);
     $router->add('POST', '/api/admin/backup',      [RestoreController::class, 'backupNow']);
     $router->add('GET',  '/api/market/sheets',     [MarketController::class, 'sheets']);
     // operations features (app/src/Ops): notifications, Telegram, phone push, activity, tickets, attendance, overview, AI access

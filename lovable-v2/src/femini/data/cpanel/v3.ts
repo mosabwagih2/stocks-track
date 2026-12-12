@@ -246,7 +246,7 @@ export function toLovable(m: Mirror): State {
     drafts: docRows.filter((d) => d.status === 'draft' && DRAFTABLE.includes(String(d.type))).map(draftL),
     shops: rows<string>('shops').map(String),
     files: m.files.map((f): OriginalFile => ({ id: `srv-${f.id}`, owner: f.ownerType === 'doc' ? String((m.rows.docs.get(String(f.ownerId)) as Row | undefined)?.no ?? f.ownerId) : f.ownerId, kind: f.kind, name: f.name, mime: f.mime, size: f.size, at: new Date(f.uploadedAt.replace(' ', 'T') + 'Z').toISOString(), path: `srvfile:${f.id}` })),
-    archivedPickups: rows<Row>('archPk').map((a) => ({ pickup: pickupL(a.p), orders: (a.orders ?? []).map(orderL), ...(a.by ? { by: String(a.by), at: String(a.at ?? '') } : {}) })),
+    archivedPickups: rows<Row>('archPk').map((a) => ({ pickup: pickupL(a.p), orders: (a.orders ?? []).map(orderL), ...(a.by ? { by: String(a.by), at: String(a.at ?? '') } : {}), ...(a.fresh ? { fresh: String(a.fresh) } : {}) })),
     archivedDrafts: rows<Row>('archDocs').filter(isOwnedArchDoc).map((a) => ({ ...draftL(a.d), ...(a.by ? { archivedBy: String(a.by), archivedAt: iso(a.at) } : {}) })),
     closes: rows<Row>('closes').map(closeL),
     autoClose: meta.st ? meta.st.autoClose !== false : true,

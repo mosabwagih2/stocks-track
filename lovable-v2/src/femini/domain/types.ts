@@ -73,7 +73,8 @@ export interface Snapshot {
   colors: { code: string; ar: string }[];
   sizes: string[];
   files: OriginalFile[];
-  archivedPickups: { pickup: Pickup; orders: Order[]; by?: string; at?: string }[];
+  /** `fresh`: archived by «بداية جديدة» — a reference for customer returns only, never listed or restored */
+  archivedPickups: { pickup: Pickup; orders: Order[]; by?: string; at?: string; fresh?: string }[];
   /** who archived each catalog variant ('' for older ones) */
   archivedSkuBy: Record<string, string>;
   archivedDrafts: OpDraft[];

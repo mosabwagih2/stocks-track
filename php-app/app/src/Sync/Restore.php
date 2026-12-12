@@ -46,14 +46,14 @@ final class Restore
     }
 
     /** @return array{summary:array,safety:string,rev:int,files:int} */
-    public static function run(\stdClass $b, array $user, string $label): array
+    public static function run(\stdClass $b, array $user, string $label, string $copy = 'before'): array
     {
         $summary = self::summary($b);
-        $safety = self::safetyCopy('before');
+        $safety = self::safetyCopy($copy);
         $S = $b->state;
         $list = static fn(mixed $v): array => is_array($v) ? $v : [];
 
-        $files = Database::transaction(function () use ($b, $S, $list, $user, $label): int {
+        $files = Database::transaction(function () use ($b, $S, $list, $user, $label, $copy): int {
             Database::value('SELECT rev FROM sync_state WHERE id = 1 FOR UPDATE');   // nobody saves while this runs
             $known = [];   // content already on the server: sha256 => [path, thumb]
             foreach (Database::all('SELECT sha256, path, thumb_path FROM files') as $r) {
@@ -108,7 +108,7 @@ final class Restore
             Database::run('INSERT INTO meta (k, v, rev, updated_by, updated_at) VALUES (?,?,?,?,UTC_TIMESTAMP())', ['epoch', $epoch, $rev, $user['id']]);
             Database::run('UPDATE sync_state SET rev = ? WHERE id = 1', [$rev]);
             Database::run('INSERT INTO audit (t, by_name, msg, rev) VALUES (?,?,?,?)',
-                [(int)(microtime(true) * 1000), mb_substr($user['name'], 0, 80), mb_substr("اترجعت البيانات من نسخة احتياطية: $label", 0, 500), $rev]);
+                [(int)(microtime(true) * 1000), mb_substr($user['name'], 0, 80), mb_substr($copy === 'archive' ? "بداية جديدة: كل حاجة اتأرشفت والرصيد بقى رصيد افتتاحي ($label)" : "اترجعت البيانات من نسخة احتياطية: $label", 0, 500), $rev]);
             return $n;
         });
 

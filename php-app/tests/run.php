@@ -720,5 +720,39 @@ ok('the factory answers the note', $s === 200, $j);
 [$s] = $fac->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['fdel' => ['up' => [array_merge($reply, ['notes' => array_merge($reply['notes'], [['at' => gmdate('c'), 'by' => $sup->userName, 'text' => 'x']])])]]]]);
 ok('but never in someone else\'s name (403)', $s === 403, $s);
 
+// ================= «بداية جديدة»: everything archived (nothing deleted), the stock stays as the opening balance
+$balNow = static fn() => Database::all("SELECT sku, loc, SUM(q) q FROM (SELECT sku, to_loc loc, q FROM moves UNION ALL SELECT sku, from_loc, -q FROM moves) x WHERE loc IN ('READY','DIRTY','FACTORY','SCRAP','LOST') GROUP BY sku, loc HAVING SUM(q) <> 0 ORDER BY sku, loc");
+$before = $balNow();
+$pkBefore = Database::all('SELECT id FROM pickups WHERE gone = 0');
+$ordBefore = (int)Database::value('SELECT COUNT(*) FROM orders WHERE gone = 0');
+$rtBefore = Database::all("SELECT ref FROM orders WHERE gone = 0 AND JSON_EXTRACT(payload, '$.rt') IS NOT NULL");
+// a pickup archived before, whose order then came back through a return document only
+$revA = $revNow();
+[$s, $j] = $admin->call('POST', '/api/sync/push', ['since' => $revA, 'coll' => [
+    'archPk' => ['up' => [['p' => ['id' => 'PZ', 'label' => 'قديم', 'date' => date('Y-m-d')], 'orders' => [['ref' => 'Z1', 'wb' => 'WZ1', 'st' => 'done', 'lines' => ['BR2-BLK-L'], 'pk' => 'PZ', 'bad' => []]], 'by' => 'x', 'at' => 1]]],
+    'docs' => ['up' => [['id' => 'rz', 'type' => 'RTN', 'status' => 'done', 'no' => 'RTN-Z1', 'date' => date('Y-m-d'), 'by' => 'المدير', 'hdr' => ['refs' => ['Z1']], 'lines' => [], 'log' => [], 'nMoves' => 0]]]]]);
+ok('(setup) an archived pickup whose order came back', $s === 200, $j);
+$rtBefore[] = ['ref' => 'Z1'];
+[$s] = $sup->call('POST', '/api/admin/fresh-start', ['confirm' => 'أرشفة']);
+ok('only the admin starts afresh (403)', $s === 403, $s);
+[$s, $j] = $admin->call('GET', '/api/admin/fresh-start');
+ok('the admin sees what would be archived first', $s === 200 && ($j['preview']['moves'] ?? 0) > 0 && ($j['preview']['orders'] ?? -1) === $ordBefore, $j);
+[$s] = $admin->call('POST', '/api/admin/fresh-start', ['confirm' => 'نعم']);
+ok('it needs the word «أرشفة» (422)', $s === 422, $s);
+[$s, $j] = $admin->call('POST', '/api/admin/fresh-start', ['confirm' => 'أرشفة']);
+ok('the admin starts afresh', $s === 200 && str_starts_with((string)($j['safety'] ?? ''), 'archive-'), $j);
+ok('the stock is exactly what it was, as an opening balance', $balNow() == $before && (int)Database::value("SELECT COUNT(*) FROM moves WHERE type <> 'OPN'") === 0, [$before, $balNow()]);
+ok('no documents, pickups or orders are left in view', (int)Database::value('SELECT COUNT(*) FROM docs') + (int)Database::value('SELECT COUNT(*) FROM pickups') + (int)Database::value('SELECT COUNT(*) FROM orders') === 0);
+$arch = array_map(static fn($r) => json_decode($r['payload'], true), Database::all("SELECT payload FROM coll_rows WHERE coll = 'archPk' AND gone = 0"));
+$archIds = array_map(static fn($a) => (string)$a['p']['id'], $arch);
+$archOrders = array_merge(...array_map(static fn($a) => $a['orders'] ?? [], $arch));
+ok('every pickup is in the archive, marked hidden, with all its orders', !array_diff(array_column($pkBefore, 'id'), $archIds) && count(array_filter($arch, static fn($a) => empty($a['fresh']))) === 0 && count($archOrders) >= $ordBefore, [$archIds, count($archOrders)]);
+$rtAfter = array_column(array_filter($archOrders, static fn($o) => !empty($o['rt'])), 'ref');
+ok('an order that already came back keeps that mark', !array_diff(array_column($rtBefore, 'ref'), $rtAfter), [$rtBefore, $rtAfter]);
+[$s, $j] = $admin->call('GET', '/api/admin/restore/points');
+ok('the whole old data is kept on the server, and can be put back', in_array(true, array_map(static fn($p) => str_starts_with($p['name'], 'archive-'), $j['points'] ?? []), true), $j);
+[$s, $j] = $sup->call('POST', '/api/sync/push', ['since' => $revNow(), 'meta' => ['mid' => 999999]]);
+ok('a page opened before it reloads before it can save', $s === 409 && ($j['error'] ?? '') === 'restored', $j);
+
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);

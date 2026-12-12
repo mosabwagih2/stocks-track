@@ -6,7 +6,7 @@ import { useToast } from './toast';
 import { boot, server } from '@/femini/data';
 import { stateFromPull } from '@/femini/data/cpanel/v3';
 import { downloadBlob } from '@/femini/data/backup';
-import { RestoreCard } from './RestoreCard';
+import { FreshStartCard, RestoreCard } from './RestoreCard';
 
 /** Server edition: the signed-in account, sign out, own password, and (with the "users" permission) users and roles.
  * Everything goes through the server API; the server checks every permission again. */
@@ -37,6 +37,7 @@ export function ServerAccount() {
       <AccountCard />
       <BackupCard canUsers={meCan('users')} />
       {me?.role === 'admin' && <RestoreCard />}
+      {me?.role === 'admin' && <FreshStartCard />}
       {meCan('users') && <UsersCard isAdmin={me?.role === 'admin'} />}
     </>
   );

@@ -8,6 +8,7 @@ use Femini\Auth\Permissions;
 use Femini\Http\HttpError;
 use Femini\Http\Request;
 use Femini\Http\Response;
+use Femini\Sync\FreshStart;
 use Femini\Sync\Restore;
 
 /**
@@ -44,6 +45,23 @@ final class RestoreController
         }
         $label = basename((string)($up['name'] ?? 'backup.json'));
         Response::json(['ok' => true] + Restore::run($backup, $user, $label));
+    }
+
+    /** GET /api/admin/fresh-start: what «بداية جديدة» would archive and the opening balance it would keep. */
+    public static function freshPreview(Request $req): never
+    {
+        self::admin();
+        Response::json(['ok' => true, 'preview' => FreshStart::preview()]);
+    }
+
+    /** POST /api/admin/fresh-start, confirm="أرشفة": archive everything, the current stock becomes the opening balance. */
+    public static function fresh(Request $req): never
+    {
+        $user = self::admin();
+        if (trim((string)($req->json()['confirm'] ?? '')) !== 'أرشفة') {
+            throw new HttpError(422, 'confirm', 'للتأكيد اكتب كلمة «أرشفة».');
+        }
+        Response::json(['ok' => true] + FreshStart::run($user));
     }
 
     public static function points(Request $req): never
