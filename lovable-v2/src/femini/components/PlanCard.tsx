@@ -36,7 +36,7 @@ export function PlanCard({ mfg = false }: { /** on the production page: worded f
         <Field label="حد الاستكفاء للقطعة (بالأيام)"><input type="text" inputMode="numeric" dir="ltr" value={target} onChange={(e) => setTarget(e.target.value)} /></Field>
         {mfg && <Button variant="primary" disabled={same || bad} onClick={save}>حفظ</Button>}
       </div>
-      {bad ? <p className="mt-2 text-xs text-crit">{why}</p> : !same ? <p className="mt-2 text-xs text-warn">لسه ما اتحفظش: اضغط «حفظ».</p> : null}
+      {bad ? <p key={why} className="shake mt-2 text-xs text-crit">{why}</p> : !same ? <p className="mt-2 text-xs text-warn">لسه ما اتحفظش: اضغط «حفظ».</p> : null}
       <div className="mt-3 grid gap-1.5 rounded-xl bg-lav p-3 text-sm leading-relaxed text-ink">
         <span>• <b>الحد الأدنى</b>: لو القطعة فاضل منها {c ?? '…'} يوم سحب أو أقل، {mfg ? 'تتطلب من المصنع' : 'تبقى ناقصة وتتطلب من المصنع'}.</span>
         <span>• <b>حد الاستكفاء</b>: لما تتطلب، نطلب منها لحد ما تكفي {t ?? '…'} يوم.</span>
@@ -71,7 +71,7 @@ export function LevelsCard() {
         {f('min', 'الحد الأدنى')}{f('max', 'الحد الأقصى')}{f('goal', 'الهدف')}
         <Button variant="primary" disabled={same || !!why} onClick={() => act(() => repo.setLevels(x), 'اتحفظت الحدود')}>حفظ</Button>
       </div>
-      {why ? <p className="mt-2 text-xs text-crit">{why}</p> : !same ? <p className="mt-2 text-xs text-warn">لسه ما اتحفظش: اضغط «حفظ».</p> : null}
+      {why ? <p key={why} className="shake mt-2 text-xs text-crit">{why}</p> : !same ? <p className="mt-2 text-xs text-warn">لسه ما اتحفظش: اضغط «حفظ».</p> : null}
       <div className="mt-3 grid gap-1.5 rounded-xl bg-lav p-3 text-sm leading-relaxed">
         <span><i className="me-1.5 inline-block size-2.5 rounded-full bg-crit" />فاضل منها <b>{Number.isNaN(x.min) ? '…' : x.min}</b> أو أقل: <b className="text-crit">تصنيع مستعجل</b></span>
         <span><i className="me-1.5 inline-block size-2.5 rounded-full bg-warn" />فاضل منها لحد <b>{Number.isNaN(x.max) ? '…' : x.max}</b>: <b className="text-warn">تصنيع</b></span>

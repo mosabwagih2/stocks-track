@@ -20,7 +20,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div className="pointer-events-none fixed inset-x-0 bottom-[calc(84px+env(safe-area-inset-bottom,0px))] z-[60] flex flex-col items-center gap-2 px-4 md:bottom-6" role="status" aria-live="polite">
         {items.map((t) => (
-          <div key={t.id} className={`pointer-events-auto flex max-w-[min(520px,100%)] items-center gap-3 rounded-2xl px-4 py-3 text-sm shadow-pop ${t.out ? 'toast-out' : 'fade-up'} ${t.tone === 'err' ? 'bg-crit text-on-accent' : 'bg-ink text-page'}`}>
+          <div key={t.id} className={`pointer-events-auto flex max-w-[min(520px,100%)] items-center gap-3 rounded-2xl px-4 py-3 text-sm shadow-pop ${t.out ? 'toast-out' : 'toast-in'} ${t.tone === 'err' ? 'bg-crit text-on-accent' : 'bg-ink text-page'}`}>
             <span>{t.msg}</span>
             {t.undo && <Button size="sm" onClick={() => { t.undo?.(); setItems((a) => a.filter((x) => x.id !== t.id)); }}>تراجع</Button>}
           </div>
