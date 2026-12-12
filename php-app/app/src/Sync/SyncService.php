@@ -87,7 +87,7 @@ final class SyncService
         // Unit costs and prices are only for roles that may see money (or edit the settings): the browser hiding them is not enough.
         $seeMoney = Permissions::canAny($this->user, ['money', 'settings']);
         foreach (array_keys(Collections::ROWS) as $name) {
-            if ($name === 'settles' && !$seeMoney) {   // the settlement amounts too
+            if ($name === 'settles' && !Permissions::isAdmin($this->user)) {   // collections and the day close are the admin's alone
                 $out['coll'][$name] = [];
                 continue;
             }

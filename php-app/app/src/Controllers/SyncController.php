@@ -19,7 +19,7 @@ final class SyncController
         $data = (new SyncService($user))->pull($since);
         $data['ok'] = true;
         $data['meta'] = (object)$data['meta'];   // an empty map must be {} in JSON
-        $data['files'] = FileStore::index(max(0, (int)($req->query['fileSince'] ?? 0)));
+        $data['files'] = FileStore::index(max(0, (int)($req->query['fileSince'] ?? 0)), $user);
         $data['users'] = Snapshot::usersForApp($user);
         $data['roles'] = Snapshot::rolesForApp();
         Response::json($data);

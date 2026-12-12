@@ -46,15 +46,15 @@ final class FilesController
         }
         $t = (string)($req->query['owner_type'] ?? '');
         $i = (string)($req->query['owner_id'] ?? '');
-        Response::json(['ok' => true, 'files' => FileStore::forOwner($t, $i)]);
+        Response::json(['ok' => true, 'files' => FileStore::forOwner($t, $i, $user)]);
     }
 
     /** GET /api/files/{id}[?thumb=1] — streams the file after checking the session. */
     public static function download(Request $req, array $p): never
     {
-        Auth::requireUser();
+        $user = Auth::requireUser();
         $f = FileStore::find((int)$p['id']);
-        if ($f === null) {
+        if ($f === null || FileStore::hiddenFrom($user, $f)) {   // a settlement sheet's original: the admin's only
             throw new HttpError(404, 'not_found', 'الملف مش موجود.');
         }
         $thumb = !empty($req->query['thumb']) && $f['thumb_path'] !== null;

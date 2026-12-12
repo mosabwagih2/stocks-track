@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Femini\Files;
 
+use Femini\Auth\Permissions;
 use Femini\Config;
 use Femini\Database;
 use Femini\Http\HttpError;
@@ -45,9 +46,28 @@ final class FileStore
         return self::KIND_PERM[$kind];
     }
 
-    /** The newest file per browser key, for files with id > $sinceId. @return array<int,array<string,mixed>> */
-    public static function index(int $sinceId = 0): array
+    /**
+     * The settlement sheets' originals (kept as document files under the sheet's id) are the admin's alone, like the sheets
+     * themselves: for anyone else they are neither listed nor served. @return array<string,true> owner ids hidden from $user
+     */
+    public static function hiddenOwners(array $user): array
     {
+        if (Permissions::isAdmin($user)) {
+            return [];
+        }
+        return array_fill_keys(array_map('strval', array_column(Database::all("SELECT k FROM coll_rows WHERE coll = 'settles'"), 'k')), true);
+    }
+
+    /** @param array<string,mixed> $r a files row */
+    public static function hiddenFrom(array $user, array $r): bool
+    {
+        return $r['owner_type'] === 'doc' && isset(self::hiddenOwners($user)[(string)$r['owner_id']]);
+    }
+
+    /** The newest file per browser key, for files with id > $sinceId, that $user may see. @return array<int,array<string,mixed>> */
+    public static function index(int $sinceId, array $user): array
+    {
+        $hidden = self::hiddenOwners($user);
         $byKind = [];
         foreach (self::KEYS as $prefix => [$kind, $ownerType]) {
             $byKind[$kind . '|' . $ownerType] = $prefix;
@@ -55,7 +75,7 @@ final class FileStore
         $out = [];
         foreach (Database::all('SELECT * FROM files WHERE id > ? ORDER BY id', [$sinceId]) as $r) {
             $prefix = $byKind[$r['kind'] . '|' . $r['owner_type']] ?? null;
-            if ($prefix === null) {
+            if ($prefix === null || ($r['owner_type'] === 'doc' && isset($hidden[(string)$r['owner_id']]))) {
                 continue;
             }
             $key = $prefix . ':' . $r['owner_id'];
@@ -140,8 +160,11 @@ final class FileStore
     }
 
     /** @return array<int,array<string,mixed>> */
-    public static function forOwner(string $ownerType, string $ownerId): array
+    public static function forOwner(string $ownerType, string $ownerId, array $user): array
     {
+        if ($ownerType === 'doc' && isset(self::hiddenOwners($user)[$ownerId])) {
+            return [];
+        }
         return array_map([self::class, 'present'], Database::all(
             'SELECT * FROM files WHERE owner_type = ? AND owner_id = ? ORDER BY id', [$ownerType, $ownerId]
         ));

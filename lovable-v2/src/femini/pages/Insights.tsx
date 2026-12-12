@@ -1,4 +1,5 @@
 import { addDays, dayDiff, dmy, dmyText, plainText } from '@/femini/domain/dates';
+import { seesCollections } from '@/femini/access';
 import { lineOf } from '@/femini/domain/lines';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AlertTriangle, CalendarCheck, ShoppingBag, ArrowDownRight, ArrowLeft, ArrowUpRight, BarChart3, Bell, FileDown, FileSpreadsheet, PackageX, Sparkles, Store, Truck, Wallet } from 'lucide-react';
@@ -50,6 +51,8 @@ const SECTIONS: { id: Sec; label: string; icon: typeof BarChart3 }[] = [
   { id: 'shop', label: 'توريد المحل', icon: Store },
   { id: 'finance', label: 'قيمة المخزون', icon: FileSpreadsheet },
 ];
+/** the sections this person sees: collections and the day close are the admin's only */
+const secs = () => SECTIONS.filter((s) => seesCollections() || (s.id !== 'collect' && s.id !== 'whday'));
 /** The parts of the summary, in reading order. Risk, demand and team were tabs of their own: their old links open here. */
 type Part = 'trend' | 'blocked' | 'demand' | 'stock' | 'team';
 const PARTS: { id: Part; label: string }[] = [
@@ -138,7 +141,7 @@ export default function Insights() {
   const { d, isLoading, error } = useDerived();
   const [sp, setSp] = useSearchParams();
   const tabP = sp.get('tab') ?? '';
-  const sec = (SECTIONS.some((s) => s.id === tabP) ? tabP : 'summary') as Sec;
+  const sec = (secs().some((s) => s.id === tabP) ? tabP : 'summary') as Sec;
   // an old address (?tab=risk / demand / team) opens the summary at that part, and the address becomes the summary's
   const oldPart = OLD_TABS[tabP] ?? null;
   useEffect(() => {
@@ -186,13 +189,13 @@ export default function Insights() {
   }, [cmp, d, chan, mk.data]);
   const rates = useAllRates(d);
   const alerts = useMemo(() => (d && cmp ? riskAlerts(d, cmp, rates ?? undefined) : []), [d, cmp, rates]);
-  const late = useMemo(() => (d ? lateDays(d.snap, d.today) : null), [d]);   // open warehouse days that have waited too long
+  const late = useMemo(() => (d && seesCollections() ? lateDays(d.snap, d.today) : null), [d]);   // open warehouse days that have waited too long
   const toast = useToast();
   const sheetP = sp.get('sheet') as Kind | null; const sheet = sheetP && SHEETS.includes(sheetP) ? sheetP : null;
   if (error) return <ErrorBox error={error} />;
   if (isLoading || !d || !st || !cmp) return <Spinner />;
   const counts: Partial<Record<Sec, number>> = {};
-  const secLabel = SECTIONS.find((x) => x.id === sec)?.label ?? 'الملخص';
+  const secLabel = secs().find((x) => x.id === sec)?.label ?? 'الملخص';
   const periodLabel = dmyText(sec === 'finance' ? `الرسوم من ${cmp.cur.from} لـ ${cmp.cur.to} · جدول القيمة بالأرصدة الحالية حتى ${d.today} وسعر التوريد المسجل حاليًا` : `${custom ? 'من' : `آخر ${period} يوم`} (${cmp.cur.from} → ${cmp.cur.to}) مقارنةً بـ ${cmp.prev.from} → ${cmp.prev.to}`);
   const filters = 'بدون فلاتر إضافية';
   const doExcel = () => exportExcel({ section: secLabel, period: plainText(periodLabel), filters, date: d.today }, buildSheets(sec, d, st, cmp, alerts))
@@ -214,7 +217,7 @@ export default function Insights() {
       {/* the tabs and the dates stay in front while scrolling; the dates drive every section of the page */}
       <div className="print:hidden sticky top-[57px] z-10 -mx-1 mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface/90 p-1 shadow-card backdrop-blur">
       <nav aria-label="أقسام التحليلات" className="grid min-w-0 flex-[1_1_34rem] grid-cols-5 gap-1">
-        {SECTIONS.map(({ id, label, icon: Icon }) => (
+        {secs().map(({ id, label, icon: Icon }) => (
           <Button key={id} variant={sec === id ? 'primary' : 'ghost'} onClick={() => go(id)} aria-pressed={sec === id}
             className={cn('group flex h-auto items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition max-sm:flex-col max-sm:gap-1 max-sm:px-1 max-sm:py-2 max-sm:text-[11px] max-sm:leading-tight', sec === id ? 'bg-accent text-on-accent' : 'text-ink hover:bg-lav')}>
             <Icon className="size-[18px] shrink-0" />
@@ -516,7 +519,7 @@ function buildSheets(sec: Sec, d: Derived, st: Stats, cmp: Cmp, alerts: RiskAler
     sheets.push({ name: 'أوردرات الأيام', rows: [['يوم الخروج', 'البوليصة', 'رقم الأوردر', 'قطع', 'الحالة', 'اتقفل يوم', 'التوريد', 'التسوية'],
       ...days.flatMap((x) => x.list.map((w) => [x.day, w.ref, w.waybill, w.pieces, w.state === 'collected' ? 'اتحصّل' : w.state === 'returned' ? 'مرتجع' : 'لسه', w.closedOn, w.due, w.stl.join('، ')]))] });
   }
-  if (sec === 'summary' || sec === 'collect') {
+  if ((sec === 'summary' && seesCollections()) || sec === 'collect') {
     // the settlement sheets of the period, and what is shipped and not collected yet
     const inRange = (d.snap.settles ?? []).filter((s) => s.date >= cur.from && s.date <= cur.to).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
     const ords = new Map(d.snap.orders.map((o) => [o.ref, { pieces: o.lines.length, value: Number(o.total) || 0 }]));

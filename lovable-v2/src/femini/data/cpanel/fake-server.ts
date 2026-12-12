@@ -173,7 +173,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
 
   function pull(since: number): PullResult {
     const coll: PullResult['coll'] = {};
-    for (const [c, map] of Object.entries(rows)) coll[c] = c === 'settles' && !(user.role === 'admin' || ['money', 'settings'].some((p) => user.perms.includes(p))) ? [] : [...map.entries()].filter(([, x]) => x.rev > since).sort((a, b) => a[1].ord - b[1].ord).map(([k, x]) => ({ k, row: JSON.parse(x.payload), gone: x.gone }));
+    for (const [c, map] of Object.entries(rows)) coll[c] = c === 'settles' && !(user.role === 'admin' || user.perms.includes('*')) ? []   /* collections and the day close: the admin's alone */ : [...map.entries()].filter(([, x]) => x.rev > since).sort((a, b) => a[1].ord - b[1].ord).map(([k, x]) => ({ k, row: JSON.parse(x.payload), gone: x.gone }));
     // costs are only sent to roles that may see money (or edit settings)
     const seeMoney = user.role === 'admin' || ['money', 'settings'].some((p) => user.perms.includes(p));
     const metaOut: PullResult['meta'] = {}; for (const [k, x] of meta) if (x.rev > since && (k !== 'costs' || seeMoney)) metaOut[k] = { v: JSON.parse(x.v) };
@@ -190,7 +190,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
     rev += 2; load(structuredClone(state), rev - 1);
     epoch = `e${rev}`; meta.set('epoch', { v: encode({ id: epoch }), rev });
   }
-  return { transport, pull, push, restore, files, get rev() { return rev; }, user, bootNow: (): Boot => ({ rev, csrf: 'x', user, files: [...files], epoch, state: stateFromRows() }) };
+  return { transport, pull, push, restore, files, get rev() { return rev; }, user, bootNow: (): Boot => ({ rev, csrf: 'x', user, files: [...files], epoch, state: { ...stateFromRows(), ...(user.role === 'admin' || user.perms.includes('*') ? {} : { settles: [] }) } }) };   // as Snapshot.php: the sheets are the admin's alone
 
   /** the page boot as Snapshot.php builds it from the tables */
   function stateFromRows(): Row {
@@ -222,7 +222,7 @@ function checkRows(coll: string, row: Row, old: Row | null, x: { need: (p: strin
   else if (coll === 'shops') x.need('ship');
   else if (coll === 'archPk') x.need('pickup');
   else if (coll === 'holds') x.need('internal');
-  else if (coll === 'settles') x.need('pickup');
+  else if (coll === 'settles') { if (!x.can('*')) throw new HttpError(403, 'forbidden', 'شيتات التحصيل للمدير بس.'); }   // the admin's alone (Rules.php)
   // production orders: the system makes them from the browser of whoever runs the day (pickup); the factory (mfg) only moves the
   // state and adds notes. A new order, or new lines, needs pickup (Rules::checkMfg)
   else if (coll === 'mfg') {

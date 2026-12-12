@@ -78,8 +78,12 @@ export function createMemoryRepo(backend?: Backend): Repo {
   let baseline = backend ? null : localStorage.getItem(KEY);
   let dirty = false;        // server edition: the action changed the state and must be sent
   let skipAuto = false;
+  // The last snapshot, handed out again while nothing changed: building one copies every order and move, and the pages
+  // recompute everything from a new copy, so doing it on every page change made moving between pages slow. Any action, any
+  // save, anything new from the server and a new day make a fresh one.
+  let stamp = 0; let cached: { stamp: number; today: string; snap: Snapshot } | null = null;
   const guard = () => { if (backend) return; if (localStorage.getItem(KEY) !== baseline) { S = load(); baseline = localStorage.getItem(KEY); throw new Error('البيانات تغيّرت في تبويب آخر. أعد تحميل الصفحة قبل التسجيل.'); } };
-  const save = () => { if (backend) { dirty = true; return; } guard(); try { const next = JSON.stringify(S); localStorage.setItem(KEY, next); baseline = next; } catch { S = load(); throw new Error('لم تُحفظ العملية؛ مساحة المتصفح غير كافية. نزّل نسخة احتياطية وفرّغ مساحة.'); } };
+  const save = () => { stamp++; if (backend) { dirty = true; return; } guard(); try { const next = JSON.stringify(S); localStorage.setItem(KEY, next); baseline = next; } catch { S = load(); throw new Error('لم تُحفظ العملية؛ مساحة المتصفح غير كافية. نزّل نسخة احتياطية وفرّغ مساحة.'); } };
   const inWindow = (date: string) => { const t = cairoToday(); if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > t) fail('لا يمكن أن يكون التاريخ في المستقبل'); };   // any past day is fine (a closed day is refused by unlocked())
   const unlocked = (date = cairoToday()) => { guard(); if (backend) { if (S.lock && date <= S.lock) fail('اليوم مقفول؛ افتحه من تقرير اليوم قبل تسجيل عملية.'); return; } if ((S.closes ?? []).some((c) => c.date === date && c.status === 'closed')) fail('اليوم مقفول؛ افتحه من تقرير اليوم قبل تسجيل عملية.'); };
   // the server edition keeps every photo and original on the server (uploaded right after the action is accepted)
@@ -152,7 +156,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
     mode: backend ? 'server' : 'memory',
     async snapshot(): Promise<Snapshot> {
       if (backend) {
-        const fresh = await backend.refresh(); if (fresh) S = fresh;
+        const fresh = await backend.refresh(); if (fresh) { S = fresh; stamp++; }
         // The server keeps one lock date (every day up to it is closed). At midnight the past days close by themselves, but a
         // day reopened today stays open until tomorrow.
         if (S.autoClose !== false && !skipAuto) {
@@ -175,6 +179,8 @@ export function createMemoryRepo(backend?: Backend): Repo {
         for (let i=1;i<=7;i++) { const date=addDays(today,-i); if (!S.moves.some((m)=>m.date===date) || S.closes.some((c)=>c.date===date&& (c.status==='closed' || cairoDay(c.reopenedAt ?? c.at)===today))) continue; S.closes.push(closeRecord(date,true)); changed=true; }
         if (changed) save();
       }
+      if (cached && cached.stamp === stamp && cached.today === cairoToday()) return cached.snap;
+      const at = stamp;
       const all = allSkus(); const skus = all.filter((k) => !S.cat.archived[k.id]); const archivedSkus = all.filter((k) => S.cat.archived[k.id]);
       const archivedSkuBy = Object.fromEntries(archivedSkus.map((k) => { const v = S.cat.archived[k.id]; return [k.id, typeof v === 'object' ? v.by : '']; }));
       const active = new Set(skus.map((k) => k.model));
@@ -187,7 +193,8 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const colors = [...seed.colors, ...S.cat.colors];
       // copies, so React Query's structural sharing can see in-place edits of the demo state
       const c = structuredClone({ drafts: S.drafts ?? [], shops: S.shops ?? [], pickups: S.pickups, orders: S.orders, supplies: S.supplies, supplyLog: S.log, docs: S.docs, moves: S.moves.slice().reverse() });
-      return { today: cairoToday(), models, archivedModels, skus, archivedSkus, archivedSkuBy, balances: bal(), ...c, colors, sizes, files: structuredClone(S.files ?? []), archivedPickups: structuredClone(S.archivedPickups ?? []), archivedDrafts: structuredClone(S.archivedDrafts ?? []), holds: structuredClone(S.holds ?? []), settles: (S.settles ?? []).map((x) => supplyOnly(structuredClone(x))), recipes: structuredClone(S.recipes ?? []), mkposts: structuredClone(S.mkposts ?? []), mfg: structuredClone(S.mfg ?? []), plan: { cover: S.plan?.cover ?? 14, target: S.plan?.target ?? 30 }, closes: structuredClone(S.closes ?? []), autoClose: S.autoClose ?? true, lastBackup: S.lastBackup ?? null, costs: structuredClone(S.costs??{}), ...(backend ? { lock: S.lock ?? '' } : {}) };
+      const snap: Snapshot = { today: cairoToday(), models, archivedModels, skus, archivedSkus, archivedSkuBy, balances: bal(), ...c, colors, sizes, files: structuredClone(S.files ?? []), archivedPickups: structuredClone(S.archivedPickups ?? []), archivedDrafts: structuredClone(S.archivedDrafts ?? []), holds: structuredClone(S.holds ?? []), settles: (S.settles ?? []).map((x) => supplyOnly(structuredClone(x))), recipes: structuredClone(S.recipes ?? []), mkposts: structuredClone(S.mkposts ?? []), mfg: structuredClone(S.mfg ?? []), plan: { cover: S.plan?.cover ?? 14, target: S.plan?.target ?? 30 }, closes: structuredClone(S.closes ?? []), autoClose: S.autoClose ?? true, lastBackup: S.lastBackup ?? null, costs: structuredClone(S.costs??{}), ...(backend ? { lock: S.lock ?? '' } : {}) };
+      cached = { stamp: at, today: snap.today, snap }; return snap;
     },
     async importPickup(i) {
       inWindow(i.date); unlocked(i.date);
@@ -745,19 +752,19 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const r = await fn();
       if (backend && dirty) {
         dirty = false;
-        try { await backend.persist(S); } catch (e) { console.error('[femini] automatic close not saved', e); S = backend.current(); skipAuto = true; try { return await fn(); } finally { skipAuto = false; } }
+        try { await backend.persist(S); } catch (e) { console.error('[femini] automatic close not saved', e); S = backend.current(); stamp++; skipAuto = true; try { return await fn(); } finally { skipAuto = false; } }
       }
       return r;
     });
     return (...args: unknown[]) => serial(async () => {
-      guard(); const before = backend ? null : structuredClone(S); dirty = false;
+      guard(); stamp++; const before = backend ? null : structuredClone(S); dirty = false;
       try {
         const r = await fn(...args);
         if (backend && dirty) { dirty = false; await backend.persist(S); }
         return r;
       } catch (e) {
         dirty = false;
-        S = backend ? backend.current() : localStorage.getItem(KEY) === baseline ? before! : load();
+        S = backend ? backend.current() : localStorage.getItem(KEY) === baseline ? before! : load(); stamp++;
         throw e;
       }
     });

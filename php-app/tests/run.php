@@ -615,5 +615,27 @@ $mfgRows = array_values(array_filter($snapF['coll']['mfg'] ?? [], static fn($r) 
 ok('the factory reads it back as it saved it', $s === 200 && ($mfgRows[0]['row']['status'] ?? '') === 'working', $snapF['coll']['mfg'] ?? null);
 ok('the notice of the day\'s order goes to the factory once', \Femini\Ops\Tick::mfgNotice($mfgDay) >= 1 && \Femini\Ops\Tick::mfgNotice($mfgDay) === 0);
 
+// ================= collections and the day close: the admin's alone (the sheets, their originals, and the right to upload one)
+$stl = ['id' => 'STL-T1', 'date' => $mfgDay, 'source' => 'test', 'by' => 'المدير', 'rows' => [], 'totals' => ['due' => 0]];
+[$s, $j] = $sup->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['settles' => ['up' => [$stl]]]]);
+ok('a supervisor cannot upload a collection sheet (403)', $s === 403, $j);
+[$s, $j] = $admin->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['settles' => ['up' => [$stl]]]]);
+ok('the admin uploads it', $s === 200, $j);
+[$s, $j] = $admin->call('POST', '/api/files', null, ['file' => new CURLFile($tmp . '/pk.csv', 'text/csv', 'تسوية.csv'), 'kind' => 'doc_file', 'owner_type' => 'doc', 'owner_id' => 'STL-T1']);
+$stlFile = $j['file']['id'] ?? 0;
+ok('with its original', $s === 201 && $stlFile > 0, $j);
+[$s, $jA] = $admin->call('GET', '/api/sync/pull?since=0');
+ok('the admin sees the sheet and its file', count($jA['coll']['settles']) >= 1 && in_array($stlFile, array_column($jA['files'], 'id'), true), $jA['coll']['settles']);
+foreach (['supervisor' => $sup, 'packer' => $packer, 'factory' => $factory] as $who => $c) {
+    [$s, $jS] = $c->call('GET', '/api/sync/pull?since=0');
+    ok("$who: no collection sheets and no file of one in the pull", $s === 200 && $jS['coll']['settles'] === [] && !in_array($stlFile, array_column($jS['files'], 'id'), true), $jS['coll']['settles']);
+    [$s] = $c->call('GET', "/api/files/$stlFile");
+    ok("$who: the original cannot be downloaded (404)", $s === 404);
+    [$s, $jL] = $c->call('GET', '/api/files?owner_type=doc&owner_id=STL-T1');
+    ok("$who: and is not listed", $s === 200 && $jL['files'] === [], $jL);
+}
+[$s] = $admin->call('GET', "/api/files/$stlFile");
+ok('the admin downloads it', $s === 200);
+
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);

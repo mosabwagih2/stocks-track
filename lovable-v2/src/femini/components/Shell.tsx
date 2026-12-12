@@ -1,4 +1,5 @@
 import logo from '@/femini/assets/femini-logo.png';
+import { seesCollections } from '@/femini/access';
 import { Notifications } from '@/femini/components/Notifications';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
@@ -88,7 +89,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     document.documentElement.classList.remove('dark');
     try { localStorage.removeItem('femini-theme'); } catch { /* private mode */ }
   }, []);
-  const late = useMemo(() => (d ? lateDays(d.snap, d.today) : null), [d]);   // days that stayed open too long: a dot on التحليلات
+  const late = useMemo(() => (d && seesCollections() ? lateDays(d.snap, d.today) : null), [d]);   // days that stayed open too long: a dot on التحليلات
   const badge: Record<string, number> = {};
   if (d) {
     badge['/orders'] = d.blocked.size;

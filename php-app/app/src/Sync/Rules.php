@@ -225,7 +225,10 @@ final class Rules
                 $this->need('internal');
                 break;
             case 'settles':
-                $this->need('pickup');   // uploaded with the channel's files
+                // collections and the day close are the admin's alone (mirrored in fake-server.ts)
+                if (!Permissions::isAdmin($this->user)) {
+                    throw new HttpError(403, 'forbidden', 'شيتات التحصيل للمدير بس.', ['needs' => 'admin']);
+                }
                 break;
             case 'mfg':
                 // The system makes the day's order from the browser of whoever runs the day (pickup). The factory (mfg) only

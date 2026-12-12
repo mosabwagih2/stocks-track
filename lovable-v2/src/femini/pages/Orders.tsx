@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { seesCollections } from '@/femini/access';
 import { useSearchParams } from '@/femini/router';
 import { Upload, XCircle } from 'lucide-react';
 import { useDerived } from '@/femini/hooks/data';
@@ -23,7 +24,7 @@ import { TicketsPanel } from '@/femini/pages/Tickets';
 
 /** under the status: when the money came, or for how many days it has been out and not collected */
 function statusDate(o: Order, d: Derived) {
-  if (o.status === 'shipped' && !o.returned && !d.collected.has(o.ref) && o.shippedAt) { const n = dayDiff(cairoDay(o.shippedAt), d.today); return <div className="num mt-1 text-[11px] text-muted">اتشحن من {n} يوم</div>; }
+  if (seesCollections() && o.status === 'shipped' && !o.returned && !d.collected.has(o.ref) && o.shippedAt) { const n = dayDiff(cairoDay(o.shippedAt), d.today); return <div className="num mt-1 text-[11px] text-muted">اتشحن من {n} يوم</div>; }
   return null;
 }
 /** the row's tint by state */
@@ -76,7 +77,7 @@ export default function Orders() {
   if (error) return <ErrorBox error={error} />;
   if (isLoading || !d || !counts) return <Spinner />;
   const setF = (v: Filter) => { const p = new URLSearchParams(sp); if (v === 'all') p.delete('f'); else p.set('f', v); setSp(p, { replace: true }); setN(PAGE); };
-  const chips: [Filter, string][] = [['all', 'الأوردرات'], ['wait', 'بانتظار الشحن'], ['blocked', 'متوقف'], ['done', 'مشحون'], ['paid', 'تم التحصيل'], ['returned','مرتجع']];
+  const chips: [Filter, string][] = [['all', 'الأوردرات'], ['wait', 'بانتظار الشحن'], ['blocked', 'متوقف'], ['done', 'مشحون'], ...(seesCollections() ? [['paid', 'تم التحصيل'] as [Filter, string]] : []), ['returned','مرتجع']];
   const pick = (() => {
     const m: Record<string, number> = {}; for (const o of d.open) for (const s of o.lines) m[s] = (m[s] ?? 0) + 1;
     return Object.keys(m).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).map((s) => ({ sku: s, need: m[s], ready: qty(d.snap.balances, s, 'READY') }));
@@ -88,7 +89,7 @@ export default function Orders() {
     <>
       <PageHead title="الأوردرات" sub="البيك أب = الطلب. الشحن (بالإسكان) = ما خرج فعلًا. الفرق بينهما هو الأوردرات المتوقفة.">
         <Button variant="danger" onClick={() => setCancel('')}><XCircle className="size-4" /> إلغاء أوردر</Button>
-        <Button onClick={() => setSettle(true)}><Upload className="size-4" /> رفع شيت التحصيل</Button>
+        {seesCollections() && <Button onClick={() => setSettle(true)}><Upload className="size-4" /> رفع شيت التحصيل</Button>}
         <Button variant="primary" onClick={() => setUpload('pickup')}><Upload className="size-4" /> رفع بيك أب</Button>
         <Button onClick={() => setUpload('scan')}><Upload className="size-4" /> رفع ملف الإسكان</Button>
       </PageHead>
@@ -153,12 +154,12 @@ export default function Orders() {
             {!list.length && <li><Empty>لا توجد أوردرات مطابقة للفلتر.</Empty></li>}
           </ul>
           <div className="max-sm:hidden"><TableWrap>
-            <table className="text-sm"><thead><tr><th className={th + ' w-9'} /><th className={th}>البوليصة</th><th className={th}>تاريخ البيك أب</th><th className={th}>تاريخ التحصيل</th><th className={th}>النوع</th><th className={th}>المحافظة</th><th className={th}>قطع</th><th className={th}>الحالة</th></tr></thead>
+            <table className="text-sm"><thead><tr><th className={th + ' w-9'} /><th className={th}>البوليصة</th><th className={th}>تاريخ البيك أب</th>{seesCollections() && <th className={th}>تاريخ التحصيل</th>}<th className={th}>النوع</th><th className={th}>المحافظة</th><th className={th}>قطع</th><th className={th}>الحالة</th></tr></thead>
               <tbody>
                 {list.slice(0, n).map((o) => (
                   <tr key={o.ref} className={`cursor-pointer hover:bg-lav ${rowTint(o, d)}`} onClick={() => setOrderRef(o.ref)}>
                     <td className={td} onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={sel.has(o.ref)} disabled={o.status !== 'open' || o.unmapped.length > 0} title={o.unmapped.length ? 'فيه أصناف مش متعرّفة؛ صحّحها الأول' : undefined} onChange={() => toggle(o.ref)} aria-label="تحديد" /></td>
-                    <td className={td + ' font-mono'}>{o.ref}</td><td className={td + ' font-mono text-muted whitespace-nowrap'}>{dmy(d.pickupDate.get(o.pickupId)) || '—'}</td><td className={td + ' font-mono whitespace-nowrap'} title={d.collected.get(o.ref) ? `التسوية ${d.collected.get(o.ref)!.stl}` : undefined}>{dmy(d.collected.get(o.ref)?.date) || <span className="text-muted">—</span>}</td>
+                    <td className={td + ' font-mono'}>{o.ref}</td><td className={td + ' font-mono text-muted whitespace-nowrap'}>{dmy(d.pickupDate.get(o.pickupId)) || '—'}</td>{seesCollections() && <td className={td + ' font-mono whitespace-nowrap'} title={d.collected.get(o.ref) ? `التسوية ${d.collected.get(o.ref)!.stl}` : undefined}>{dmy(d.collected.get(o.ref)?.date) || <span className="text-muted">—</span>}</td>}
                     <td className={td}>{o.type === 'exchange' ? <Pill tone="lost">استبدال</Pill> : 'جديد'}</td><td className={td}>{o.gov}</td><td className={td + ' font-mono'}>{o.lines.length}</td><td className={td}><StateCell o={o} d={d} /></td>
                   </tr>
                 ))}

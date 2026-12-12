@@ -1,7 +1,7 @@
 import { logActivity } from '@/femini/components/ActivityReport';
 import { collectedOf } from '@/femini/domain/settle';
 import { expand, marketDemand, marketShippers, marketWindow, scannersOf, type MkShipped, type Recipe } from '@/femini/domain/market';
-import { marketQuery } from './marketSource';
+import { marketQuery, type MarketData } from './marketSource';
 import { lineBase } from '@/femini/domain/constants';
 import { serverEdition } from '@/femini/data';
 import { useCallback, useEffect, useMemo } from 'react';
@@ -19,7 +19,8 @@ export const VELOCITY_DAYS = 7;
 
 function useSnapshot() {
   // server edition: useLiveSync pulls as soon as anyone changes anything; this is only the fallback
-  return useQuery({ queryKey: SNAP_KEY, queryFn: () => repo.snapshot(), staleTime: 3_000, refetchOnWindowFocus: true, refetchInterval: serverEdition ? 60_000 : false });
+  // a page change never pulls (useLiveSync and every action already keep it current), so moving between pages is instant
+  return useQuery({ queryKey: SNAP_KEY, queryFn: () => repo.snapshot(), staleTime: serverEdition ? 30_000 : 15_000, refetchOnMount: !serverEdition, refetchOnWindowFocus: true, refetchInterval: serverEdition ? 60_000 : false });
 }
 
 /** How often an open page asks the server whether anything changed (a few bytes: the revision number only). */
@@ -107,6 +108,20 @@ export function useDerived(): { d: Derived | null; isLoading: boolean; error: un
   const mk = useQuery(marketQuery);
   const d = useMemo<Derived | null>(() => {
     if (!data) return null;
+    // one computation per snapshot, shared by every component (the menu, the page, its sheets): a page change reuses it
+    const hit = derivedCache.get(data);
+    if (hit && hit.today === today && hit.mk === mk.data) return hit.d;
+    const d = computeDerived(data, today, mk.data);
+    derivedCache.set(data, { today, mk: mk.data, d });
+    return d;
+  }, [data, today, mk.data]);
+  return { d, isLoading, error };
+}
+
+const derivedCache = new WeakMap<Snapshot, { today: string; mk: unknown; d: Derived }>();
+
+function computeDerived(data: Snapshot, today: string, mkData: MarketData | undefined): Derived {
+  {
     const skuMap = new Map(data.skus.map((s) => [s.id, s]));
     const modelMap = new Map(data.models.map((m) => [m.code, m]));
     const orderMap = new Map(data.orders.map((o) => [o.ref, o]));
@@ -130,7 +145,7 @@ export function useDerived(): { d: Derived | null; isLoading: boolean; error: un
     // Amazon / noon from the sales sheet, added to the shop's numbers wherever the whole demand counts
     const rateAll: Record<string, number> = { ...velocity }; const openAll: Record<string, number> = { ...demand }; const pullAll: Record<string, number> = { ...pull };
     const recipes = new Map<string, Recipe>((data.recipes ?? []).map((r) => [r.id, r]));
-    const lines = mk.data?.lines ?? [];
+    const lines = mkData?.lines ?? [];
     if (lines.length) {
       const { pieces } = expand(lines, recipes, (id) => skuMap.has(id));
       const dm = marketDemand(pieces, today, 14, addDays(today, -3));
@@ -143,8 +158,7 @@ export function useDerived(): { d: Derived | null; isLoading: boolean; error: un
     const modelOrder = orderModels(data.models.map((m) => m.code), pullAll, stockOf(data.skus, data.balances));
     const { collected, returned: settleReturned } = collectedOf(data.settles ?? []);
     return { snap: data, today, skuMap, modelMap, orderMap, archivedOrders, pickupDate, collected, settleReturned, open, late, blocked, demand, velocity, velocityOK: days >= 3, days, modelsByPull, modelOrder, pull, rateAll, openAll, pullAll, mkOn: lines.length > 0, mkShippers, mkWindow: (a: string, b: string) => marketWindow(lines, a, b) };
-  }, [data, today, mk.data]);
-  return { d, isLoading, error };
+  }
 }
 
 /** Runs a command, refreshes the data, and reports the result as a toast. Safe to call after the caller unmounted (toast undo). */
