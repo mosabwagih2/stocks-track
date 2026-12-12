@@ -343,7 +343,7 @@ function CountSheet({ d, hdr, setHdr, focus }: { d: Derived; hdr: OpHdr; setHdr:
         <Field label="بحث باللون أو المقاس"><input value={q} onChange={(e) => setQ(e.target.value)} /></Field>
       </div>
       <Alert tone="info">العدّ أعمى: الرصيد اللي على السيستم مش بيظهر لحد ما تكشف الفروق. اتعدّ {fmt(counted)} صنف.</Alert>
-      <TableWrap className="max-h-[480px]"><table className="text-sm"><thead><tr><th className={th}>الصنف</th><th className={th}>العدد الفعلي</th>{hdr.reveal && <><th className={th}>على السيستم</th><th className={th}>الفرق</th></>}</tr></thead>
+      <TableWrap maxHeight="480px"><table className="text-sm"><thead><tr><th className={th}>الصنف</th><th className={th}>العدد الفعلي</th>{hdr.reveal && <><th className={th}>على السيستم</th><th className={th}>الفرق</th></>}</tr></thead>
         <tbody>{skus.map((s) => { const has = s.id in cnt; const now = qty(d.snap.balances, s.id, state); const diff = has ? cnt[s.id] - now : 0; return (
           <tr key={s.id} className={has ? 'bg-accent/5' : ''}><td className={td}>{model === FOCUS ? <span className="font-mono">{s.model} · </span> : null}{s.color} · {s.size}</td>
             <td className={td}><input type="number" min={0} value={has ? cnt[s.id] : ''} onChange={(e) => setCnt(s.id, e.target.value)} className="w-24" aria-label={`عدد ${s.color} ${s.size}`} /></td>

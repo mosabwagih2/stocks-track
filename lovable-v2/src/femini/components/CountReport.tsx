@@ -96,7 +96,7 @@ function CountSheet({ d, c, cost, onClose }: { d: Derived; c: CountDoc; cost: (s
         <Chip pressed={f === 'all'} onClick={() => setF('all')}>الكل · {fmt(c.items)}</Chip>
       </div>
       {!rows.length ? <Empty>مفيش أصناف هنا.</Empty> : (
-        <TableWrap className="max-h-[60vh]"><table className="text-sm"><thead><tr>{['الصنف', 'على السيستم', 'اتعدّ', 'الفرق', ...(seesMoney() ? ['القيمة بسعر التوريد'] : [])].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+        <TableWrap maxHeight="60vh"><table className="text-sm"><thead><tr>{['الصنف', 'على السيستم', 'اتعدّ', 'الفرق', ...(seesMoney() ? ['القيمة بسعر التوريد'] : [])].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
           <tbody>{rows.map((l) => <tr key={l.sku}>
             <td className={td}>{skuLabel(d.skuMap, l.sku)}</td><td className={td + ' font-mono tabular-nums'}>{l.system ?? '—'}</td><td className={td + ' font-mono tabular-nums'}>{l.counted ?? '—'}</td>
             <td className={td}>{l.diff === 0 ? <Pill tone="good">مطابق</Pill> : <Pill tone={l.diff < 0 ? 'crit' : 'warn'}>{signed(l.diff)}</Pill>}</td>
