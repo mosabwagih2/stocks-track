@@ -119,7 +119,7 @@ export function Chip({ pressed, onClick, children }: { pressed?: boolean; onClic
 export function Tabs<T extends string>({ value, onChange, tabs, className }: { value: T; onChange: (v: T) => void; tabs: [T, string][]; className?: string }) {
   const { box, pill, ready } = useSlidingPill(value);
   return (
-    <div ref={box} role="tablist" className={cn('relative flex w-fit max-w-full flex-wrap items-center gap-0.5 overflow-x-auto rounded-xl border border-line bg-lav p-1', className ?? 'mb-5')}>
+    <div ref={box} role="tablist" className={cn('relative flex w-fit max-w-full flex-wrap items-center gap-0.5 overflow-x-auto overscroll-x-none rounded-xl border border-line bg-lav p-1', className ?? 'mb-5')}>
       {pill && <span className="contents [&>span]:rounded-lg">{pill}</span>}
       {tabs.map(([v, l]) => (
         <button key={v} role="tab" aria-selected={value === v} data-on={value === v ? '1' : undefined} type="button" onClick={() => onChange(v)}
@@ -140,7 +140,7 @@ export function Empty({ children }: { children: ReactNode }) {
 export function Dot({ className }: { className?: string }) { return <i className={cn('inline-block size-2.5 rounded-full', className)} />; }
 
 export function TableWrap({ children, className, maxHeight }: { children: ReactNode; className?: string; /** a shorter limit than the default: the rows scroll inside */ maxHeight?: string }) {
-  return <div className={cn('max-h-[640px] overflow-auto rounded-xl border border-line bg-surface', className)} style={maxHeight ? { maxHeight } : undefined}>{children}</div>;
+  return <div className={cn('max-h-[640px] overflow-auto overscroll-x-none rounded-xl border border-line bg-surface', className)} style={maxHeight ? { maxHeight } : undefined}>{children}</div>;
 }
 export const th = 'sticky top-0 z-[1] border-b border-line bg-lav/95 px-3 py-2.5 text-start text-xs font-semibold text-muted whitespace-nowrap backdrop-blur';
 export const td = 'border-b border-grid px-3 py-2.5 align-middle';

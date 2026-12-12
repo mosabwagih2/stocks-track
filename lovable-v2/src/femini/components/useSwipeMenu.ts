@@ -2,8 +2,7 @@ import { useEffect, type RefObject } from 'react';
 
 /**
  * Phone only: a finger dragged right → left opens the side menu (it sits on the right, the start edge in Arabic), and a drag
- * left → right on the open menu (or its backdrop) closes it. The menu follows the finger, so a gesture can always be taken
- * back by moving the finger back.
+ * left → right on the open menu (or its backdrop) closes it, with the very animation of the menu button.
  *
  * It must never steal a scroll, so a gesture counts only when:
  *  - the screen is a phone's (under 768px) and no sheet or dialog is open;
@@ -11,13 +10,12 @@ import { useEffect, type RefObject } from 'react';
  *    scroll is left alone for the rest of that touch);
  *  - it does not start on a field, a chart, a slider or an element marked data-no-swipe;
  *  - nothing under the finger scrolls sideways (a wide table, a row of tabs): there it never opens;
- *  - it goes far enough (a quarter of the menu) or is a quick flick; otherwise the menu goes back where it was.
+ *  - it goes 50px that way.
  * It starts anywhere on the screen, not only at the very edge: the phone's own edge gestures (back / forward) keep the edge.
  */
 const LOCK = 12;          // px before deciding sideways or not
 const RATIO = 2;          // sideways must be this many times the vertical movement
-const OPEN_PART = 0.25;   // of the menu's width
-const FLICK = 0.5;        // px per ms
+const GO = 50;            // px sideways that make it a menu swipe
 
 /** a field, a chart, a slider, a dialog or anything marked data-no-swipe: never a menu gesture */
 function blocked(t: EventTarget | null): boolean {
@@ -38,52 +36,29 @@ function scrollsSideways(t: EventTarget | null): boolean {
 export function useSwipeMenu(menu: boolean, setMenu: (v: boolean) => void, nav: RefObject<HTMLElement | null>, backdrop: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const phone = window.matchMedia('(max-width: 767px)');
-    let s: { x: number; y: number; t: number; mode: 'wait' | 'drag' | 'off'; w: number; dx: number; target: EventTarget | null } | null = null;
-    const set = (offset: number | null) => {   // offset: px the menu is pushed out to the right (0 = fully open); null = back to the classes
-      const n = nav.current, b = backdrop.current; if (!n || !b) return;
-      if (offset === null) { n.style.translate = ''; n.style.transition = ''; n.style.visibility = ''; b.style.opacity = ''; b.style.transition = ''; b.style.pointerEvents = ''; return; }
-      n.style.transition = 'none'; b.style.transition = 'none';
-      n.style.visibility = 'visible'; n.style.translate = `${offset}px 0`;
-      b.style.opacity = String(Math.max(0, 1 - offset / s!.w)); b.style.pointerEvents = 'auto';
-    };
+    let s: { x: number; y: number; mode: 'wait' | 'off' } | null = null;
     const start = (e: TouchEvent) => {
       s = null;
       if (!phone.matches || e.touches.length !== 1 || document.querySelector('[aria-modal="true"]')) return;
       const target = e.target as HTMLElement | null;
       if (!menu && (blocked(target) || scrollsSideways(target))) return;   // where the page scrolls sideways, sideways is the scroll
       if (menu && !(nav.current?.contains(target) || backdrop.current?.contains(target))) return;
-      const w = nav.current?.offsetWidth ?? 288;
-      s = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), mode: 'wait', w, dx: 0, target };
+      s = { x: e.touches[0].clientX, y: e.touches[0].clientY, mode: 'wait' };
     };
     const move = (e: TouchEvent) => {
       if (!s || s.mode === 'off') return;
       const dx = e.touches[0].clientX - s.x, dy = e.touches[0].clientY - s.y;
-      if (s.mode === 'wait') {
-        if (Math.abs(dx) < LOCK && Math.abs(dy) < LOCK) return;
-        // opening wants the finger going left (dx < 0); closing, going right
-        const right = menu ? dx > 0 : dx < 0;
-        if (!right || Math.abs(dx) < RATIO * Math.abs(dy)) { s.mode = 'off'; return; }
-
-        s.mode = 'drag'; s.x = e.touches[0].clientX; s.t = Date.now();   // start following from here: no jump
-        return;
-      }
-      e.preventDefault();   // dragging the menu: the page does not scroll under the finger
-      s.dx = e.touches[0].clientX - s.x;
-      set(menu ? Math.min(s.w, Math.max(0, s.dx)) : Math.max(0, s.w + Math.min(0, s.dx)));
+      if (Math.abs(dx) < LOCK && Math.abs(dy) < LOCK) return;
+      // opening wants the finger going left (dx < 0); closing, going right; and clearly sideways, else it is a scroll
+      const right = menu ? dx > 0 : dx < 0;
+      if (!right || Math.abs(dx) < RATIO * Math.abs(dy)) { s.mode = 'off'; return; }
+      if (Math.abs(dx) < GO) return;
+      // far enough: the menu opens (or closes) exactly as the menu button does it, with the same animation
+      s.mode = 'off'; setMenu(!menu);
     };
-    const end = () => {
-      if (!s || s.mode !== 'drag') { s = null; return; }
-      const went = Math.abs(s.dx); const fast = went / Math.max(1, Date.now() - s.t) > FLICK && went > 30;
-      const done = went > s.w * OPEN_PART || fast;
-      const n = nav.current, b = backdrop.current;
-      if (n && b) { n.style.transition = ''; b.style.transition = ''; }
-      // the new state first, then the hand lets go: it animates from where the finger left it (no flash back)
-      if (done) setMenu(!menu);
-      requestAnimationFrame(() => requestAnimationFrame(() => set(null)));
-      s = null;
-    };
+    const end = () => { s = null; };
     addEventListener('touchstart', start, { passive: true });
-    addEventListener('touchmove', move, { passive: false });
+    addEventListener('touchmove', move, { passive: true });
     addEventListener('touchend', end, { passive: true });
     addEventListener('touchcancel', end, { passive: true });
     return () => { removeEventListener('touchstart', start); removeEventListener('touchmove', move); removeEventListener('touchend', end); removeEventListener('touchcancel', end); };
