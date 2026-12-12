@@ -73,7 +73,7 @@ export function Kpi({ label, value, sub, tone, onClick, children }: { label: str
 }
 
 export function Alert({ tone = 'neutral', children, className }: { tone?: Tone; children: ReactNode; className?: string }) {
-  return <div className={cn('rounded-xl border px-4 py-3 text-sm', toneCls[tone], className)}>{children}</div>;
+  return <div className={cn('fade-up rounded-xl border px-4 py-3 text-sm', toneCls[tone], className)}>{children}</div>;
 }
 
 export function Seg<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; options: [T, string][]; label?: string }) {
@@ -139,7 +139,7 @@ export function Sheet({ title, onClose, children, wide, footer }: { title: React
   }, []);
   return createPortal(
     <>
-      <div className="fixed inset-0 z-40 bg-ink/40 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="backdrop-in fixed inset-0 z-40 bg-ink/40 backdrop-blur-[2px]" onClick={onClose} />
       <aside ref={ref} role="dialog" aria-modal="true" aria-labelledby={id} dir="rtl"
         className={cn('sheet-in fixed inset-y-0 left-0 z-50 flex w-full flex-col border-e border-line bg-page shadow-pop max-md:top-[6%] max-md:rounded-t-3xl', wide ? 'md:w-[720px]' : 'md:w-[580px]')}>
         <header className="flex shrink-0 items-center gap-2 border-b border-line bg-surface px-5 py-4 max-md:rounded-t-3xl">

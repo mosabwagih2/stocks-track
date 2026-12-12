@@ -254,7 +254,24 @@
 }
 @keyframes sheet-in { from { transform: translateX(-28px); opacity: .3; } to { transform: none; opacity: 1; } }
 @keyframes fade-up { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .sheet-in, .fade-up { animation: none; } }
+/* Motion, kept quiet: short (≤ 220ms), small distances, one easing; nothing loops, nothing moves twice. */
+@utility backdrop-in { animation: backdrop-in 0.18s ease-out both; }
+@utility pop-in { animation: pop-in 0.18s cubic-bezier(.2,.8,.2,1); }
+@utility toast-out { animation: toast-out 0.16s ease-in both; }
+@keyframes backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sheet-up { from { transform: translateY(24px); opacity: .4; } to { transform: none; opacity: 1; } }
+@keyframes pop-in { from { transform: scale(.8); opacity: .4; } to { transform: none; opacity: 1; } }
+@keyframes toast-out { to { transform: translateY(6px); opacity: 0; } }
+/* on a phone the sheet comes up from the bottom, where it sits */
+@media (max-width: 767px) { .sheet-in { animation-name: sheet-up; } }
+/* cards of one page come in one after the other, the first six only (30ms apart: felt, not watched) */
+.fade-up:nth-child(2) { animation-delay: 30ms; } .fade-up:nth-child(3) { animation-delay: 60ms; } .fade-up:nth-child(4) { animation-delay: 90ms; }
+.fade-up:nth-child(5) { animation-delay: 120ms; } .fade-up:nth-child(6) { animation-delay: 150ms; }
+tbody tr { transition: background-color .12s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .sheet-in, .fade-up, .backdrop-in, .pop-in, .toast-out { animation: none !important; }
+  tbody tr, button { transition: none !important; }
+}
 
 .recharts-wrapper { direction: ltr; }
 .recharts-tooltip-wrapper { direction: rtl; }

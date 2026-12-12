@@ -123,7 +123,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             <Icon className="size-[18px] shrink-0" strokeWidth={1.8} />
             <span className={mini ? 'md:sr-only' : ''}>{label}</span>
             {to === '/insights' && late ? <LateDot level={late.level} late={late.late} className={`ms-auto ${mini ? 'md:absolute md:end-2 md:top-1.5' : ''}`} /> : null}
-            {badge[to] ? <span className={`ms-auto rounded-full bg-scrap px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-on-accent ${mini ? 'md:absolute md:end-1 md:top-0.5' : ''}`}>{badge[to]}</span> : null}
+            {badge[to] ? <span key={badge[to]} className={`pop-in ms-auto rounded-full bg-scrap px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-on-accent ${mini ? 'md:absolute md:end-1 md:top-0.5' : ''}`}>{badge[to]}</span> : null}
           </Link>
         ))}
         <div className="flex-1" />
