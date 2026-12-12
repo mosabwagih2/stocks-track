@@ -16,7 +16,7 @@ const skus = seed.skus.slice(0, 4).map((k) => k.id);
 const boot = (): Boot => ({
   rev: 1, csrf: 'x', user: ADMIN, files: [],
   state: { v: 3, moves: skus.map((sku, i) => ({ id: i + 1, t: Date.parse(`${addDays(T, -10)}T08:00:00Z`), date: addDays(T, -10), sku, q: 20, from: 'EXT_OPEN', to: 'READY', type: 'OPN', doc: 'OPN-0001', by: 'النظام' })), mid: skus.length + 1, docs: [], did: 1, seq: {}, pickups: [], orders: [], emps: [], sup: { log: [], items: [], eid: 1 }, st: {}, costs: {}, alias: {}, img: {}, cat: { skus: seed.skus.slice(0, 4), models: [], archived: {}, names: {}, colors: [], sizes: [] }, lock: '', bk: null, shops: [], closes: [], archPk: [{ p: { id: 'P1', label: 'ب', date: addDays(T, -5), channel: 'VENDOOR', src: 'old.xlsx' }, by: 'النظام', at: '2026-01-01T00:00:00Z', fresh: 'fresh-x', orders: [
-    { ref: 'A1', wb: '9A1', st: 'done', lines: [skus[0]], pk: 'P1', sc: { by: 'x', at: 1, doc: 'SCN-0001', date: addDays(T, -5) }, bad: [] },
+    { ref: 'A1', wb: '9A1', st: 'done', lines: [skus[0]], pk: 'P1', sc: { by: 'x', doc: 'SCN-0001', date: addDays(T, -5) }, bad: [] },   // written without its time: must still open
     { ref: 'A2', wb: '9A2', st: 'done', lines: [skus[1]], pk: 'P1', sc: { by: 'x', at: 1, doc: 'SCN-0001', date: addDays(T, -5) }, rt: { doc: 'RTN-0009', date: addDays(T, -2), exp: 1 }, bad: [] }] }], archDocs: [], oldOrd: [], holds: [], settles: [], mkrec: [], mkpost: [], mfg: [] } as never,
 });
 const as = (b: Boot, u: FakeUser) => { const srv = createFakeServer(b, u); setActor(u.name); return { srv, r: createMemoryRepo(createServerBackend(srv.bootNow(), srv.transport)) }; };

@@ -82,7 +82,13 @@ export function mirrorFromBoot(b: Boot): Mirror {
 
 // ------------------------------------------------------------------ helpers
 
-const iso = (ms: unknown): string => new Date(typeof ms === 'number' ? ms : Date.parse(String(ms))).toISOString();
+/** A stored time as ISO. Never throws: a row written without its time (or with a broken one) takes its day at 10:00 (Cairo
+ * noon), or 2000-01-01, so one bad row can never stop every page from opening. */
+const iso = (ms: unknown, day?: unknown): string => {
+  const t = typeof ms === 'number' ? ms : typeof ms === 'string' && /^\d+$/.test(ms) ? Number(ms) : Date.parse(String(ms));
+  if (Number.isFinite(t) && Math.abs(t) < 8.64e15) return new Date(t).toISOString();
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(day ?? '')) ? `${day}T10:00:00.000Z` : '2000-01-01T10:00:00.000Z';
+};
 const ms = (s: string | null | undefined): number => (s ? Date.parse(s) : Date.now());
 const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
 const same = (a: unknown, b: unknown) => canon(a) === canon(b);
@@ -108,8 +114,8 @@ function orderL(o: Row): Order {
     ref: String(o.ref), waybill: String(o.wb ?? ''), type: String(o.type ?? '').includes('استبدال') ? 'exchange' : 'new', gov: String(o.gov ?? ''), total: Number(o.total) || 0,
     lines: Array.isArray(o.lines) ? o.lines.slice() : [], unmapped: Array.isArray(o.bad) ? structuredClone(o.bad) : [], pickupId: String(o.pk ?? ''),
     status: o.st === 'done' ? 'shipped' : o.st === 'cx' ? 'cancelled' : 'open',
-    shippedBy: sc ? String(sc.by ?? '') : null, shippedAt: sc ? iso(sc.at) : null, shipDoc: sc ? String(sc.doc ?? '') : null,
-    cancel: cx ? { at: iso(cx.at), by: String(cx.by ?? ''), reason: String(cx.reason ?? ''), was: cx.was === 'done' ? 'shipped' : 'open', returned: !!cx.returned, doc: cx.doc ? String(cx.doc) : null, attachment: `documents/cancel-${String(o.ref)}.jpg` } : null,
+    shippedBy: sc ? String(sc.by ?? '') : null, shippedAt: sc ? iso(sc.at, sc.date) : null, shipDoc: sc ? String(sc.doc ?? '') : null,
+    cancel: cx ? { at: iso(cx.at, cx.date), by: String(cx.by ?? ''), reason: String(cx.reason ?? ''), was: cx.was === 'done' ? 'shipped' : 'open', returned: !!cx.returned, doc: cx.doc ? String(cx.doc) : null, attachment: `documents/cancel-${String(o.ref)}.jpg` } : null,
     returned: rt ? { doc: String(rt.doc ?? ''), at: `${rt.date}T10:00:00.000Z` } : null,
   };
 }
