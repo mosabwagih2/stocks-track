@@ -5,6 +5,7 @@ import { buildMfg, canMakeMfg, useMfgProgress } from '@/femini/hooks/mfg';
 import { repo } from '@/femini/data';
 import { can } from '@/femini/data/cpanel/ops';
 import { PageHead } from '@/femini/components/PageHead';
+import { PlanCard } from '@/femini/components/PlanCard';
 import { Alert, Button, Card, Empty, Kpi, Pill, Tabs, TableWrap, Tip, th, td } from '@/femini/components/ui';
 import { perDay } from '@/femini/components/RateTip';
 import { ErrorBox } from '@/femini/components/shared';
@@ -201,6 +202,8 @@ export default function Mfg() {
         {maker ? <Kpi label="الأيام" value={<Tip tip={`${d.snap.plan.cover}: الصنف يبقى ناقص لو الفاضل منه يكفي أقل من كده بسرعة السحب. ${d.snap.plan.target}: الكمية اللي بتتطلب تكفّي كام يوم. بيتغيّروا من الإعدادات ‹ النواقص والتصنيع.`}>{`${d.snap.plan.cover} / ${d.snap.plan.target}`}</Tip>} sub="ناقص لو يكفي أقل من · يكفّي كام يوم (الإعدادات)" />
           : <Kpi label="أوردرات مفتوحة" value={fmt(openOrders.length)} sub="لسه فيها قطع ما اتسلّمتش" />}
       </div>
+
+      {can('settings') && <div className="mb-4 print:hidden"><PlanCard mfg /></div>}
 
       {!orders.length ? <Card><Empty>{maker ? 'لسه مفيش أوردرات تصنيع. أول أوردر بيتعمل لوحده بعد بيك أب النهارده، أو اضغط «اعمل أوردر النهارده».' : 'لسه مفيش أوردرات تصنيع.'}</Empty></Card> : <>
         <Tabs value={tab} onChange={setTab} className="mb-4 print:hidden" tabs={[['day', 'أوردر كل يوم'], ['owed', `المطلوب من المصنع كله (${fmt(owedPcs)})`]]} />
