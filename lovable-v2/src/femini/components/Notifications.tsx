@@ -22,6 +22,9 @@ export function Notifications() {
   const unread = srv.data?.unread ?? 0;
   const urgent = alerts.filter((a) => a.level === 'crit').length;
   const important = alerts.filter((a) => a.level !== 'info').length + unread;
+  // a new notice: the bell swings once and its dot sends a ring out (not on the first load, never in a loop)
+  const prev = useRef<number | null>(null); const [ring, setRing] = useState(0);
+  useEffect(() => { if (prev.current !== null && important > prev.current) setRing((n) => n + 1); prev.current = important; }, [important]);
   const markSeen = () => { if (unread) void opsApi<NoticeList>('POST', '/api/notices', {}).then(() => srv.set({ list: notices, unread: 0 }))   /* keep the new ones highlighted until the next check */.catch(() => {}); };
   useEffect(() => {
     if (!open) return;
@@ -36,8 +39,8 @@ export function Notifications() {
     <div ref={box} className="relative">
       <button type="button" onClick={() => setOpen((x) => { if (!x) markSeen(); return !x; })} aria-expanded={open} aria-label={important ? `التنبيهات: ${important}` : 'التنبيهات'}
         className="relative grid size-10 place-items-center rounded-xl border border-line bg-surface text-ink transition hover:bg-lav">
-        <Bell className="size-5" strokeWidth={1.8} />
-        {important > 0 && <span className={cn('absolute -end-1 -top-1 min-w-5 rounded-full px-1 py-0.5 text-center font-mono text-[10px] leading-none font-semibold text-on-accent', urgent ? 'bg-crit' : 'bg-warn')}>{important}</span>}
+        <Bell key={`b${ring}`} className={cn('size-5', ring > 0 && 'bell-swing')} strokeWidth={1.8} />
+        {important > 0 && <span key={`d${ring}`} className={cn(ring > 0 && 'ring-out', 'absolute -end-1 -top-1 min-w-5 rounded-full px-1 py-0.5 text-center font-mono text-[10px] leading-none font-semibold text-on-accent', urgent ? 'bg-crit' : 'bg-warn')}>{important}</span>}
       </button>
       {open && (
         <div role="dialog" aria-label="التنبيهات" className="absolute end-0 top-full z-40 mt-2 w-[min(92vw,380px)] rounded-2xl border border-line bg-surface p-3 shadow-xl">

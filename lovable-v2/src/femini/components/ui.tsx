@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X, ChevronLeft } from 'lucide-react';
 import { cn } from '@/femini/cn';
@@ -26,7 +26,7 @@ export function Button({ variant = 'default', size = 'md', className, ...p }: Bt
       type="button"
       {...p}
       className={cn(
-        'inline-flex items-center justify-center gap-2 rounded-[10px] border font-medium whitespace-nowrap transition-all duration-150 active:scale-[.97] disabled:opacity-45 disabled:pointer-events-none',
+        'inline-flex items-center justify-center gap-2 rounded-[10px] border font-medium whitespace-nowrap transition-all duration-200 ease-[cubic-bezier(.34,1.56,.64,1)] active:scale-[.95] active:duration-100 active:ease-out disabled:opacity-45 disabled:pointer-events-none',
         size === 'md' ? 'h-9 px-3.5 text-sm' : 'h-7 px-2.5 text-[13px]',
         variant === 'primary' && 'border-accent bg-accent text-on-accent shadow-card hover:brightness-110',
         variant === 'default' && 'border-line2 bg-surface text-ink hover:border-accent/60 hover:bg-lav',
@@ -68,7 +68,7 @@ export function Kpi({ label, value, sub, tone, onClick, children }: { label: str
   );
   const cls = 'group relative grid content-start overflow-hidden rounded-2xl border border-line bg-surface px-4 py-3.5 text-start shadow-card transition';
   return onClick
-    ? <button type="button" onClick={onClick} className={cn(cls, 'w-full cursor-pointer hover:-translate-y-0.5 hover:border-accent/50')}>{body}</button>
+    ? <button type="button" onClick={onClick} className={cn(cls, 'w-full cursor-pointer transition duration-200 ease-out hover:-translate-y-0.5 hover:border-accent/50 hover:shadow-md')}>{body}</button>
     : <div className={cls}>{body}</div>;
 }
 
@@ -76,12 +76,36 @@ export function Alert({ tone = 'neutral', children, className }: { tone?: Tone; 
   return <div className={cn('fade-up rounded-xl border px-4 py-3 text-sm', toneCls[tone], className)}>{children}</div>;
 }
 
+
+/**
+ * The selected tab's pill slides to the tab picked (300ms, a light spring) instead of jumping. The buttons stay as they were;
+ * the pill is drawn under them, measured from the selected one (data-on). The first placement does not animate.
+ */
+function useSlidingPill(active: string) {
+  const box = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ x: number; y: number; w: number; h: number; moved: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const el = box.current; if (!el) return;
+    const place = () => {
+      const b = el.querySelector<HTMLElement>('[data-on="1"]');
+      setPos((p) => (b ? { x: b.offsetLeft, y: b.offsetTop, w: b.offsetWidth, h: b.offsetHeight, moved: !!p } : null));
+    };
+    place();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(place); ro.observe(el); return () => ro.disconnect();
+  }, [active]);
+  const pill = pos ? <span aria-hidden className={cn('pointer-events-none absolute z-0 bg-surface shadow-card motion-reduce:transition-none', pos.moved && 'transition-all duration-300 ease-[cubic-bezier(.34,1.3,.64,1)]')} style={{ left: pos.x, top: pos.y, width: pos.w, height: pos.h }} /> : null;
+  return { box, pill, ready: !!pos };
+}
+
 export function Seg<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; options: [T, string][]; label?: string }) {
+  const { box, pill, ready } = useSlidingPill(value);
   return (
-    <div role="group" aria-label={label} className="inline-flex gap-0.5 rounded-xl border border-line bg-lav p-0.5">
+    <div ref={box} role="group" aria-label={label} className="relative inline-flex gap-0.5 rounded-xl border border-line bg-lav p-0.5">
+      {pill && <span className="contents [&>span]:rounded-[10px]">{pill}</span>}
       {options.map(([v, l]) => (
-        <button key={v} type="button" aria-pressed={value === v} onClick={() => onChange(v)}
-          className={cn('rounded-[10px] px-3 py-1.5 text-[13px] font-medium transition', value === v ? 'bg-surface text-ink shadow-card' : 'text-muted hover:text-ink')}>{l}</button>
+        <button key={v} type="button" aria-pressed={value === v} data-on={value === v ? '1' : undefined} onClick={() => onChange(v)}
+          className={cn('relative z-10 rounded-[10px] px-3 py-1.5 text-[13px] font-medium transition', value === v ? cn('text-ink', !ready && 'bg-surface shadow-card') : 'text-muted hover:text-ink')}>{l}</button>
       ))}
     </div>
   );
@@ -93,11 +117,13 @@ export function Chip({ pressed, onClick, children }: { pressed?: boolean; onClic
 }
 
 export function Tabs<T extends string>({ value, onChange, tabs, className }: { value: T; onChange: (v: T) => void; tabs: [T, string][]; className?: string }) {
+  const { box, pill, ready } = useSlidingPill(value);
   return (
-    <div role="tablist" className={cn('flex w-fit max-w-full flex-wrap items-center gap-0.5 overflow-x-auto rounded-xl border border-line bg-lav p-1', className ?? 'mb-5')}>
+    <div ref={box} role="tablist" className={cn('relative flex w-fit max-w-full flex-wrap items-center gap-0.5 overflow-x-auto rounded-xl border border-line bg-lav p-1', className ?? 'mb-5')}>
+      {pill && <span className="contents [&>span]:rounded-lg">{pill}</span>}
       {tabs.map(([v, l]) => (
-        <button key={v} role="tab" aria-selected={value === v} type="button" onClick={() => onChange(v)}
-          className={cn('rounded-lg px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition', value === v ? 'bg-surface text-ink shadow-card' : 'text-muted hover:text-ink')}>{l}</button>
+        <button key={v} role="tab" aria-selected={value === v} data-on={value === v ? '1' : undefined} type="button" onClick={() => onChange(v)}
+          className={cn('relative z-10 rounded-lg px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition', value === v ? cn('text-ink', !ready && 'bg-surface shadow-card') : 'text-muted hover:text-ink')}>{l}</button>
       ))}
     </div>
   );
@@ -176,11 +202,11 @@ export function Sheet({ title, onClose, children, wide, footer }: { title: React
 export function Tip({ tip, children, className }: { tip?: ReactNode; children: ReactNode; className?: string }) {
   if (!tip) return <>{children}</>;
   return (
-    <T.Provider delayDuration={120} skipDelayDuration={60}>
+    <T.Provider delayDuration={300} skipDelayDuration={100}>
       <T.Root>
         <T.Trigger asChild><span tabIndex={0} className={cn('cursor-help print:no-underline underline decoration-muted/50 decoration-dotted underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-accent', className)}>{children}</span></T.Trigger>
         <T.Portal>
-          <T.Content side="top" sideOffset={6} collisionPadding={10} className="z-[200] max-w-[22rem] rounded-lg border border-line bg-surface px-3 py-2 text-start text-xs font-normal leading-relaxed whitespace-normal text-ink shadow-xl" dir="rtl">
+          <T.Content side="top" sideOffset={6} collisionPadding={10} className="tip-in z-[200] max-w-[22rem] rounded-lg border border-line bg-surface px-3 py-2 text-start text-xs font-normal leading-relaxed whitespace-normal text-ink shadow-xl" dir="rtl">
             {tip}<T.Arrow className="fill-[var(--line,#ddd)]" />
           </T.Content>
         </T.Portal>

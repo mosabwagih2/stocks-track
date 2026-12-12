@@ -247,21 +247,35 @@
   padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
 }
 @utility sheet-in {
-  animation: sheet-in 0.22s cubic-bezier(.2,.8,.2,1);
+  animation: sheet-in 0.3s cubic-bezier(.2,.8,.2,1);
 }
 @utility fade-up {
   animation: fade-up 0.35s cubic-bezier(.2,.8,.2,1) both;
 }
 @keyframes sheet-in { from { transform: translateX(-28px); opacity: .3; } to { transform: none; opacity: 1; } }
 @keyframes fade-up { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
-/* Motion, kept quiet: short (≤ 220ms), small distances, one easing; nothing loops, nothing moves twice. */
+/* Motion, kept quiet: short (≤ 300ms), small distances, one easing; nothing loops, nothing moves twice. */
 @utility backdrop-in { animation: backdrop-in 0.18s ease-out both; }
 @utility pop-in { animation: pop-in 0.18s cubic-bezier(.2,.8,.2,1); }
 @utility toast-out { animation: toast-out 0.16s ease-in both; }
 @keyframes backdrop-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes sheet-up { from { transform: translateY(24px); opacity: .4; } to { transform: none; opacity: 1; } }
 @keyframes pop-in { from { transform: scale(.8); opacity: .4; } to { transform: none; opacity: 1; } }
-@keyframes toast-out { to { transform: translateY(6px); opacity: 0; } }
+@keyframes toast-out { to { transform: translateY(16px); opacity: 0; } }
+/* a toast rises from the bottom with a slight overshoot */
+@utility toast-in { animation: toast-in 0.3s cubic-bezier(.34,1.4,.64,1) both; }
+@keyframes toast-in { from { transform: translateY(18px); opacity: 0; } to { transform: none; opacity: 1; } }
+/* a tooltip: fades in and rises 4px */
+@keyframes tip-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.tip-in[data-state="delayed-open"], .tip-in[data-state="instant-open"] { animation: tip-in .15s ease-out; }
+/* the bell swings once when a new notice arrives, its dot sends one ring out */
+@utility bell-swing { animation: bell-swing .6s ease-in-out; transform-origin: 50% 10%; }
+@keyframes bell-swing { 20% { transform: rotate(14deg); } 40% { transform: rotate(-10deg); } 60% { transform: rotate(6deg); } 80% { transform: rotate(-3deg); } }
+@utility ring-out { animation: ring-out 1.2s ease-out 2; }
+@keyframes ring-out { from { box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-scrap, #e5484d) 55%, transparent); } to { box-shadow: 0 0 0 9px transparent; } }
+/* a wrong value: the field shakes once */
+@utility shake { animation: shake .4s ease-in-out; }
+@keyframes shake { 20% { transform: translateX(-10px); } 40% { transform: translateX(9px); } 60% { transform: translateX(-7px); } 80% { transform: translateX(5px); } 90% { transform: translateX(-2px); } }
 /* on a phone the sheet comes up from the bottom, where it sits */
 @media (max-width: 767px) { .sheet-in { animation-name: sheet-up; } }
 /* cards of one page come in one after the other, the first six only (30ms apart: felt, not watched) */
@@ -269,7 +283,7 @@
 .fade-up:nth-child(5) { animation-delay: 120ms; } .fade-up:nth-child(6) { animation-delay: 150ms; }
 tbody tr { transition: background-color .12s ease; }
 @media (prefers-reduced-motion: reduce) {
-  .sheet-in, .fade-up, .backdrop-in, .pop-in, .toast-out { animation: none !important; }
+  .sheet-in, .fade-up, .backdrop-in, .pop-in, .toast-out, .toast-in, .tip-in, .bell-swing, .ring-out, .shake { animation: none !important; }
   tbody tr, button { transition: none !important; }
 }
 
