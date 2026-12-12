@@ -142,20 +142,35 @@ export function UsersCard({ isAdmin }: { isAdmin: boolean }) {
 /** A complete copy of the server data, downloaded to this computer as one file: every move, order, document, pickup,
  * setting and the catalog, the users list, and the attached files themselves (photos and original sheets).
  * Same shape as the original app's backup (femini-stock v3), so php-app/tools/import_backup.php can restore it. */
+/** A request that survives the host's hiccups: a dropped connection or a refusal (429 / 5xx, or the host's "one moment"
+ * check) is tried again after a short wait, up to 4 times. Null when it still fails. */
+async function fetchRetry(url: string): Promise<Response | null> {
+  for (let i = 0; i < 4; i++) {
+    try {
+      const r = await fetch(url, { credentials: 'same-origin' });
+      if (r.ok || r.status === 404 || r.status === 403 || r.status === 401) return r;
+    } catch { /* network: try again */ }
+    await new Promise((ok) => setTimeout(ok, 600 * 2 ** i));
+  }
+  return null;
+}
+
 export function BackupCard({ canUsers }: { canUsers: boolean }) {
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
   const run = async () => {
     setBusy(true); setErr(''); setMsg('بجيب البيانات من السيرفر…');
     try {
-      const pr = await fetch('/api/sync/pull?since=0', { credentials: 'same-origin' }); if (!pr.ok) throw new Error('مقدرتش أجيب البيانات من السيرفر.');
+      const pr = await fetchRetry('/api/sync/pull?since=0'); if (!pr?.ok) throw new Error('مقدرتش أوصل للسيرفر. اتأكد من النت وجرّب تاني.');
       const pull = await pr.json();
       // every file the server keeps (admin: also originals later replaced on the same sheet), oldest first
-      const all = await fetch('/api/files?all=1', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-      const files = (Array.isArray(all?.files) ? all.files : server()?.files() ?? []) as { id: number }[]; const photos: Record<string, string> = {}; const fileList: unknown[] = [];
+      const all = await fetchRetry('/api/files?all=1').then((r) => (r?.ok ? r.json() : null)).catch(() => null);
+      const files = (Array.isArray(all?.files) ? all.files : server()?.files() ?? []) as { id: number }[]; const photos: Record<string, string> = {}; const fileList: unknown[] = []; let missed = 0;
       for (let i = 0; i < files.length; i++) {
         const f = files[i]; setMsg(`بنزّل الملفات ${i + 1} من ${files.length}…`);
-        const r = await fetch(`/api/files/${f.id}`, { credentials: 'same-origin' }); if (!r.ok) continue;
-        const b = await r.blob(); const data = await new Promise<string>((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.onerror = () => no(fr.error); fr.readAsDataURL(b); });
+        const r = await fetchRetry(`/api/files/${f.id}`); if (!r?.ok) { missed++; continue; }
+        let data: string;
+        try { const b = await r.blob(); data = await new Promise<string>((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.onerror = () => no(fr.error); fr.readAsDataURL(b); }); }
+        catch { missed++; continue; }   // cut off half way: the rest still comes
         photos[`f${f.id}`] = data; fileList.push({ ...f, data: `f${f.id}` });
       }
       const users = canUsers ? await fetch('/api/users', { credentials: 'same-origin' }).then((r) => r.json()).catch(() => null) : null;
@@ -164,7 +179,8 @@ export function BackupCard({ canUsers }: { canUsers: boolean }) {
       downloadBlob(new Blob([JSON.stringify(backup)], { type: 'application/json' }), `femini-backup-${day}.json`);
       const n = (pull.moves ?? []).length;
       setMsg(`اتنزّلت النسخة: ${n.toLocaleString('en')} حركة، ${(backup.state.orders as unknown[]).length.toLocaleString('en')} أوردر، ${fileList.length} ملف.`);
-    } catch (e) { setErr((e as Error).message); setMsg(''); } finally { setBusy(false); }
+      if (missed) setErr(`${missed} ملف ما نزلش (السيرفر ما ردّش عليهم). النسخة اتنزّلت من غيرهم؛ جرّب تاني بعد شوية لو محتاجهم.`);
+    } catch (e) { const m = (e as Error).message; setErr(/failed to fetch|network/i.test(m) ? 'النت أو السيرفر قطع في النص. جرّب تاني.' : m); setMsg(''); } finally { setBusy(false); }
   };
   return (
     <Card title="النسخة الاحتياطية">
