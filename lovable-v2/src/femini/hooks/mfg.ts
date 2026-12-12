@@ -28,6 +28,9 @@ export const isFactoryOnly = () => serverEdition && !isAdminUser() && (me()?.per
 /** Whoever may upload pickups may make (and remake) the day's order; the factory only reads it. Server edition only. */
 export const canMakeMfg = () => serverEdition && can('pickup');
 
+/** A remade order keeps the pickups it was made after when the day has none of its own. */
+export const withPickups = (o: MfgOrder, cur: MfgOrder | undefined): MfgOrder => (cur && !o.pickups.length ? { ...o, pickups: cur.pickups } : o);
+
 /** sku:qty of an order's lines, to tell whether a fresh plan differs from what was saved */
 export const mfgSig = (lines: MfgOrder['lines']) => lines.map((l) => `${l.sku}:${l.qty}`).sort().join(',');
 
@@ -45,14 +48,17 @@ export function useMfgAuto(d: Derived | null) {
   const busy = useRef(false); const tried = useRef('');
   const ready = !!d && !mk.isLoading && canMakeMfg();
   const hasPickup = !!d && d.snap.pickups.some((p) => p.date === d.today);
-  const plan = useMemo(() => (d && ready && hasPickup ? buildMfg(d) : null), [d, ready, hasPickup]);
   const cur = d?.snap.mfg.find((o) => o.id === mfgId(d.today));
-  const want = plan ? mfgSig(plan.lines) : '';
-  const key = plan ? `${plan.day}|${want}|${cur?.status ?? '-'}|${cur ? mfgSig(cur.lines) : ''}` : '';
+  // a new order waits for the day's pickup; one that is already there (made by hand, or the pickup is dated another day)
+  // is kept current all the same, so a change of the days reaches it
+  const plan = useMemo(() => (d && ready && (hasPickup || !!cur) ? withPickups(buildMfg(d), cur) : null), [d, ready, hasPickup, cur]);
+  const want = plan ? `${mfgSig(plan.lines)}|${plan.cover}/${plan.target}` : '';
+  const have = cur ? `${mfgSig(cur.lines)}|${cur.cover}/${cur.target}` : '';
+  const key = plan ? `${plan.day}|${want}|${cur?.status ?? '-'}|${have}` : '';
   useEffect(() => {
     if (!plan || !d || busy.current || tried.current === key) return;
     if (cur) {
-      if (mfgSig(cur.lines) === want) return;   // already what the plan says
+      if (have === want) return;   // already what the plan says (lines and days)
       const got = mfgProgress(d.snap.mfg, receiptsByDay(d.snap.moves)).sum[cur.id]?.got ?? 0;
       if (!canRemake(cur, d.today, got)) return;   // the factory started it: it stays as it is, tomorrow's order catches up
     }
