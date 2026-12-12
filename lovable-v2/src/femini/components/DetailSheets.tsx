@@ -4,11 +4,13 @@ import type { Order } from '@/femini/domain/types';
 import { skuLabel } from '@/femini/domain/orders';
 import { qty } from '@/femini/domain/ledger';
 import { fmt } from '@/femini/cn';
-import { Button, Chip, Empty, Kpi, Sheet, TableWrap, Tabs, th, td } from './ui';
+import { Button, Chip, Empty, Kpi, Sheet, TableWrap, Tabs, Tip, th, td } from './ui';
 import { LOCS, LOC_AR } from '@/femini/domain/constants';
 import { OrderPill } from './shared';
 import { OrderSheet, CancelSheet } from './OrderSheets';
 import { Thumb } from './Thumb';
+import { daysAr } from '@/femini/domain/range';
+import { RateCell, RATE_HOW, coverTip, rateParts } from './RateTip';
 
 /**
  * The detail a card opens: a list of orders (with their items on a second tab) or a list of items. Every card of the app that
@@ -81,7 +83,7 @@ export function OrdersDetail({ d, title, hint, orders, cols = [], chips = [], st
 
 /** A list of items with their own columns (what is requested, short, stagnant…); an item can open the orders that ask for it. */
 export function ItemsDetail({ d, title, hint, head, rows, onClose, onItem, empty = 'مفيش أصناف.' }: {
-  d: Derived; title: ReactNode; hint?: ReactNode; head: string[]; rows: { sku: string; cells: ReactNode[] }[]; onClose: () => void; onItem?: (sku: string) => void; empty?: string;
+  d: Derived; title: ReactNode; hint?: ReactNode; head: (string | { label: string; tip: ReactNode })[]; rows: { sku: string; cells: ReactNode[] }[]; onClose: () => void; onItem?: (sku: string) => void; empty?: string;
 }) {
   const [q, setQ] = useState(''); const [n, setN] = useState(PAGE);
   const s = q.trim().toLowerCase();
@@ -94,7 +96,7 @@ export function ItemsDetail({ d, title, hint, head, rows, onClose, onItem, empty
         <span className="text-sm text-muted"><b className="num text-ink">{fmt(list.length)}</b> صنف</span>
       </div>
       {!list.length ? <Empty>{empty}</Empty> : (
-        <TableWrap><table className="text-sm"><thead><tr>{['الصنف', ...head].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+        <TableWrap><table className="text-sm"><thead><tr>{['الصنف', ...head].map((h) => typeof h === 'string' ? <th key={h} className={th}>{h}</th> : <th key={h.label} className={th}><Tip tip={h.tip}>{h.label}</Tip></th>)}</tr></thead>
           <tbody>{list.slice(0, n).map((r) => (
             <tr key={r.sku} className={onItem ? 'cursor-pointer hover:bg-lav' : ''} onClick={onItem ? () => onItem(r.sku) : undefined}>
               <td className={td}><span className="flex items-center gap-2"><Thumb model={d.modelMap.get(d.skuMap.get(r.sku)?.model ?? '')} size={36} />{skuLabel(d.skuMap, r.sku)}</span></td>
@@ -122,7 +124,7 @@ export function ItemCard({ d, sku, onClose }: { d: Derived; sku: string; onClose
   const k = d.skuMap.get(sku); const ready = qty(d.snap.balances, sku, 'READY'); const v = d.rateAll[sku] ?? 0; const cover = v > 0 ? ready / v : null;
   const open = d.open.filter((o) => o.lines.includes(sku));
   // Amazon / noon: their share of the pull and the orders not out yet
-  const mkOpen = (d.openAll[sku] ?? 0) - (d.demand[sku] ?? 0); const mkRate = v - (d.velocity[sku] ?? 0);
+  const mkOpen = (d.openAll[sku] ?? 0) - (d.demand[sku] ?? 0); 
   return (
     <>
       <Sheet title={skuLabel(d.skuMap, sku)} onClose={onClose}>
@@ -130,8 +132,8 @@ export function ItemCard({ d, sku, onClose }: { d: Derived; sku: string; onClose
         <div className="grid grid-cols-2 gap-3">
           <Kpi label="جاهز للبيع" value={fmt(ready)} tone={ready <= 0 ? 'crit' : undefined} />
           <Kpi label="طلب مفتوح" value={fmt(d.openAll[sku] ?? 0)} sub={mkOpen > 0 ? `أمازون ونون ${fmt(mkOpen)}` : undefined} tone={(d.openAll[sku] ?? 0) > ready ? 'crit' : undefined} />
-          <Kpi label="بيتسحب في اليوم" value={v ? v.toFixed(1) : '—'} sub={mkRate > 0.05 ? `فيندور ${(d.velocity[sku] ?? 0).toFixed(1)} · أمازون ونون ${mkRate.toFixed(1)}` : d.velocityOK ? undefined : 'تقديري'} />
-          <Kpi label="يكفي" value={cover === null ? '—' : `${Math.round(cover)} يوم`} tone={cover !== null && cover < 7 ? 'crit' : cover !== null && cover < 14 ? 'warn' : undefined} />
+          <Kpi label="بيتسحب في اليوم" value={<RateCell t={d.taken} sku={sku} rate={v} />} sub={<Tip tip={RATE_HOW}>{rateParts(d.taken, sku).map((p) => `${p.label} ${fmt(p.n)} في ${daysAr(p.days)}`).join(' · ') || 'مفيش سحب'}{d.velocityOK ? '' : ' · تقديري'}</Tip>} />
+          <Kpi label="يكفي" value={cover === null ? '—' : <Tip tip={coverTip(ready, v)}>{`${Math.floor(cover)} يوم`}</Tip>} tone={cover !== null && cover < 7 ? 'crit' : cover !== null && cover < 14 ? 'warn' : undefined} />
         </div>
         <TableWrap><table className="text-sm"><tbody>{LOCS.map((l) => <tr key={l}><td className={td}>{LOC_AR[l]}</td><td className={td + ' font-mono'}>{fmt(qty(d.snap.balances, sku, l))}</td></tr>)}</tbody></table></TableWrap>
         <Button disabled={!open.length} onClick={() => setOrders(true)}>الأوردرات اللي طالباه ({fmt(open.length)})</Button>

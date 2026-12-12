@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode } f
 import { createPortal } from 'react-dom';
 import { X, ChevronLeft } from 'lucide-react';
 import { cn } from '@/femini/cn';
+import * as T from '@radix-ui/react-tooltip';
 
 type Tone = 'neutral' | 'crit' | 'warn' | 'good' | 'info' | 'lost';
 const toneCls: Record<Tone, string> = {
@@ -150,5 +151,25 @@ export function Sheet({ title, onClose, children, wide, footer }: { title: React
       </aside>
     </>,
     document.body,
+  );
+}
+
+/**
+ * How a number is made, on hover (or keyboard focus): the text under a dotted line opens a small card with the sum
+ * behind it, so anyone can check it. Without `tip` it is just the children.
+ */
+export function Tip({ tip, children, className }: { tip?: ReactNode; children: ReactNode; className?: string }) {
+  if (!tip) return <>{children}</>;
+  return (
+    <T.Provider delayDuration={120} skipDelayDuration={60}>
+      <T.Root>
+        <T.Trigger asChild><span tabIndex={0} className={cn('cursor-help print:no-underline underline decoration-muted/50 decoration-dotted underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-accent', className)}>{children}</span></T.Trigger>
+        <T.Portal>
+          <T.Content side="top" sideOffset={6} collisionPadding={10} className="z-[200] max-w-[22rem] rounded-lg border border-line bg-surface px-3 py-2 text-start text-xs font-normal leading-relaxed whitespace-normal text-ink shadow-xl" dir="rtl">
+            {tip}<T.Arrow className="fill-[var(--line,#ddd)]" />
+          </T.Content>
+        </T.Portal>
+      </T.Root>
+    </T.Provider>
   );
 }

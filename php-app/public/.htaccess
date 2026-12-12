@@ -36,6 +36,16 @@ DirectoryIndex index.php
   ExpiresByType font/woff2 "access plus 1 year"
   ExpiresByType application/javascript "access plus 1 year"
 </IfModule>
+# The notification worker keeps one name (/sw.js), so the year above must not stick to it: always ask the server again,
+# or a fix to it would wait for the browser's own 24-hour check. The hashed files under /app/assets/ keep their year.
+<Files "sw.js">
+  <IfModule mod_expires.c>
+    ExpiresActive Off
+  </IfModule>
+  <IfModule mod_headers.c>
+    Header set Cache-Control "no-cache"
+  </IfModule>
+</Files>
 
 # The app's install file (manifest) for phones and computers.
 AddType application/manifest+json .webmanifest

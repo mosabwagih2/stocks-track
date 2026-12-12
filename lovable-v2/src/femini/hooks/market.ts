@@ -4,7 +4,7 @@ import { boot, repo, serverEdition } from '@/femini/data';
 import { loadMarket, MARKET_KEY, marketQuery, type MarketData } from './marketSource';
 import { qty } from '@/femini/domain/ledger';
 import { expand, expectedReturns, marketDemand, MK_CHANNELS, recipeId, toShip, unconfirmed, type MkPost, type Recipe } from '@/femini/domain/market';
-import { SNAP_KEY } from './data';
+import { SNAP_KEY, mkTaken } from './data';
 import type { Derived } from './data';
 
 /** the marketplaces' demand looks at this many days (their orders are fewer than the shop's, so a longer window) */
@@ -25,7 +25,7 @@ export function useMarketData() {
 }
 
 export interface ShortRow {
-  sku: string; amazon: number; noon: number; shop: number;
+  sku: string; amazon: number; noon: number; shop: number; /** pieces that went to the shop (المحل) in the window */ store: number;
   /** pieces per day from every channel */
   rate: number; ready: number;
   /** marketplace orders that have not left yet: still on the shelf, already sold */
@@ -35,8 +35,18 @@ export interface ShortRow {
 
 /** The marketplaces' sales turned into catalog pieces, and how long the ready stock lasts with them and the shop together. */
 export function useMarketView(d: Derived | null, data: MarketData | undefined) {
-  return useMemo(() => {
-    if (!d || !data) return null;
+  return useMemo(() => (d && data ? marketViewOf(d, data) : null), [d, data]);
+}
+
+// one view per (snapshot, sheet): the page, its tabs and its sheets all ask for it, and it walks every line of the sheet
+const viewCache = new WeakMap<Derived, { data: MarketData; v: ReturnType<typeof computeView> }>();
+function marketViewOf(d: Derived, data: MarketData) {
+  const hit = viewCache.get(d); if (hit && hit.data === data) return hit.v;
+  const v = computeView(d, data); viewCache.set(d, { data, v }); return v;
+}
+
+function computeView(d: Derived, data: MarketData) {
+  {
     const planCover = d.snap.plan?.cover ?? COVER_DAYS; const planTarget = d.snap.plan?.target ?? TARGET_DAYS;
     const recipes = new Map<string, Recipe>((d.snap.recipes ?? []).map((r) => [r.id, r]));
     const waiting = unconfirmed(data.lines, recipes);
@@ -47,11 +57,12 @@ export function useMarketView(d: Derived | null, data: MarketData | undefined) {
     const from = new Date(Date.parse(d.today + 'T00:00:00Z') - (MARKET_DAYS - 1) * 864e5).toISOString().slice(0, 10);
     const shop: Record<string, number> = {};
     for (const o of d.snap.orders) { if (o.status === 'cancelled') continue; const dt = d.pickupDate.get(o.pickupId); if (!dt || dt < from || dt > d.today) continue; for (const s of o.lines) shop[s] = (shop[s] ?? 0) + 1; }
+    const store: Record<string, number> = {}; for (const p of d.storePieces) if (p.date >= from && p.date <= d.today) store[p.sku] = (store[p.sku] ?? 0) + p.qty;
     const ids = new Set([...Object.keys(dm.velocity), ...Object.keys(dm.pending)]);
     const rows: ShortRow[] = [...ids].map((sku) => {
-      const rate = (dm.velocity[sku] ?? 0) + (d.velocity[sku] ?? 0);
+      const rate = (dm.velocity[sku] ?? 0) + (d.velocity[sku] ?? 0) + (d.storeVelocity[sku] ?? 0);
       const ready = qty(d.snap.balances, sku, 'READY'); const pending = dm.pending[sku] ?? 0; const free = ready - pending - (d.demand[sku] ?? 0);
-      return { sku, amazon: dm.byCh.AMAZON[sku] ?? 0, noon: dm.byCh.NOON[sku] ?? 0, shop: shop[sku] ?? 0, rate, ready, pending, cover: rate > 0 ? Math.max(0, free) / rate : null, need: Math.max(0, Math.ceil(rate * planTarget - free)) };
+      return { sku, amazon: dm.byCh.AMAZON[sku] ?? 0, noon: dm.byCh.NOON[sku] ?? 0, shop: shop[sku] ?? 0, store: store[sku] ?? 0, rate, ready, pending, cover: rate > 0 ? Math.max(0, free) / rate : null, need: Math.max(0, Math.ceil(rate * planTarget - free)) };
     }).sort((a, b) => (a.cover ?? 1e9) - (b.cover ?? 1e9) || b.rate - a.rate);
     const counts = { lines: data.lines.length, amazon: data.lines.filter((l) => l.ch === 'AMAZON').length, noon: data.lines.filter((l) => l.ch === 'NOON').length };
     const posts = new Map<string, MkPost>((d.snap.mkposts ?? []).map((p) => [p.id, p]));
@@ -60,7 +71,7 @@ export function useMarketView(d: Derived | null, data: MarketData | undefined) {
     // a line still waiting to leave for days: the sheet was probably not refreshed (it left, or was cancelled)
     const stale = data.lines.filter((l) => l.state === 'pending' && l.date < staleFrom);
     return { posts, ship, returns, stale, recipes, waiting, pieces: ex.pieces, unmatched: ex.waiting, noSize: ex.noSize, missing: ex.missing, dm, rows, short: rows.filter((r) => r.cover !== null && r.cover < planCover), planCover, planTarget, counts, other: (ch: 'AMAZON' | 'NOON', family: string) => recipes.get(recipeId(ch === 'AMAZON' ? 'NOON' : 'AMAZON', family)) };
-  }, [d, data]);
+  }
 }
 
 /** may the signed-in user post marketplace exits (the same permission as shipping with the scan) */
@@ -97,14 +108,11 @@ export function useMarketAutoPost(d: Derived | null) {
   }, [key, v, qc]);
 }
 
-/** pieces per day and open demand per item from every channel: the shop's pull plus Amazon / noon (their last 14 days, orders not out yet) */
+/**
+ * Pieces per day and open demand per item from every channel (Vendoor, the shop, Amazon / noon). The shared data already
+ * counts them all once the sales sheet is in (useDerived passes it), so this reads them from there instead of walking the
+ * sheet a second time.
+ */
 export function useAllRates(d: Derived | null) {
-  const mk = useMarketData(); const v = useMarketView(d, mk.data);
-  return useMemo(() => {
-    if (!d || !v) return null;
-    const rate: Record<string, number> = { ...d.velocity }; const open: Record<string, number> = { ...d.demand };
-    for (const [k, n] of Object.entries(v.dm.velocity)) rate[k] = (rate[k] ?? 0) + n;
-    for (const [k, n] of Object.entries(v.dm.pending)) open[k] = (open[k] ?? 0) + n;
-    return { rate, open, withMarket: true };
-  }, [d, v]);
+  return useMemo(() => (d ? { rate: d.rateAll, open: d.openAll, withMarket: d.mkOn, taken: d.taken } : null), [d]);
 }

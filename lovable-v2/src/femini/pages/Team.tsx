@@ -12,11 +12,11 @@ import {
   type ActivitySession, type AtPlace, type AttDay, type Place, type AttendanceData, type AttSettings, type BioDevice, type Plan, type SeenDevice,
 } from '@/femini/data/cpanel/ops';
 import { useDerived } from '@/femini/hooks/data';
-import { cairoDay } from '@/femini/domain/dates';
+import { cairoDay, cairoToday as cairoDayNow } from '@/femini/domain/dates';
 import type { Order } from '@/femini/domain/types';
 
 const DAYS = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
-const cairoToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+const cairoToday = () => cairoDayNow();
 const monthStart = (d: string) => d.slice(0, 8) + '01';
 const mins = (m: number | null | undefined) => (m ? fmtDur(m * 60) : '—');
 

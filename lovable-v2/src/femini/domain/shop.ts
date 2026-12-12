@@ -80,3 +80,36 @@ export function shopMix(s: Pick<Snapshot, 'moves' | 'docs'>, from: string, to: s
   }
   return { bySku, backTo };
 }
+
+/** One supply to the shop as demand: what a «توريد المحل» document (SHP, READY → EXT_SHOP) took of one item, on the document's date. */
+export interface StorePiece { date: string; sku: string; qty: number; doc: string }
+/**
+ * Everything that went out to the shop, as a sales channel beside Vendoor, Amazon and noon: one row per item per supply
+ * document (reversed documents left out). What came back from the shop is not taken off, as a Vendoor return is not
+ * taken off its pickups. Pure.
+ */
+export function storePieces(s: Pick<Snapshot, 'moves' | 'docs'>): StorePiece[] {
+  const docMap = new Map(s.docs.map((x) => [x.no, x])); const out: StorePiece[] = [];
+  for (const m of s.moves) {
+    if (m.from !== 'READY' || m.to !== 'EXT_SHOP') continue;
+    const doc = docMap.get(m.doc); if (!doc || doc.status === 'reversed') continue;
+    out.push({ date: doc.date, sku: m.sku, qty: m.qty, doc: doc.no });
+  }
+  return out;
+}
+
+/** The shop's pull over the last `days` days up to `today`: pieces per item, and the days counted (from its first supply in the window to today). */
+export function storeDemand(pieces: StorePiece[], today: string, days: number): { taken: Record<string, number>; span: number } {
+  const from = addDays(today, -(days - 1)); const taken: Record<string, number> = {}; let first = '';
+  for (const p of pieces) { if (p.date < from || p.date > today) continue; taken[p.sku] = (taken[p.sku] ?? 0) + p.qty; if (!first || p.date < first) first = p.date; }
+  const span = first ? Math.max(1, Math.round((Date.parse(today) - Date.parse(first)) / 864e5) + 1) : 1;
+  return { taken, span };
+}
+
+/** Supplies (documents) and pieces that went to the shop on each day from `from`, `days` days: for the channel charts. */
+export function storeDaily(pieces: StorePiece[], from: string, days: number): { day: string; req: number; pcs: number }[] {
+  const rows = new Map<string, { day: string; req: number; pcs: number; docs: Set<string> }>();
+  for (let i = 0; i < days; i++) { const day = addDays(from, i); rows.set(day, { day, req: 0, pcs: 0, docs: new Set() }); }
+  for (const p of pieces) { const r = rows.get(p.date); if (!r) continue; r.pcs += p.qty; r.docs.add(p.doc); }
+  return [...rows.values()].map((r) => ({ day: r.day, req: r.docs.size, pcs: r.pcs }));
+}

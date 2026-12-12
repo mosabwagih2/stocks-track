@@ -1,13 +1,12 @@
-import { addDays } from '@/femini/domain/dates';
+import { addDays, cairoDay } from '@/femini/domain/dates';
 import { locTotal, qty } from '@/femini/domain/ledger';
 import { dailyUse, supplyBalance, supplyStatus } from '@/femini/domain/supplies';
 import { skuLabel } from '@/femini/domain/orders';
-import type { Derived } from '@/femini/hooks/data';
+import type { Derived, Taken } from '@/femini/hooks/data';
 
 export const PERIODS = [7, 14, 30] as const;
 export type Period = (typeof PERIODS)[number];
 
-const cairoDay = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date(iso));
 
 export interface Window { from: string; to: string; orders: number; pieces: number; shipped: number; shippedPcs: number; cancelled: number; rate: number }
 export interface DayRow { day: string; req: number; pcs: number; ship: number; shipPcs: number }
@@ -72,8 +71,8 @@ const inLoc = (d: Derived, loc: 'LOST' | 'DIRTY') => [...d.snap.skus, ...(d.snap
 
 /** Signals that need a quick decision. Uses the same rules as the rest of the app (ledger balances, allocation, supply status). */
 /** pieces per day and open demand per item from every channel (the shop + Amazon / noon); without it, the shop's alone */
-export interface AllRates { rate: Record<string, number>; open: Record<string, number>; withMarket: boolean }
-export const shopRates = (d: Derived): AllRates => ({ rate: d.rateAll, open: d.openAll, withMarket: d.mkOn });
+export interface AllRates { rate: Record<string, number>; open: Record<string, number>; withMarket: boolean; taken: Taken }
+export const shopRates = (d: Derived): AllRates => ({ rate: d.rateAll, open: d.openAll, withMarket: d.mkOn, taken: d.taken });
 
 export function riskAlerts(d: Derived, cmp: ReturnType<typeof comparePeriods>, rates: AllRates = shopRates(d)): RiskAlert[] {
   const out: RiskAlert[] = [];

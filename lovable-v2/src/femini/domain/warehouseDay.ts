@@ -80,7 +80,14 @@ export function warehouseDays(s: Pick<Snapshot, 'orders' | 'settles'> & Partial<
 }
 
 /** How late the open days are, over all days: how many are 7+ days old, and how many 10+ (for the dots on the menu). */
-export function lateDays(s: Pick<Snapshot, 'orders' | 'settles'>, today: string): { level: 0 | 1 | 2; late: number; veryLate: number; oldest: number } {
+type Late = { level: 0 | 1 | 2; late: number; veryLate: number; oldest: number };
+// the menu and the analytics page both ask on every snapshot: walked once per snapshot and day
+const lateCache = new WeakMap<object, { today: string; r: Late }>();
+export function lateDays(s: Pick<Snapshot, 'orders' | 'settles'>, today: string): Late {
+  const hit = lateCache.get(s); if (hit && hit.today === today) return hit.r;
+  const r = lateDaysOf(s, today); lateCache.set(s, { today, r }); return r;
+}
+function lateDaysOf(s: Pick<Snapshot, 'orders' | 'settles'>, today: string): Late {
   let late = 0, veryLate = 0, oldest = 0;
   for (const x of warehouseDays(s, '', today)) {
     if (!x.pending) continue;

@@ -1,14 +1,15 @@
 import { useMemo, useState } from 'react';
 import { Check, Minus, PackageCheck, Plus, RefreshCw, Undo2, X } from 'lucide-react';
 import type { Derived } from '@/femini/hooks/data';
-import { useAct } from '@/femini/hooks/data';
+import { mkTaken, useAct } from '@/femini/hooks/data';
+import { RateCell, RATE_HOW, READY_HOW, COVER_HOW, coverTip } from './RateTip';
 import { canPostMarket, MARKET_DAYS, MarketNotSet, useMarketData, useMarketView } from '@/femini/hooks/market';
 import { repo } from '@/femini/data';
 import { channelCounts, MK_NAME, MK_STATE_AR, RETURN_KIND_AR, piecesOf, propose, recipeId, titleIssues, titlePieces, type Channel, type MkLine, type ExpectedReturn, type MkPost, type Recipe, type RecipeLine, type Unconfirmed } from '@/femini/domain/market';
 import { skuLabel } from '@/femini/domain/orders';
 import { addDays, dayDiff, timeCairo } from '@/femini/domain/dates';
 import { fmt } from '@/femini/cn';
-import { Alert, Button, Card, Empty, Field, Pill, Sheet, TableWrap, th, td } from './ui';
+import { Alert, Button, Card, Empty, Field, Pill, Sheet, TableWrap, Tip, th, td } from './ui';
 import { Thumb } from './Thumb';
 import { ItemCard } from './DetailSheets';
 
@@ -95,6 +96,7 @@ export function MarketView({ d, from, to }: { d: Derived; from: string; to: stri
   if (mk.error) return <Card title="أمازون ونون"><Alert tone="crit">{(mk.error as Error).message}</Alert><Button className="mt-3" onClick={() => void mk.refetch()}><RefreshCw className="size-4" /> جرّب تاني</Button></Card>;
   if (mk.isLoading || !v || !mk.data) return <Card title="أمازون ونون"><Empty>بجيب شيت المبيعات…</Empty></Card>;
 
+  const taken = { ...d.taken, mk: mkTaken(v.dm), mkDays: v.dm.span };
   const refresh = async () => { setBusy(true); await act(() => mk.refresh(), 'اتحدّث شيت المبيعات'); setBusy(false); };
   const sheetFor = (ch: Channel, family: string) => {
     const rec = v.recipes.get(recipeId(ch, family)); const w = v.waiting.find((x) => x.ch === ch && x.family === family);
@@ -136,16 +138,16 @@ export function MarketView({ d, from, to }: { d: Derived; from: string; to: stri
       </Card>
 
       <Card title={all ? `كل القطع اللي اتطلبت من أمازون ونون (${fmt(v.rows.length)})` : `القطع اللي هتنقص (${fmt(v.short.length)})`}
-        hint={`الطلب آخر ${MARKET_DAYS} يوم من أمازون ونون وفيندور مع بعض · ناقص لو المتاح يكفي أقل من ${v.planCover} يوم · «محتاج» يكفّي ${v.planTarget} يوم · «محجوز» أوردرات أمازون ونون اللي لسه ماخرجتش وأوردرات فيندور المفتوحة`}
+        hint={`الطلب آخر ${MARKET_DAYS} يوم من أمازون ونون وفيندور والمحل مع بعض · ناقص لو المتاح يكفي أقل من ${v.planCover} يوم · «محتاج» يكفّي ${v.planTarget} يوم · «محجوز» أوردرات أمازون ونون اللي لسه ماخرجتش وأوردرات فيندور المفتوحة`}
         action={<Button size="sm" onClick={() => setAll((x) => !x)}>{all ? 'الناقص بس' : 'كل القطع'}</Button>}>
-        {shown.length ? <TableWrap maxHeight="26rem"><table className="text-sm"><thead><tr>{['الصنف', 'أمازون', 'نون', 'فيندور', 'في اليوم', 'جاهز', 'محجوز', 'يكفي', 'محتاج'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>
+        {shown.length ? <TableWrap maxHeight="26rem"><table className="text-sm"><thead><tr>{['الصنف', 'أمازون', 'نون', 'فيندور', 'المحل', 'في اليوم', 'جاهز', 'محجوز', 'يكفي', 'محتاج'].map((h) => <th key={h} className={th}>{h === 'في اليوم' ? <Tip tip={RATE_HOW}>{h}</Tip> : h === 'جاهز' ? <Tip tip={READY_HOW}>{h}</Tip> : h === 'يكفي' ? <Tip tip={COVER_HOW}>{h}</Tip> : h}</th>)}</tr></thead><tbody>
           {shown.map((r) => <tr key={r.sku} className="cursor-pointer hover:bg-lav" onClick={() => setItem(r.sku)}>
             <td className={td}><span className="flex items-center gap-2"><Thumb model={d.modelMap.get(d.skuMap.get(r.sku)?.model ?? '')} size={28} />{skuLabel(d.skuMap, r.sku)}</span></td>
-            <td className={td + ' font-mono'}>{r.amazon || '—'}</td><td className={td + ' font-mono'}>{r.noon || '—'}</td><td className={td + ' font-mono'}>{r.shop || '—'}</td>
-            <td className={td + ' font-mono'}>{r.rate.toFixed(1)}</td>
+            <td className={td + ' font-mono'}>{r.amazon || '—'}</td><td className={td + ' font-mono'}>{r.noon || '—'}</td><td className={td + ' font-mono'}>{r.shop || '—'}</td><td className={td + ' font-mono'}>{r.store || '—'}</td>
+            <td className={td + ' font-mono'}><RateCell t={taken} sku={r.sku} rate={r.rate} /></td>
             <td className={td + ' font-mono'}>{fmt(r.ready)}</td>
             <td className={td + ' font-mono'}>{r.pending + (d.demand[r.sku] ?? 0) || '—'}</td>
-            <td className={td}>{r.cover === null ? <span className="text-muted">—</span> : <Pill tone={r.cover < 7 ? 'crit' : r.cover < v.planCover ? 'warn' : 'good'}>{Math.floor(r.cover)} يوم</Pill>}</td>
+            <td className={td}>{r.cover === null ? <span className="text-muted">—</span> : <Tip tip={coverTip(Math.max(0, r.ready - r.pending - (d.demand[r.sku] ?? 0)), r.rate)}><Pill tone={r.cover < 7 ? 'crit' : r.cover < v.planCover ? 'warn' : 'good'}>{Math.floor(r.cover)} يوم</Pill></Tip>}</td>
             <td className={td + ' font-mono font-semibold'}>{r.need || '—'}</td>
           </tr>)}
         </tbody></table></TableWrap> : <Empty>{v.rows.length ? `مفيش قطعة هتنقص في الـ ${v.planCover} يوم الجايين.` : 'لسه مفيش مبيعات متأكدة تتحسب.'}</Empty>}

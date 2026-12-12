@@ -1,6 +1,7 @@
 import { logActivity } from '@/femini/components/ActivityReport';
 import { collectedOf } from '@/femini/domain/settle';
 import { expand, marketDemand, marketShippers, marketWindow, scannersOf, type MkShipped, type Recipe } from '@/femini/domain/market';
+import { storeDemand, storePieces, type StorePiece } from '@/femini/domain/shop';
 import { marketQuery, type MarketData } from './marketSource';
 import { lineBase } from '@/femini/domain/constants';
 import { serverEdition } from '@/femini/data';
@@ -16,11 +17,15 @@ import type { Balances, Model, Order, Snapshot, Sku } from '@/femini/domain/type
 export const SNAP_KEY = ['snapshot'] as const;
 /** The withdrawal rate (سرعة السحب) looks at the pickups of the last 7 days. */
 export const VELOCITY_DAYS = 7;
+/** the days the shop's (المحل) and the marketplaces' pull is counted over: their supplies and orders come less often than pickups */
+export const STORE_DAYS = 14;
 
 function useSnapshot() {
   // server edition: useLiveSync pulls as soon as anyone changes anything; this is only the fallback
   // a page change never pulls (useLiveSync and every action already keep it current), so moving between pages is instant
-  return useQuery({ queryKey: SNAP_KEY, queryFn: () => repo.snapshot(), staleTime: serverEdition ? 30_000 : 15_000, refetchOnMount: !serverEdition, refetchOnWindowFocus: true, refetchInterval: serverEdition ? 60_000 : false });
+  return useQuery({ queryKey: SNAP_KEY, queryFn: () => repo.snapshot(), staleTime: serverEdition ? 30_000 : 15_000, refetchOnMount: !serverEdition, // server edition: useLiveSync pulls when the revision moves and when the tab comes back into view, so a focus pull
+    // would only fetch the same thing twice; the minute pull stays as a safety net if the revision check is failing
+    refetchOnWindowFocus: !serverEdition, refetchInterval: serverEdition ? 60_000 : false });
 }
 
 /** How often an open page asks the server whether anything changed (a few bytes: the revision number only). */
@@ -86,6 +91,12 @@ export interface Derived {
   velocity: Record<string, number>;
   velocityOK: boolean;
   days: number;
+  /** the real pieces behind the rates: the shop's over its window, Amazon / noon over theirs (whole numbers, no averaging) */
+  taken: Taken;
+  /** what went out to the shop (المحل), one row per item per supply document: a channel beside Vendoor, Amazon and noon */
+  storePieces: StorePiece[];
+  /** the shop's pieces per day per item over its last STORE_DAYS days (in rateAll too) */
+  storeVelocity: Record<string, number>;
   /** models sorted by pieces requested (most pulled first) */
   modelsByPull: string[];
   /** every model, grouped by product line (PAN, SH, BR…) and ordered by what is pulled: for the model pickers */
@@ -118,6 +129,13 @@ export function useDerived(): { d: Derived | null; isLoading: boolean; error: un
   return { d, isLoading, error };
 }
 
+/** pieces actually taken out per item, per channel group, and the days each was counted over */
+export interface Taken { vendoor: Record<string, number>; vendoorDays: number; mk: Record<string, number> | null; mkDays: number; store: Record<string, number>; storeDays: number }
+/** Amazon + noon pieces per item over the window of a marketDemand result */
+export const mkTaken = (dm: { byCh: Record<string, Record<string, number>> }): Record<string, number> => {
+  const out: Record<string, number> = {}; for (const ch of Object.values(dm.byCh)) for (const [k, n] of Object.entries(ch)) out[k] = (out[k] ?? 0) + n; return out;
+};
+
 const derivedCache = new WeakMap<Snapshot, { today: string; mk: unknown; d: Derived }>();
 
 function computeDerived(data: Snapshot, today: string, mkData: MarketData | undefined): Derived {
@@ -140,16 +158,22 @@ function computeDerived(data: Snapshot, today: string, mkData: MarketData | unde
       for (const s of o.lines) { if (inV) velocity[s] = (velocity[s] ?? 0) + 1; const m = skuMap.get(s)?.model; if (m) pull[m] = (pull[m] ?? 0) + 1; }
     }
     const days = dset.size; const span = days ? Math.max(1, Math.round((Date.parse(today) - Date.parse([...dset].sort()[0])) / 864e5) + 1) : 1;
+    const shopTaken: Record<string, number> = { ...velocity };
     for (const k in velocity) velocity[k] /= span;
     const modelsByPull = data.models.map((m) => m.code).sort((a, b) => (pull[b] ?? 0) - (pull[a] ?? 0) || a.localeCompare(b, 'en', { numeric: true }));
     // Amazon / noon from the sales sheet, added to the shop's numbers wherever the whole demand counts
     const rateAll: Record<string, number> = { ...velocity }; const openAll: Record<string, number> = { ...demand }; const pullAll: Record<string, number> = { ...pull };
     const recipes = new Map<string, Recipe>((data.recipes ?? []).map((r) => [r.id, r]));
-    const lines = mkData?.lines ?? [];
+    // the shop (المحل): its supplies are demand like any channel's, over the same 14 days as the marketplaces
+    const storePcs = storePieces(data); const sd = storeDemand(storePcs, today, STORE_DAYS); const storeVelocity: Record<string, number> = {};
+    for (const [k, n] of Object.entries(sd.taken)) { storeVelocity[k] = n / sd.span; rateAll[k] = (rateAll[k] ?? 0) + n / sd.span; }
+    for (const p of storePcs) { if (p.date < from || p.date > today) continue; const m = skuMap.get(p.sku)?.model; if (m) pullAll[m] = (pullAll[m] ?? 0) + p.qty; }
+    const lines = mkData?.lines ?? []; const taken: Taken = { vendoor: shopTaken, vendoorDays: span, mk: null, mkDays: 0, store: sd.taken, storeDays: sd.span };
     if (lines.length) {
       const { pieces } = expand(lines, recipes, (id) => skuMap.has(id));
       const dm = marketDemand(pieces, today, 14, addDays(today, -3));
       for (const [k, n] of Object.entries(dm.velocity)) rateAll[k] = (rateAll[k] ?? 0) + n;
+      taken.mk = mkTaken(dm); taken.mkDays = dm.span;
       for (const [k, n] of Object.entries(dm.pending)) openAll[k] = (openAll[k] ?? 0) + n;
       for (const p of pieces) { if (p.state === 'cancel' || p.date < from || p.date > today) continue; const m = skuMap.get(p.sku)?.model; if (m) pullAll[m] = (pullAll[m] ?? 0) + p.qty; }
     }
@@ -157,7 +181,7 @@ function computeDerived(data: Snapshot, today: string, mkData: MarketData | unde
     const mkShippers = (a: string, b: string) => (lines.length ? marketShippers(lines, recipes, a, b, scanners, supervisor) : []);
     const modelOrder = orderModels(data.models.map((m) => m.code), pullAll, stockOf(data.skus, data.balances));
     const { collected, returned: settleReturned } = collectedOf(data.settles ?? []);
-    return { snap: data, today, skuMap, modelMap, orderMap, archivedOrders, pickupDate, collected, settleReturned, open, late, blocked, demand, velocity, velocityOK: days >= 3, days, modelsByPull, modelOrder, pull, rateAll, openAll, pullAll, mkOn: lines.length > 0, mkShippers, mkWindow: (a: string, b: string) => marketWindow(lines, a, b) };
+    return { snap: data, today, skuMap, modelMap, orderMap, archivedOrders, pickupDate, collected, settleReturned, open, late, blocked, demand, velocity, velocityOK: days >= 3, days, taken, storePieces: storePcs, storeVelocity, modelsByPull, modelOrder, pull, rateAll, openAll, pullAll, mkOn: lines.length > 0, mkShippers, mkWindow: (a: string, b: string) => marketWindow(lines, a, b) };
   }
 }
 

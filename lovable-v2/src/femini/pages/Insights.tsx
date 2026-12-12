@@ -3,14 +3,16 @@ import { seesCollections, seesMoney } from '@/femini/access';
 import { lineOf } from '@/femini/domain/lines';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AlertTriangle, CalendarCheck, ShoppingBag, ArrowDownRight, ArrowLeft, ArrowUpRight, BarChart3, Bell, FileDown, FileSpreadsheet, PackageX, Sparkles, Store, Truck, Wallet } from 'lucide-react';
-import { useDerived } from '@/femini/hooks/data';
+import { mkTaken, useDerived, type Taken } from '@/femini/hooks/data';
+import { storeDaily } from '@/femini/domain/shop';
 import { PageHead } from '@/femini/components/PageHead';
-import { Alert, Button, Card, Empty, Pill, Seg, Sheet, TableWrap, th, td } from '@/femini/components/ui';
+import { Alert, Button, Card, Empty, Pill, Seg, Sheet, TableWrap, Tip, th, td } from '@/femini/components/ui';
 import { ErrorBox } from '@/femini/components/shared';
 import { Thumb } from '@/femini/components/Thumb';
 import { Spinner } from '@/femini/components/Spinner';
 import { C, CompareArea, HBars, Heatmap, Pareto, ShareRows, Sparkline, StateDonut } from '@/femini/components/charts';
 import { PERIODS, change, comparePeriods, exportExcel, lastDays, rangeDays, riskAlerts, shopRates, type AllRates, type ExportSheet, type Period, type Range, type RiskAlert } from '@/femini/insights-tools';
+import { RateCell, RATE_HOW, READY_HOW, COVER_HOW, coverTip } from '@/femini/components/RateTip';
 import { useNavigate } from '@/femini/router';
 import { useToast } from '@/femini/components/toast';
 import { useSearchParams } from '@/femini/router';
@@ -83,10 +85,12 @@ function jump(id: Part) {
   requestAnimationFrame(step);
 }
 
-type ChanPick = 'ALL' | 'VENDOOR' | Channel;
-const CHANS: [ChanPick, string][] = [['ALL', 'الكل'], ['VENDOOR', 'فيندور'], ['AMAZON', 'أمازون'], ['NOON', 'نون']];
-type By = Record<'VENDOOR' | Channel, number>;
-const zeroBy = (): By => ({ VENDOOR: 0, AMAZON: 0, NOON: 0 });
+type ChanPick = 'ALL' | 'VENDOOR' | 'STORE' | Channel;
+const CHANS: [ChanPick, string][] = [['ALL', 'الكل'], ['VENDOOR', 'فيندور'], ['STORE', 'المحل'], ['AMAZON', 'أمازون'], ['NOON', 'نون']];
+type Ch = 'VENDOOR' | 'STORE' | Channel;
+type By = Record<Ch, number>;
+const zeroBy = (): By => ({ VENDOOR: 0, STORE: 0, AMAZON: 0, NOON: 0 });
+const CH_NAME: Record<Ch, string> = { VENDOOR: 'فيندور', STORE: 'المحل', AMAZON: 'أمازون', NOON: 'نون' };
 
 /**
  * The summary's numbers for the chosen channels: the shop's orders (pickups) and Amazon / noon pieces from the sales sheet
@@ -96,14 +100,14 @@ function useStats(d: Derived | null, range: Range | null, mkPieces: MkPiece[] | 
   return useMemo(() => {
     if (!d || !range) return null;
     const { from, to } = range;
-    const withShop = chan === 'ALL' || chan === 'VENDOOR';
+    const withShop = chan === 'ALL' || chan === 'VENDOOR'; const withStore = chan === 'ALL' || chan === 'STORE';
     const mkOn = (ch: Channel) => chan === 'ALL' || chan === ch;
     const mp = (mkPieces ?? []).filter((p) => p.state !== 'cancel' && mkOn(p.ch));
     // requested in the chosen window: orders whose pickup day is inside it (the same rule as the period comparison)
     const live = withShop ? d.snap.orders.filter((o) => { const pd = d.pickupDate.get(o.pickupId) ?? ''; return o.status !== 'cancelled' && pd >= from && pd <= to; }) : [];
     const pull: Record<string, number> = {}; const skuPull: Record<string, number> = {}; const byCh: Record<string, By> = {};
     const heat: Record<string, Record<string, number>> = {}; const heatColor: Record<string, Record<string, number>> = {};
-    const add = (sku: string, ch: 'VENDOOR' | Channel, n: number) => {
+    const add = (sku: string, ch: Ch, n: number) => {
       skuPull[sku] = (skuPull[sku] ?? 0) + n; (byCh[sku] ??= zeroBy())[ch] += n;
       const k = d.skuMap.get(sku); if (!k) return;
       pull[k.model] = (pull[k.model] ?? 0) + n;
@@ -112,6 +116,7 @@ function useStats(d: Derived | null, range: Range | null, mkPieces: MkPiece[] | 
     };
     for (const o of live) for (const s of o.lines) add(s, 'VENDOOR', 1);
     for (const p of mp) if (p.date >= from && p.date <= to) add(p.sku, p.ch, p.qty);
+    if (withStore) for (const p of d.storePieces) if (p.date >= from && p.date <= to) add(p.sku, 'STORE', p.qty);
     const pieces = Object.values(skuPull).reduce((a, n) => a + n, 0);
     const shipped = live.filter((o) => o.status === 'shipped');
     const sorted = Object.entries(pull).sort((a, b) => b[1] - a[1]); const total = sorted.reduce((a, x) => a + x[1], 0);
@@ -122,18 +127,20 @@ function useStats(d: Derived | null, range: Range | null, mkPieces: MkPiece[] | 
     const dm = marketDemand(mp, d.today, 14, addDays(d.today, -3));
     const rate: Record<string, number> = {}; const open: Record<string, number> = {};
     for (const s of d.snap.skus) {
-      const r = (withShop ? d.velocity[s.id] ?? 0 : 0) + (dm.velocity[s.id] ?? 0); if (r) rate[s.id] = r;
+      const r = (withShop ? d.velocity[s.id] ?? 0 : 0) + (withStore ? d.storeVelocity[s.id] ?? 0 : 0) + (dm.velocity[s.id] ?? 0); if (r) rate[s.id] = r;
       const o = (withShop ? d.demand[s.id] ?? 0 : 0) + (dm.pending[s.id] ?? 0); if (o) open[s.id] = o;
     }
     // the last day each item was asked for on the marketplaces: an item that sells there is not stagnant
-    const mkLast: Record<string, string> = {}; for (const p of mp) if (!mkLast[p.sku] || p.date > mkLast[p.sku]) mkLast[p.sku] = p.date;
+    const mkLast: Record<string, string> = {}; for (const p of [...mp, ...(withStore ? d.storePieces : [])]) if (!mkLast[p.sku] || p.date > mkLast[p.sku]) mkLast[p.sku] = p.date;
+    // the real pieces behind `rate`, for its hover: only the channels picked
+    const taken: Taken = { vendoor: withShop ? d.taken.vendoor : {}, vendoorDays: d.taken.vendoorDays, store: withStore ? d.taken.store : {}, storeDays: d.taken.storeDays, mk: mp.length ? mkTaken(dm) : null, mkDays: dm.span };
     const dead = stagnantSkus(d.snap.skus, d.snap.balances, withShop ? d.snap.orders : [], d.pickupDate, d.today, STAGNANT_DAYS, mkLast);   // ready stock not requested for 14+ days
     const stuckPcs = d.open.filter((o) => d.blocked.has(o.ref)).reduce((a, o) => a + o.lines.length, 0);
     // most requested variants with how long the ready stock lasts
     const hot = topN(skuPull, 40).map(([id, n]) => { const r = qty(d.snap.balances, id, 'READY'); const v = rate[id] ?? 0; return { id, n, ready: r, open: open[id] ?? 0, cover: v > 0 ? r / v : null }; });
     // ready stock per production line (now), for the demand / stock switch
     const stockLine: Record<string, number> = {}; for (const k of d.snap.skus) { const r = qty(d.snap.balances, k.id, 'READY'); if (r) stockLine[lineOf(k.model)] = (stockLine[lineOf(k.model)] ?? 0) + r; }
-    return { chan, withShop, live, pieces, shipped, sorted, total, n80, byLine, stockLine, pull, byCh, heat, heatColor, rate, open, neg, dead, stuckPcs, hot };
+    return { chan, withShop, withStore, taken, live, pieces, shipped, sorted, total, n80, byLine, stockLine, pull, byCh, heat, heatColor, rate, open, neg, dead, stuckPcs, hot };
   }, [d, range, mkPieces, chan]);
 }
 
@@ -172,18 +179,21 @@ export default function Insights() {
   const mk = useMarketData(); const mv = useMarketView(d, mk.data);
   const [chanPick, setChanState] = useState<ChanPick>(() => { try { const v = localStorage.getItem('femini-insights-chan'); return (CHANS.some(([k]) => k === v) ? v : 'ALL') as ChanPick; } catch { return 'ALL'; } });
   const setChan = (v: ChanPick) => { setChanState(v); try { localStorage.setItem('femini-insights-chan', v); } catch { /* private mode */ } };
-  const chan: ChanPick = mv ? chanPick : 'VENDOOR';
+  // without the sales sheet Amazon / noon cannot be picked: the shop's channels stay
+  const chan: ChanPick = mv || chanPick === 'ALL' || chanPick === 'VENDOOR' || chanPick === 'STORE' ? chanPick : 'ALL';
   const st = useStats(d, range, mv?.pieces ?? null, chan);
   const cmp = useMemo(() => (d && range ? comparePeriods(d, range) : null), [d, range]);
   // the trend with the chosen channels: the shop's days plus the marketplaces' (orders by order day; leaving: noon by its shipping day, Amazon by its order day)
   const trend = useMemo(() => {
     if (!cmp || !d) return null;
     const recipes = new Map<string, Recipe>((d.snap.recipes ?? []).map((r) => [r.id, r]));
-    const n = cmp.curDays.length; const withShop = chan === 'ALL' || chan === 'VENDOOR';
-    const chs: Channel[] = chan === 'ALL' ? ['AMAZON', 'NOON'] : chan === 'VENDOOR' ? [] : [chan];
+    const n = cmp.curDays.length; const withShop = chan === 'ALL' || chan === 'VENDOOR'; const withStore = chan === 'ALL' || chan === 'STORE';
+    const chs: Channel[] = chan === 'ALL' ? ['AMAZON', 'NOON'] : chan === 'AMAZON' || chan === 'NOON' ? [chan] : [];
     const mix = (days: typeof cmp.curDays, from: string) => {
       const m = mk.data && chs.length ? marketDaily(mk.data.lines, recipes, from, n) : null;
-      return days.map((r, i) => { const x = m?.[i]; const s = (k: 'req' | 'pcs' | 'ship' | 'shipPcs') => (withShop ? r[k] : 0) + (x ? chs.reduce((a, c) => a + x[k][c], 0) : 0); return { day: r.day, req: s('req'), pcs: s('pcs'), ship: s('ship'), shipPcs: s('shipPcs') }; });
+      // the shop's supplies leave the day they are written: asked and left are the same
+      const st = withStore ? storeDaily(d.storePieces, from, n) : null;
+      return days.map((r, i) => { const x = m?.[i]; const y = st?.[i]; const sv = (k: 'req' | 'pcs' | 'ship' | 'shipPcs') => (y ? (k === 'req' || k === 'ship' ? y.req : y.pcs) : 0); const s = (k: 'req' | 'pcs' | 'ship' | 'shipPcs') => (withShop ? r[k] : 0) + sv(k) + (x ? chs.reduce((a, c) => a + x[k][c], 0) : 0); return { day: r.day, req: s('req'), pcs: s('pcs'), ship: s('ship'), shipPcs: s('shipPcs') }; });
     };
     return { ...cmp, curDays: mix(cmp.curDays, cmp.cur.from), prevDays: mix(cmp.prevDays, cmp.prev.from) };
   }, [cmp, d, chan, mk.data]);
@@ -233,7 +243,7 @@ export default function Insights() {
         <div className="grid gap-8">
           <div className="print:hidden -mt-1 grid gap-2">
             <p className="text-[11px] text-muted"><i className="me-1 inline-block size-2 rounded-full bg-chart-primary align-middle" />الحالية <span className="num" dir="ltr">{cmp.cur.from} → {cmp.cur.to}</span><span className="mx-2 text-line">|</span><i className="me-1 inline-block size-2 rounded-full bg-chart-previous align-middle" />للمقارنة <span className="num" dir="ltr">{cmp.prev.from} → {cmp.prev.to}</span></p>
-            {mv && <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted">القنوات:</span><Seg label="القنوات" value={chanPick} onChange={setChan} options={CHANS} />{chan !== 'VENDOOR' && <span className="text-[11px] text-muted">أمازون ونون بيوم الطلب، والقطع من الأكواد المتأكدة بس</span>}</div>}
+            <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted">القنوات:</span><Seg label="القنوات" value={chan} onChange={setChan} options={mv ? CHANS : CHANS.slice(0, 3)} />{(chan === 'ALL' || chan === 'STORE') && <span className="text-[11px] text-muted">المحل بتاريخ مستند التوريد{mv && chan === 'ALL' ? '، و' : ''}</span>}{mv && (chan === 'ALL' || chan === 'AMAZON' || chan === 'NOON') && <span className="text-[11px] text-muted">أمازون ونون بيوم الطلب، والقطع من الأكواد المتأكدة بس</span>}</div>
             <div className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
               <span className="shrink-0 self-center pe-1 text-xs text-muted">انتقل إلى:</span>
               {PARTS.filter((x) => x.id !== 'blocked' || d.open.some((o) => d.blocked.has(o.ref))).map((x) => <button key={x.id} type="button" onClick={() => jump(x.id)} className="shrink-0 rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium text-ink transition-colors hover:border-accent/50 hover:bg-lav">{x.label}</button>)}
@@ -327,8 +337,8 @@ function InsightSheet({ d, st, kind, range, rates = shopRates(d), onClose }: { d
   }
   if (kind === 'low') {
     const xs = d.snap.skus.map((s) => { const r = qty(d.snap.balances, s.id, 'READY'); const v = rates.rate[s.id] ?? 0; return { s, r, v, c: v > 0 ? r / v : Infinity }; }).filter((x) => x.r > 0 && x.v > 0 && x.c < 3).sort((a, b) => a.c - b.c);
-    return <ItemsDetail d={d} title="أصناف تكفي أقل من 3 أيام" hint={`بسرعة السحب الحالية${rates.withMarket ? ' من فيندور وأمازون ونون' : ''}${d.velocityOK ? '' : ' (تقديرية)'}، الأقل أول.`} head={['الجاهز', 'سحب في اليوم', 'يكفي']} empty="مفيش أصناف قربت تخلص."
-      rows={xs.map((x) => ({ sku: x.s.id, cells: [fmt(x.r), (Math.round(x.v * 10) / 10).toString(), <Pill key="c" tone={x.c < 1 ? 'crit' : 'warn'}>{x.c < 1 ? 'أقل من يوم' : `${Math.floor(x.c)} يوم`}</Pill>] }))} onClose={onClose} />;
+    return <ItemsDetail d={d} title="أصناف تكفي أقل من 3 أيام" hint={`بسرعة السحب الحالية من كل القنوات${d.velocityOK ? '' : ' (تقديرية)'}، الأقل أول. قف بالماوس على أي رقم أو عنوان عشان تشوف اتحسب إزاي.`} head={[{ label: 'الجاهز', tip: READY_HOW }, { label: 'سحب في اليوم', tip: RATE_HOW }, { label: 'يكفي', tip: COVER_HOW }]} empty="مفيش أصناف قربت تخلص."
+      rows={xs.map((x) => ({ sku: x.s.id, cells: [fmt(x.r), <RateCell key="v" t={rates.taken} sku={x.s.id} rate={x.v} />, <Tip key="c" tip={coverTip(x.r, x.v)}><Pill tone={x.c < 1 ? 'crit' : 'warn'}>{x.c < 1 ? 'أقل من يوم' : `${Math.floor(x.c)} يوم`}</Pill></Tip>] }))} onClose={onClose} />;
   }
   // team: every shipped order with who scanned it
   const shipped = d.snap.orders.filter((o) => o.status === 'shipped' && o.shippedBy && inRange(range, o.shippedAt ? cairoDay(o.shippedAt) : '')).sort((a, b) => (b.shippedAt ?? '').localeCompare(a.shippedAt ?? ''));
@@ -405,12 +415,12 @@ function Demand({ d, st }: { d: Derived; st: Stats }) {
         <LineCard d={d} st={st} />
       </div>
       <Card title="الأصناف الأكثر طلبًا" hint="مع الرصيد الجاهز ويكفي كام يوم · اضغط على صنف">
-        <TableWrap maxHeight="19rem"><table className="text-sm"><thead><tr>{['', 'الصنف', 'مطلوب', 'طلب مفتوح', 'جاهز', 'يكفي'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+        <TableWrap maxHeight="19rem"><table className="text-sm"><thead><tr>{['', 'الصنف', 'مطلوب', 'طلب مفتوح', 'جاهز', 'يكفي'].map((h) => <th key={h} className={th}>{h === 'جاهز' ? <Tip tip={READY_HOW}>{h}</Tip> : h === 'يكفي' ? <Tip tip={COVER_HOW}>{h}</Tip> : h === 'مطلوب' ? <Tip tip="القطع اللي اتطلبت في الفترة المختارة من القنوات المختارة (فيندور بتاريخ البيك أب، المحل بتاريخ التوريد، أمازون ونون بيوم الطلب).">{h}</Tip> : h === 'طلب مفتوح' ? <Tip tip="قطع على أوردرات لسه ما اتشحنتش: أوردرات فيندور المفتوحة، وأمازون ونون اللي لسه ماخرجتش.">{h}</Tip> : h}</th>)}</tr></thead>
           <tbody>{st.hot.map((r, i) => { const k = d.skuMap.get(r.id); return (
             <tr key={r.id} className="cursor-pointer hover:bg-lav" onClick={() => setItem(r.id)}><td className={td + ' w-10 font-mono text-muted'}>{i + 1}</td>
               <td className={td}><span className="flex items-center gap-2"><Thumb model={k ? d.modelMap.get(k.model) : undefined} size={36} />{skuLabel(d.skuMap, r.id)}</span></td>
               <td className={td + ' font-mono font-semibold'}>{fmt(r.n)}</td><td className={td + ' font-mono'}>{fmt(r.open)}</td><td className={td + ' font-mono'}>{fmt(r.ready)}</td>
-              <td className={td}>{r.cover === null ? <span className="text-muted">—</span> : <Pill tone={r.cover < 7 ? 'crit' : r.cover < 14 ? 'warn' : 'good'}>{Math.round(r.cover)} يوم</Pill>}</td></tr>); })}</tbody></table></TableWrap>
+              <td className={td}>{r.cover === null ? <span className="text-muted">—</span> : <Tip tip={coverTip(r.ready, st.rate[r.id] ?? 0)}><Pill tone={r.cover < 7 ? 'crit' : r.cover < 14 ? 'warn' : 'good'}>{Math.floor(r.cover)} يوم</Pill></Tip>}</td></tr>); })}</tbody></table></TableWrap>
       </Card>
       <Card title="خريطة الطلب: الموديل × المقاس" hint="أعلى 14 موديل · قف على أي مربع تشوف ألوانه"><Heatmap models={models} sizes={sizes} value={(x, z) => m[x][z] ?? 0} total={(x) => st.pull[x] ?? 0} breakdown={(x, z) => Object.entries(byColor[`${x}|${z}`] ?? {}).sort((p, q) => q[1] - p[1]).map(([label, n]) => ({ label, n }))} /></Card>
       {model && <ModelDetail d={d} st={st} model={model} view="demand" onClose={() => setModel(null)} />}
@@ -433,8 +443,8 @@ function StockPart({ d, st }: { d: Derived; st: Stats }) {
         <Card title="الأصناف حسب أيام التغطية" hint={d.velocityOK ? 'الجاهز يكفي كام يوم بسرعة السحب · اضغط على مجموعة' : 'تقديري'}><HBars rows={Object.entries(buckets).map(([k, v], i) => ({ label: k, value: v, color: tones[i] }))} unit="صنف" onPick={(i) => setBucket(Object.keys(buckets)[i])} /></Card>
       </div>
       <Card title="أكبر الأصناف الراكدة" hint={`رصيد جاهز ما اتطلبش من ${STAGNANT_DAYS} يوم أو أكتر · ${fmt(st.dead.length)} صنف · اضغط على صنف`}>{st.dead.length ? <TableWrap maxHeight="19rem"><table className="text-sm"><thead><tr><th className={th}>الصنف</th><th className={th}>جاهز</th><th className={th}>آخر طلب</th></tr></thead><tbody>{st.dead.map((s) => <tr key={s.sku} className="cursor-pointer hover:bg-lav" onClick={() => setItem(s.sku)}><td className={td}>{skuLabel(d.skuMap, s.sku)}</td><td className={td + ' font-mono'}>{fmt(s.ready)}</td><td className={td + ' font-mono text-muted'}>{s.last || 'لم يُطلب'}</td></tr>)}</tbody></table></TableWrap> : <Empty>مفيش أصناف راكدة.</Empty>}</Card>
-      {bucket && <ItemsDetail d={d} title={`أصناف ${bucket === 'بدون طلب' ? 'بدون طلب' : `تكفي ${bucket}${/^\d/.test(bucket) ? ' يوم' : ''}`}`} hint="الجاهز يكفي كام يوم بسرعة السحب. الأقل أول." head={['الجاهز', 'بيتسحب/يوم', 'يكفي']}
-        rows={(members[bucket] ?? []).map((id) => { const r = qty(d.snap.balances, id, 'READY'); const v = st.rate[id] ?? 0; return { id, r, v, c: v ? r / v : Infinity }; }).sort((a, b) => a.c - b.c || b.r - a.r).map((x) => ({ sku: x.id, cells: [fmt(x.r), x.v ? x.v.toFixed(1) : '—', Number.isFinite(x.c) ? `${Math.round(x.c)} يوم` : '—'] }))}
+      {bucket && <ItemsDetail d={d} title={`أصناف ${bucket === 'بدون طلب' ? 'بدون طلب' : `تكفي ${bucket}${/^\d/.test(bucket) ? ' يوم' : ''}`}`} hint="الجاهز يكفي كام يوم بسرعة السحب. الأقل أول." head={[{ label: 'الجاهز', tip: READY_HOW }, { label: 'سحب في اليوم', tip: RATE_HOW }, { label: 'يكفي', tip: COVER_HOW }]}
+        rows={(members[bucket] ?? []).map((id) => { const r = qty(d.snap.balances, id, 'READY'); const v = st.rate[id] ?? 0; return { id, r, v, c: v ? r / v : Infinity }; }).sort((a, b) => a.c - b.c || b.r - a.r).map((x) => ({ sku: x.id, cells: [fmt(x.r), x.v ? <RateCell key="v" t={st.taken} sku={x.id} rate={x.v} /> : '—', Number.isFinite(x.c) ? <Tip key="c" tip={coverTip(x.r, x.v)}>{`${Math.floor(x.c)} يوم`}</Tip> : '—'] }))}
         onItem={setItem} onClose={() => setBucket(null)} />}
       {item && <ItemCard d={d} sku={item} onClose={() => setItem(null)} />}
     </div>
@@ -584,9 +594,9 @@ function ModelDetail({ d, st, model, view, onClose }: { d: Derived; st: Stats; m
   const orders = st.live.filter((o) => o.lines.some((l) => d.skuMap.get(l)?.model === model));
   if (view === 'demand' && st.chan === 'VENDOOR') return <OrdersDetail d={d} title={name} hint={`${fmt(st.pull[model] ?? 0)} قطعة في ${fmt(orders.length)} أوردر في الفترة`} orders={orders} startTab="items" onClose={onClose} />;
   if (view === 'demand') {
-    // with Amazon / noon: the model's items and the pieces each channel asked for in the period
-    const chs: ('VENDOOR' | Channel)[] = st.chan === 'ALL' ? ['VENDOOR', 'AMAZON', 'NOON'] : [st.chan];
-    const name2 = (c: 'VENDOOR' | Channel) => (c === 'VENDOOR' ? 'فيندور' : MK_NAME[c]);
+    // other channels (the shop, Amazon / noon): the model's items and the pieces each channel asked for in the period
+    const chs: Ch[] = st.chan === 'ALL' ? (['VENDOOR', 'STORE', 'AMAZON', 'NOON'] as Ch[]).filter((c) => c === 'VENDOOR' || c === 'STORE' || Object.values(st.byCh).some((b) => b[c])) : [st.chan];
+    const name2 = (c: Ch) => CH_NAME[c];
     const xs = d.snap.skus.filter((k) => k.model === model && st.byCh[k.id]).sort((a, b) => (st.byCh[b.id] ? chs.reduce((s, c) => s + st.byCh[b.id][c], 0) : 0) - (st.byCh[a.id] ? chs.reduce((s, c) => s + st.byCh[a.id][c], 0) : 0));
     return <>
       <ItemsDetail d={d} title={name} hint={`${fmt(st.pull[model] ?? 0)} قطعة مطلوبة في الفترة، لكل صنف حسب القناة.`} head={[...chs.map(name2), 'جاهز']} rows={xs.map((k) => ({ sku: k.id, cells: [...chs.map((c) => fmt(st.byCh[k.id][c])), fmt(qty(d.snap.balances, k.id, 'READY'))] }))} onItem={setItem} onClose={onClose} />
