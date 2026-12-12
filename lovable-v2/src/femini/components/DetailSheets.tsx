@@ -9,6 +9,7 @@ import { LOCS, LOC_AR } from '@/femini/domain/constants';
 import { OrderPill } from './shared';
 import { OrderSheet, CancelSheet } from './OrderSheets';
 import { Thumb } from './Thumb';
+import { daysAr } from '@/femini/domain/range';
 
 /**
  * The detail a card opens: a list of orders (with their items on a second tab) or a list of items. Every card of the app that
@@ -122,7 +123,7 @@ export function ItemCard({ d, sku, onClose }: { d: Derived; sku: string; onClose
   const k = d.skuMap.get(sku); const ready = qty(d.snap.balances, sku, 'READY'); const v = d.rateAll[sku] ?? 0; const cover = v > 0 ? ready / v : null;
   const open = d.open.filter((o) => o.lines.includes(sku));
   // Amazon / noon: their share of the pull and the orders not out yet
-  const mkOpen = (d.openAll[sku] ?? 0) - (d.demand[sku] ?? 0); const mkRate = v - (d.velocity[sku] ?? 0);
+  const mkOpen = (d.openAll[sku] ?? 0) - (d.demand[sku] ?? 0); const shopN = d.taken.shop[sku] ?? 0; const mkN = d.taken.mk?.[sku] ?? 0;
   return (
     <>
       <Sheet title={skuLabel(d.skuMap, sku)} onClose={onClose}>
@@ -130,7 +131,7 @@ export function ItemCard({ d, sku, onClose }: { d: Derived; sku: string; onClose
         <div className="grid grid-cols-2 gap-3">
           <Kpi label="جاهز للبيع" value={fmt(ready)} tone={ready <= 0 ? 'crit' : undefined} />
           <Kpi label="طلب مفتوح" value={fmt(d.openAll[sku] ?? 0)} sub={mkOpen > 0 ? `أمازون ونون ${fmt(mkOpen)}` : undefined} tone={(d.openAll[sku] ?? 0) > ready ? 'crit' : undefined} />
-          <Kpi label="بيتسحب في اليوم" value={v ? v.toFixed(1) : '—'} sub={mkRate > 0.05 ? `فيندور ${(d.velocity[sku] ?? 0).toFixed(1)} · أمازون ونون ${mkRate.toFixed(1)}` : d.velocityOK ? undefined : 'تقديري'} />
+          <Kpi label="اتسحب فعلًا" value={shopN + mkN ? fmt(shopN + mkN) : '—'} sub={mkN ? `فيندور ${fmt(shopN)} في ${daysAr(d.taken.shopDays)} · أمازون ونون ${fmt(mkN)} في ${daysAr(d.taken.mkDays)}` : `في ${daysAr(d.taken.shopDays)}${d.velocityOK ? '' : ' · تقديري'}`} />
           <Kpi label="يكفي" value={cover === null ? '—' : `${Math.round(cover)} يوم`} tone={cover !== null && cover < 7 ? 'crit' : cover !== null && cover < 14 ? 'warn' : undefined} />
         </div>
         <TableWrap><table className="text-sm"><tbody>{LOCS.map((l) => <tr key={l}><td className={td}>{LOC_AR[l]}</td><td className={td + ' font-mono'}>{fmt(qty(d.snap.balances, sku, l))}</td></tr>)}</tbody></table></TableWrap>

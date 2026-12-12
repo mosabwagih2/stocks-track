@@ -4,7 +4,7 @@ import { boot, repo, serverEdition } from '@/femini/data';
 import { loadMarket, MARKET_KEY, marketQuery, type MarketData } from './marketSource';
 import { qty } from '@/femini/domain/ledger';
 import { expand, expectedReturns, marketDemand, MK_CHANNELS, recipeId, toShip, unconfirmed, type MkPost, type Recipe } from '@/femini/domain/market';
-import { SNAP_KEY } from './data';
+import { SNAP_KEY, mkTaken } from './data';
 import type { Derived } from './data';
 
 /** the marketplaces' demand looks at this many days (their orders are fewer than the shop's, so a longer window) */
@@ -105,6 +105,6 @@ export function useAllRates(d: Derived | null) {
     const rate: Record<string, number> = { ...d.velocity }; const open: Record<string, number> = { ...d.demand };
     for (const [k, n] of Object.entries(v.dm.velocity)) rate[k] = (rate[k] ?? 0) + n;
     for (const [k, n] of Object.entries(v.dm.pending)) open[k] = (open[k] ?? 0) + n;
-    return { rate, open, withMarket: true };
+    return { rate, open, withMarket: true, taken: { ...d.taken, mk: mkTaken(v.dm), mkDays: v.dm.span } };
   }, [d, v]);
 }

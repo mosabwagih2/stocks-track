@@ -11,6 +11,7 @@ import { Thumb } from '@/femini/components/Thumb';
 import { Spinner } from '@/femini/components/Spinner';
 import { C, CompareArea, HBars, Heatmap, Pareto, ShareRows, Sparkline, StateDonut } from '@/femini/components/charts';
 import { PERIODS, change, comparePeriods, exportExcel, lastDays, rangeDays, riskAlerts, shopRates, type AllRates, type ExportSheet, type Period, type Range, type RiskAlert } from '@/femini/insights-tools';
+import { daysAr } from '@/femini/domain/range';
 import { useNavigate } from '@/femini/router';
 import { useToast } from '@/femini/components/toast';
 import { useSearchParams } from '@/femini/router';
@@ -327,14 +328,23 @@ function InsightSheet({ d, st, kind, range, rates = shopRates(d), onClose }: { d
   }
   if (kind === 'low') {
     const xs = d.snap.skus.map((s) => { const r = qty(d.snap.balances, s.id, 'READY'); const v = rates.rate[s.id] ?? 0; return { s, r, v, c: v > 0 ? r / v : Infinity }; }).filter((x) => x.r > 0 && x.v > 0 && x.c < 3).sort((a, b) => a.c - b.c);
-    return <ItemsDetail d={d} title="أصناف تكفي أقل من 3 أيام" hint={`بسرعة السحب الحالية${rates.withMarket ? ' من فيندور وأمازون ونون' : ''}${d.velocityOK ? '' : ' (تقديرية)'}، الأقل أول.`} head={['الجاهز', 'سحب في اليوم', 'يكفي']} empty="مفيش أصناف قربت تخلص."
-      rows={xs.map((x) => ({ sku: x.s.id, cells: [fmt(x.r), (Math.round(x.v * 10) / 10).toString(), <Pill key="c" tone={x.c < 1 ? 'crit' : 'warn'}>{x.c < 1 ? 'أقل من يوم' : `${Math.floor(x.c)} يوم`}</Pill>] }))} onClose={onClose} />;
+    return <ItemsDetail d={d} title="أصناف تكفي أقل من 3 أيام" hint={`«اتسحب فعلًا» عدد القطع اللي خرجت بجد في المدة المكتوبة${rates.withMarket ? ' من فيندور وأمازون ونون' : ''}، و«يكفي» = الجاهز ÷ (القطع ÷ الأيام)${d.velocityOK ? '' : ' (تقديرية)'}. الأقل أول.`} head={['الجاهز', 'اتسحب فعلًا', 'يكفي']} empty="مفيش أصناف قربت تخلص."
+      rows={xs.map((x) => ({ sku: x.s.id, cells: [fmt(x.r), <Taken key="t" t={rates.taken} sku={x.s.id} />, <Pill key="c" tone={x.c < 1 ? 'crit' : 'warn'}>{x.c < 1 ? 'أقل من يوم' : `${Math.floor(x.c)} يوم`}</Pill>] }))} onClose={onClose} />;
   }
   // team: every shipped order with who scanned it
   const shipped = d.snap.orders.filter((o) => o.status === 'shipped' && o.shippedBy && inRange(range, o.shippedAt ? cairoDay(o.shippedAt) : '')).sort((a, b) => (b.shippedAt ?? '').localeCompare(a.shippedAt ?? ''));
   const who = [...new Set(shipped.map((o) => o.shippedBy as string))];
   return <OrdersDetail d={d} title="الأوردرات المشحونة" hint={`الأوردرات اللي خرجت بالإسكان${range ? ` من ${range.from} لـ ${range.to}` : ''}، والموظف اللي سجّلها.`} orders={shipped} onClose={onClose}
     chips={who.map((w) => ({ id: w, label: w, test: (o: Order) => o.shippedBy === w }))} cols={[{ head: 'الموظف', cell: (o) => o.shippedBy }, shipCol]} />;
+}
+
+/** the whole pieces an item was taken out over the days the rate counts (no per-day average): «12 في 7 أيام», per channel when the marketplaces count too */
+function Taken({ t, sku }: { t: AllRates['taken']; sku: string }) {
+  const shop = t.shop[sku] ?? 0; const mk = t.mk?.[sku] ?? 0;
+  const line = (n: number, days: number) => <><b className="num">{fmt(n)}</b> <span className="text-xs text-muted">في {daysAr(days)}</span></>;
+  if (!t.mk || !mk) return <span>{line(shop, t.shopDays)}</span>;
+  if (!shop) return <span>{line(mk, t.mkDays)} <span className="text-xs text-muted">أمازون ونون</span></span>;
+  return <span className="grid gap-0.5"><span>{line(shop, t.shopDays)} <span className="text-xs text-muted">فيندور</span></span><span>{line(mk, t.mkDays)} <span className="text-xs text-muted">أمازون ونون</span></span></span>;
 }
 
 function Ring({ value }: { value: number }) {
