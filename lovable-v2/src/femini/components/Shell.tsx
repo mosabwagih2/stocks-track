@@ -1,5 +1,5 @@
 import logo from '@/femini/assets/femini-logo.png';
-import { seesCollections } from '@/femini/access';
+import { approvesReturns, seesCollections } from '@/femini/access';
 import { Notifications } from '@/femini/components/Notifications';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
@@ -96,6 +96,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   const badge: Record<string, number> = {};
   if (d) {
     badge['/orders'] = d.blocked.size;
+    if (serverEdition && approvesReturns()) badge['/operations'] = (d.snap.drafts ?? []).filter((x) => x.type === 'RTN' && (x.hdr.review as { state?: string } | undefined)?.state === 'pending').length;   // returns waiting for approval
     badge['/late'] = d.late.length;
     if (serverEdition) badge['/mfg'] = d.snap.mfg.some((o) => o.id === mfgId(d.today) && o.status === 'new') ? 1 : 0;   // today's order, not started yet
     badge['/stock'] = d.snap.skus.filter((s) => qty(d.snap.balances, s.id, 'READY') < 0).length;

@@ -45,7 +45,8 @@ final class Rules
                 throw new HttpError(403, 'forbidden', 'الرصيد الافتتاحي للمدير بس.', ['needs' => 'manager']);
             }
         } else {
-            $this->need(Permissions::DOC[$type]);
+            // a customer return moves stock only once someone who approves returns confirms it (the warehouse sorts it as a draft)
+            $this->need($type === 'RTN' ? 'retok' : Permissions::DOC[$type]);
         }
         $date = (string)($m['date'] ?? '');
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
@@ -112,6 +113,17 @@ final class Rules
         }
         $this->checkDocLog($doc, $existing);
         $status = (string)($doc['status'] ?? '');
+        if ($type === 'RTN') {
+            // the warehouse sorts a return as a draft and sends it for approval; confirming (and undoing) it is the approver's
+            if ($status === 'draft') {
+                if (!Permissions::canAny($this->user, ['returns', 'retok'])) {
+                    throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بالمرتجع.', ['needs' => 'returns']);
+                }
+                $perm = Permissions::can($this->user, 'returns') ? 'returns' : 'retok';
+            } else {
+                $perm = 'retok';
+            }
+        }
         $allowed = (Permissions::isManager($this->user) || (($existing['status'] ?? '') === 'done' && Permissions::can($this->user, $perm))) ? ['draft', 'done', 'reversed'] : ['draft', 'done'];   // 'reversed' only exists in imported legacy data
         if (!in_array($status, $allowed, true)) {
             throw new HttpError(422, 'bad_doc', 'حالة المستند غير مسموحة.');

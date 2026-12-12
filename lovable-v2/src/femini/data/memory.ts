@@ -1,13 +1,13 @@
 import seed from './seed.json';
 import { usedPickupSheet } from '@/femini/domain/sheetNames';
 import { actor, type Repo, type ShipResult } from './repo';
-import type { OpDraft, CancelInfo, Doc, Loc, Model, Move, Order, Pickup, Snapshot, Sku, Supply, SupplyEntry } from '@/femini/domain/types';
+import type { OpDraft, ReturnReview, CancelInfo, Doc, Loc, Model, Move, Order, Pickup, Snapshot, Sku, Supply, SupplyEntry } from '@/femini/domain/types';
 import { balancesFromMoves, qty, totalOwned } from '@/femini/domain/ledger';
 import { consumption } from '@/femini/domain/supplies';
 import { findByCode, skuLabel } from '@/femini/domain/orders';
 import { itemMapper } from '@/femini/domain/pickup';
 import { LOC_AR, skuPrefix } from '@/femini/domain/constants';
-import { buildOp, returnLines, type ReturnExtras, type ReturnMarks } from '@/femini/domain/ops';
+import { buildOp, returnLines, type OpHdr, type OpLine, type ReturnExtras, type ReturnMarks } from '@/femini/domain/ops';
 import { buildHoldOut, buildHoldSettle, HOLD_REASON_AR, outstanding, type Hold } from '@/femini/domain/holds';
 import { rowKey, supplyOnly, type Settlement } from '@/femini/domain/settle';
 import { MK_NAME, recipeId, sumPieces, type Channel, type MkPost, type PieceQty, type Recipe } from '@/femini/domain/market';
@@ -397,6 +397,59 @@ export function createMemoryRepo(backend?: Backend): Repo {
       S.drafts = S.drafts ?? []; const id = i.id ?? `D${Date.now().toString(36)}`;
       const rec: OpDraft = { id, type: i.type, date: i.date, hdr: i.hdr, lines: i.lines, updatedAt: new Date().toISOString() };
       const k = S.drafts.findIndex((x) => x.id === id); if (k >= 0) S.drafts[k] = rec; else S.drafts.push(rec); save(); return id;
+    },
+    /**
+     * The warehouse has sorted a customer return: it waits as a draft for someone who approves returns (no stock moves yet).
+     * Checked like a confirmation (the orders exist, were shipped, not returned before; every piece has its state), so the
+     * approver gets a complete return. Sent again after a rejection, it waits again.
+     */
+    async submitReturn({ id, date, hdr, lines, sheets, note }) {
+      unlocked(date);
+      const skuMap = new Map(allSkus().map((k) => [k.id, k]));
+      for (const ref of hdr.refs ?? []) {
+        const o = S.orders.find((x) => x.ref === ref);
+        if (!o) { if (!(S.archivedPickups ?? []).some((a) => a.orders.some((x) => x.ref === ref))) fail(`الأوردر ${ref} مش موجود`); continue; }
+        if (o.status !== 'shipped') fail(`الأوردر ${ref} مش متشحن`); if (o.returned) fail(`الأوردر ${ref} اتسجل له مرتجع قبل كده (${o.returned.doc})`);
+      }
+      const r = buildOp('RTN', { ...hdr, hasPhoto: false }, lines, bal(), date, cairoToday(), (s) => skuLabel(skuMap, s));
+      if (!r.ok) fail(r.err[0] ?? r.checks.find((c) => !c.ok)?.t ?? 'المرتجع ناقص');
+      S.drafts = S.drafts ?? []; const key = id ?? `D${Date.now().toString(36)}`;
+      const was = S.drafts.find((x) => x.id === key); const prev = (was?.hdr.review as ReturnReview | undefined)?.notes ?? [];
+      const at = new Date().toISOString(); const text = (note ?? '').trim();
+      const review: ReturnReview = { state: 'pending', by: actor(), at, notes: [...prev, { at, by: actor(), kind: 'send', text }] };
+      const { snap: _s, ...keep } = hdr as typeof hdr & { snap?: unknown };
+      const rec: OpDraft = { id: key, type: 'RTN', date, hdr: { ...(keep as Record<string, unknown>), review }, lines: lines as unknown as Record<string, unknown>[], updatedAt: at };
+      const k = S.drafts.findIndex((x) => x.id === key); if (k >= 0) S.drafts[k] = rec; else S.drafts.push(rec);
+      for (const f of sheets ?? []) await original(key, 'sheet', f);   // the returns sheets, kept under the draft until it is confirmed
+      save(); return key;
+    },
+    /**
+     * The approver's answer on a return the warehouse sent: approved, it is confirmed today (its pieces go where the warehouse
+     * sorted them) as a return document that keeps who sorted it, who approved it and the notes; rejected, it goes back to the
+     * warehouse with the reason, and nothing moves.
+     */
+    async reviewReturn({ id, ok, note }) {
+      const x = (S.drafts ?? []).find((d) => d.id === id && d.type === 'RTN'); if (!x) fail('المرتجع ده مش موجود (يمكن اتأكد أو اتشال).');
+      const review = x!.hdr.review as ReturnReview | undefined; const at = new Date().toISOString(); const text = (note ?? '').trim();
+      if (!ok) {
+        if (!text) fail('اكتب سبب الرجوع عشان المخزن يعرف يعدّل إيه.');
+        x!.hdr = { ...x!.hdr, review: { state: 'rejected', by: review?.by ?? x!.hdr.by ?? '', at, notes: [...(review?.notes ?? []), { at, by: actor(), kind: 'reject', text }] } };
+        x!.updatedAt = at; save(); return null;
+      }
+      const { review: _r, ...rest } = x!.hdr as Record<string, unknown> & { review?: unknown };
+      const notes = [...(review?.notes ?? []), { at, by: actor(), kind: 'ok' as const, text }];
+      const res = await api.postOp({ type: 'RTN', date: cairoToday(), hdr: { ...(rest as OpHdr), fromDraft: id, sortedBy: review?.by ?? '', sortedOn: x!.date, approvedBy: actor(), reviewNotes: notes }, lines: x!.lines as unknown as OpLine[] });
+      S.drafts = (S.drafts ?? []).filter((d) => d.id !== id); save();
+      return res;
+    },
+    /** A note on a return waiting for approval (or sent back), from the warehouse or the approver. */
+    async noteReturn(id, text) {
+      guard();
+      const x = (S.drafts ?? []).find((d) => d.id === id && d.type === 'RTN'); if (!x) fail('المرتجع ده مش موجود.');
+      const t = String(text ?? '').trim(); if (!t) fail('اكتب الملاحظة الأول.'); if (t.length > 500) fail('الملاحظة طويلة؛ 500 حرف بالكتير.');
+      const review = (x!.hdr.review as ReturnReview | undefined) ?? { state: 'pending' as const, by: actor(), at: new Date().toISOString(), notes: [] };
+      x!.hdr = { ...x!.hdr, review: { ...review, notes: [...review.notes, { at: new Date().toISOString(), by: actor(), kind: 'note', text: t }] } }; x!.updatedAt = new Date().toISOString();
+      save();
     },
     async deleteDraft(id) { guard(); const draft = (S.drafts ?? []).find((x) => x.id === id); if (draft) { unlocked(draft.date); S.archivedDrafts ??= []; S.archivedDrafts.push({ ...draft, archivedBy: actor(), archivedAt: new Date().toISOString() }); } S.drafts = (S.drafts ?? []).filter((x) => x.id !== id); save(); },
     async cancelOrder({ code, reason, returnStock, photo }) {

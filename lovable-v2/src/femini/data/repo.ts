@@ -25,6 +25,11 @@ export interface Repo {
   confirmShopDelivery(doc: string, photo: File): Promise<void>;
   saveDraft(d: Omit<OpDraft, 'id' | 'updatedAt'> & { id?: string }): Promise<string>;
   deleteDraft(id: string): Promise<void>;
+  /** a sorted customer return, sent for approval (stock moves only once approved) */
+  submitReturn(i: { id?: string; date: string; hdr: import('@/femini/domain/ops').OpHdr; lines: import('@/femini/domain/ops').OpLine[]; sheets?: File[]; note?: string }): Promise<string>;
+  /** the approver: confirm it (dated today) or send it back to the warehouse with a reason */
+  reviewReturn(i: { id: string; ok: boolean; note?: string }): Promise<{ doc: string; pieces: number } | null>;
+  noteReturn(id: string, text: string): Promise<void>;
   cancelOrder(i: { code: string; reason: string; returnStock: boolean; photo: File }): Promise<{ ref: string; returned: boolean }>;
   restoreOrder(ref: string): Promise<void>;
   supplyMove(i: { item: string; kind: 'rcv' | 'issue' | 'count'; qty: number; why: string }): Promise<{ id: number; delta: number; balance: number }>;
