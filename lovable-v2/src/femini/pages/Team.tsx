@@ -228,6 +228,7 @@ function ActivityLog() {
     return [...m.entries()].sort((a, b) => b[1].active - a[1].active);
   }, [data]);
   const EV: Record<string, string> = { page: 'فتح', save: 'حفظ', search: 'بحث', print: 'طباعة' };
+  const show = (k: string, v: string) => (k === 'page' ? pageName(v) : v);
   return (
     <div className="grid gap-5">
       <div className="flex flex-wrap items-end gap-3">
@@ -254,7 +255,7 @@ function ActivityLog() {
       )}
       {open && (
         <Sheet title={`${open.name} · ${fmtDateTime(open.start)}`} onClose={() => setOpen(null)}>
-          <ol className="grid gap-1.5 text-sm">{(open.events ?? []).map(([k, v], i) => <li key={i} className="flex gap-2"><Pill>{EV[k] ?? k}</Pill><span className="min-w-0 break-words">{v}</span></li>)}</ol>
+          <ol className="grid gap-1.5 text-sm">{(open.events ?? []).map(([k, v], i) => <li key={i} className="flex gap-2"><Pill>{EV[k] ?? k}</Pill><span className="min-w-0 break-words">{show(k, v)}</span></li>)}</ol>
         </Sheet>
       )}
     </div>
@@ -494,3 +495,24 @@ function Devices() {
     </div>
   );
 }
+
+/** A page address as its name in the menu, with its tab when it has one. Anything else in the address (codes Facebook or
+ * Messenger add to a link opened from them, filters) is left out. */
+const PAGE_AR: Record<string, string> = {
+  '/': 'اليوم', '/stock': 'المخزون', '/orders': 'الأوردرات', '/operations': 'العمليات', '/deliveries': 'توريدات المصنع', '/mfg': 'التصنيع',
+  '/insights': 'التحليلات', '/files': 'الملفات', '/ledger': 'السجل', '/activity': 'سجل النشاط', '/team': 'الحضور والفريق', '/late': 'أوردرات متأخرة', '/settings': 'الإعدادات',
+};
+const TAB_AR: Record<string, string> = {
+  me: 'حسابي', users: 'المستخدمين', prices: 'الأسعار والنواقص', data: 'النسخ الاحتياطية', ai: 'الذكاء الاصطناعي',
+  summary: 'الملخص', market: 'أمازون ونون', collect: 'التحصيل', whday: 'تقفيل اليوم', shop: 'توريد المحل', finance: 'قيمة المخزون',
+  pk: 'البيك أب', sc: 'ملفات الشحن', st: 'شيتات التسوية', list: 'الأوردرات', pick: 'قائمة التجهيز', tickets: 'التذاكر',
+  docs: 'آخر العمليات', shops: 'توريد المحل', holds: 'الهولد', counts: 'تقرير الجرد', events: 'اللي حصل', sku: 'تتبّع صنف', archive: 'المؤرشف',
+  att: 'حضوري', orders: 'أوردرات الفريق', report: 'تقرير الحضور', devices: 'الأجهزة', settings: 'المواعيد والبصمة',
+};
+export function pageName(v: string): string {
+  let path = v, tab = '';
+  try { const u = new URL(v, 'https://x'); path = u.pathname.replace(/\/+$/, '') || '/'; tab = u.searchParams.get('tab') ?? ''; } catch { return v; }
+  const name = PAGE_AR[path]; if (!name) return path;
+  return TAB_AR[tab] ? `${name} › ${TAB_AR[tab]}` : name;
+}
+
