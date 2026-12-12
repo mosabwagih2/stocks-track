@@ -22,7 +22,7 @@ export function PlanCard({ mfg = false }: { /** on the production page: worded f
   const c = days(cover), t = days(target);
   const same = c === d.snap.plan.cover && t === d.snap.plan.target;
   // why save is not possible yet, said out loud (a greyed button alone reads as broken)
-  const why = c === null || t === null ? 'اكتب عدد أيام صحيح في الخانتين (أرقام 1، 2، 3… أو ١، ٢، ٣…).' : c > 180 ? '«اطلب لو تكفي أقل من» أقصاه 180 يوم.' : t < c ? `«يكفي» (${t}) لازم يبقى أكتر من أو قد «اطلب لو تكفي أقل من» (${c}).` : '';
+  const why = c === null || t === null ? 'اكتب عدد أيام صحيح في الخانتين (أرقام 1، 2، 3…).' : c > 180 ? '«اطلب لو تكفي أقل من» أقصاه 180 يوم.' : t < c ? `«يكفي» (${t}) لازم يبقى أكتر من أو قد «اطلب لو تكفي أقل من» (${c}).` : '';
   const bad = !!why;
   const save = () => act(() => repo.setPlan(c!, t!), mfg ? 'اتحفظت أيام التصنيع' : 'اتحفظت أيام النواقص');
   return (
