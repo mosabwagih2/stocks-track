@@ -15,6 +15,8 @@ import { qty } from './ledger';
 
 export interface MfgLine {
   sku: string; qty: number;
+  /** stock levels: what was left was at the minimum or under it (made first, in red); otherwise up to the maximum (orange) */
+  urgent?: boolean;
   /** why: ready stock, pieces on open orders, pieces per day, and what the factory still owed on earlier orders, when it was made */
   ready: number; open: number; rate: number; owed: number;
 }
@@ -26,6 +28,8 @@ export interface MfgOrder {
   id: string; day: string; at: string; by: string; lines: MfgLine[];
   /** the planning days it was made with, and the pickups of the day it counted (today's order follows new pickups until the factory starts it) */
   cover: number; target: number; pickups: string[];
+  /** the stock levels it was made with (orders made before the levels were made by days) */
+  lv?: Levels;
   status: MfgStatus; statusAt?: string; statusBy?: string;
   notes?: MfgNote[];
 }
@@ -34,6 +38,20 @@ export interface MfgOrder {
  * production order makes enough for TARGET_DEFAULT days (Settings › «النواقص والتصنيع», or the production page) */
 export const COVER_DEFAULT = 7;
 export const TARGET_DEFAULT = 7;
+
+/**
+ * Production by stock levels (pieces, not days): what is left for an item (ready − open orders + what the factory still owes)
+ * at `min` or under is made first (urgent, red); over it up to `max` is made too (orange); the order brings it up to `goal`.
+ */
+export interface Levels { min: number; max: number; goal: number }
+export const LEVELS_DEFAULT: Levels = { min: 10, max: 25, goal: 40 };
+/** why levels cannot be saved, or '' */
+export function levelsError(l: Levels): string {
+  if (![l.min, l.max, l.goal].every((n) => Number.isInteger(n) && n >= 0 && n <= 100000)) return 'اكتب أرقام قطع صحيحة في الخانات التلاتة.';
+  if (l.max <= l.min) return `الحد الأقصى (${l.max}) لازم يبقى أكبر من الحد الأدنى (${l.min}).`;
+  if (l.goal <= l.max) return `الهدف (${l.goal}) لازم يبقى أكبر من الحد الأقصى (${l.max})، وإلا القطعة هتتطلب تاني على طول.`;
+  return '';
+}
 
 export const mfgId = (day: string) => `MFG-${day}`;
 export const MFG_STATUS_AR: Record<MfgStatus, string> = { new: 'جديد', working: 'المصنع شغال عليه', closed: 'اتقفل' };
@@ -101,6 +119,8 @@ export interface PlanInput {
   /** enough history to trust the rate (else the minimum alert stands in) */
   rateOK: boolean;
   cover: number; target: number;
+  /** stock levels: when given, the order is made by them (pieces) instead of the days */
+  lv?: Levels;
   /** what the factory still owes on earlier production orders */
   owed: Record<string, number>;
   /** sized variants of a free-size model → its free-size variant: their pull and open orders count there, and they are never made
@@ -119,13 +139,19 @@ export function planMfg(i: PlanInput): MfgLine[] {
   for (const s of i.skus) {
     const ready = qty(i.balances, s.id, 'READY'); const open = i.open[s.id] ?? 0; const rate = i.rate[s.id] ?? 0; const owed = i.owed[s.id] ?? 0;
     const left = ready - open + owed;   // what this item has once the open orders are served and the factory delivers
+    if (i.lv) {
+      if (left > i.lv.max) continue;
+      const n = i.lv.goal - left;
+      if (n > 0) out.push({ sku: s.id, qty: n, urgent: left <= i.lv.min, ready, open, rate: Math.round(rate * 100) / 100, owed });
+      continue;
+    }
     const low = i.rateOK ? rate * i.cover : s.minAlert;
     const want = i.rateOK ? rate * i.target : s.minAlert;
     if (!(left < 0 || (low > 0 && left <= low))) continue;   // at the minimum counts: «1 day» orders what lasts 1 day or less
     const n = Math.ceil(want - left - 1e-9);
     if (n > 0) out.push({ sku: s.id, qty: n, ready, open, rate: Math.round(rate * 100) / 100, owed });
   }
-  return out.sort((a, b) => b.qty - a.qty || a.sku.localeCompare(b.sku, 'en', { numeric: true }));
+  return out.sort((a, b) => Number(!!b.urgent) - Number(!!a.urgent) || b.qty - a.qty || a.sku.localeCompare(b.sku, 'en', { numeric: true }));
 }
 
 /** The order's number in the row of orders (#1 the first day there was one). */
@@ -144,7 +170,15 @@ export const mfgAge = (o: Pick<MfgOrder, 'day'>, today: string) => Math.max(0, M
  * days: what was left, the line under which an item is short, and the amount. When the rate does not give the amount (fewer
  * than 3 pickup days then), the item's minimum alert stood in for it. Lines of Arabic text, for a hover. Pure.
  */
-export function mfgExplain(l: MfgLine, cover: number, target: number): string[] {
+export function mfgExplain(l: MfgLine, cover: number, target: number, lv?: Levels): string[] {
+  if (lv) {
+    const left = l.ready - l.open + l.owed;
+    return [
+      `فاضل: جاهز ${l.ready} − على أوردرات ${l.open}${l.owed ? ` + لسه عند المصنع ${l.owed}` : ''} = ${left}`,
+      left <= lv.min ? `${left} من ${lv.min} أو أقل ← مستعجل` : `${left} بين ${lv.min} و ${lv.max} ← تصنيع`,
+      `الكمية = الهدف ${lv.goal} − ${left} = ${l.qty}`,
+    ];
+  }
   const r2 = (n: number) => String(Math.round(n * 100) / 100);
   const left = l.ready - l.open + l.owed;
   const byRate = l.rate > 0 && Math.abs(Math.ceil(l.rate * target - left - 1e-9) - l.qty) <= 1;

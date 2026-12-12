@@ -17,9 +17,9 @@ export function useMfgProgress(d: Derived | null) {
 export function buildMfg(d: Derived): MfgOrder {
   const id = mfgId(d.today);
   const owed = mfgProgress(d.snap.mfg, receiptsByDay(d.snap.moves), id).owed;   // earlier orders only
-  const lines = planMfg({ skus: d.snap.skus, balances: d.snap.balances, open: d.openAll, rate: d.rateAll, rateOK: d.velocityOK, cover: d.snap.plan.cover, target: d.snap.plan.target, owed, fold: freeFold(d.snap.skus) });
+  const lines = planMfg({ skus: d.snap.skus, balances: d.snap.balances, open: d.openAll, rate: d.rateAll, rateOK: d.velocityOK, cover: d.snap.plan.cover, target: d.snap.plan.target, lv: d.snap.plan.lv, owed, fold: freeFold(d.snap.skus) });
   const pickups = d.snap.pickups.filter((p) => p.date === d.today).map((p) => p.id).sort();
-  return { id, day: d.today, at: '', by: '', lines, cover: d.snap.plan.cover, target: d.snap.plan.target, pickups, status: 'new' };
+  return { id, day: d.today, at: '', by: '', lines, cover: d.snap.plan.cover, target: d.snap.plan.target, lv: { ...d.snap.plan.lv }, pickups, status: 'new' };
 }
 
 /** An account that holds only the factory's permission (role «المصنع»): it sees the production page and its own account only. */
@@ -52,8 +52,9 @@ export function useMfgAuto(d: Derived | null) {
   // a new order waits for the day's pickup; one that is already there (made by hand, or the pickup is dated another day)
   // is kept current all the same, so a change of the days reaches it
   const plan = useMemo(() => (d && ready && (hasPickup || !!cur) ? withPickups(buildMfg(d), cur) : null), [d, ready, hasPickup, cur]);
-  const want = plan ? `${mfgSig(plan.lines)}|${plan.cover}/${plan.target}` : '';
-  const have = cur ? `${mfgSig(cur.lines)}|${cur.cover}/${cur.target}` : '';
+  const lvSig = (o: MfgOrder) => (o.lv ? `${o.lv.min}/${o.lv.max}/${o.lv.goal}` : '-');
+  const want = plan ? `${mfgSig(plan.lines)}|${plan.cover}/${plan.target}|${lvSig(plan)}` : '';
+  const have = cur ? `${mfgSig(cur.lines)}|${cur.cover}/${cur.target}|${lvSig(cur)}` : '';
   const key = plan ? `${plan.day}|${want}|${cur?.status ?? '-'}|${have}` : '';
   useEffect(() => {
     if (!plan || !d || busy.current || tried.current === key) return;

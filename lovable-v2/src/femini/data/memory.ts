@@ -19,7 +19,7 @@ import { validateBackup } from './backup';
 import type { Backend } from './cpanel/backend';
 import type { OriginalFile, DayClose } from '@/femini/domain/types';
 import { dayReport } from '@/femini/domain/reports';
-import { COVER_DEFAULT, mfgId, TARGET_DEFAULT, type MfgOrder } from '@/femini/domain/mfg';
+import { COVER_DEFAULT, LEVELS_DEFAULT, levelsError, mfgId, TARGET_DEFAULT, type Levels, type MfgOrder } from '@/femini/domain/mfg';
 import { pcs, receivedLines, type FactoryDelivery } from '@/femini/domain/delivery';
 import { freeFold, isFreeSize, sizeCode, validSkuId } from '@/femini/domain/freeSize';
 
@@ -33,6 +33,8 @@ export interface State {
   fdel?: FactoryDelivery[];
   /** shortage planning: a piece is short when it lasts fewer than `cover` days; make enough for `target` days */
   plan?: { cover: number; target: number };
+  /** production by stock levels (domain/mfg.ts Levels) */
+  levels?: Levels;
   /** server edition only: every day up to this date is closed (the server's single lock), and the next document id */
   lock?: string; did?: number;
 }
@@ -196,7 +198,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const colors = [...seed.colors, ...S.cat.colors];
       // copies, so React Query's structural sharing can see in-place edits of the demo state
       const c = structuredClone({ drafts: S.drafts ?? [], shops: S.shops ?? [], pickups: S.pickups, orders: S.orders, supplies: S.supplies, supplyLog: S.log, docs: S.docs, moves: S.moves.slice().reverse() });
-      const snap: Snapshot = { today: cairoToday(), models, archivedModels, skus, archivedSkus, archivedSkuBy, balances: bal(), ...c, colors, sizes, files: structuredClone(S.files ?? []), archivedPickups: structuredClone(S.archivedPickups ?? []), archivedDrafts: structuredClone(S.archivedDrafts ?? []), holds: structuredClone(S.holds ?? []), settles: (S.settles ?? []).map((x) => supplyOnly(structuredClone(x))), recipes: structuredClone(S.recipes ?? []), mkposts: structuredClone(S.mkposts ?? []), mfg: structuredClone(S.mfg ?? []), deliveries: structuredClone(S.fdel ?? []), plan: { cover: S.plan?.cover ?? COVER_DEFAULT, target: S.plan?.target ?? TARGET_DEFAULT }, closes: structuredClone(S.closes ?? []), autoClose: S.autoClose ?? true, lastBackup: S.lastBackup ?? null, costs: structuredClone(S.costs??{}), ...(backend ? { lock: S.lock ?? '' } : {}) };
+      const snap: Snapshot = { today: cairoToday(), models, archivedModels, skus, archivedSkus, archivedSkuBy, balances: bal(), ...c, colors, sizes, files: structuredClone(S.files ?? []), archivedPickups: structuredClone(S.archivedPickups ?? []), archivedDrafts: structuredClone(S.archivedDrafts ?? []), holds: structuredClone(S.holds ?? []), settles: (S.settles ?? []).map((x) => supplyOnly(structuredClone(x))), recipes: structuredClone(S.recipes ?? []), mkposts: structuredClone(S.mkposts ?? []), mfg: structuredClone(S.mfg ?? []), deliveries: structuredClone(S.fdel ?? []), plan: { cover: S.plan?.cover ?? COVER_DEFAULT, target: S.plan?.target ?? TARGET_DEFAULT, lv: { ...(S.levels ?? LEVELS_DEFAULT) } }, closes: structuredClone(S.closes ?? []), autoClose: S.autoClose ?? true, lastBackup: S.lastBackup ?? null, costs: structuredClone(S.costs??{}), ...(backend ? { lock: S.lock ?? '' } : {}) };
       cached = { stamp: at, today: snap.today, snap }; return snap;
     },
     async importPickup(i) {
@@ -819,6 +821,12 @@ export function createMemoryRepo(backend?: Backend): Repo {
         S.lock = addDays(date, -1); save(); return;
       }
       guard(); const at = new Date().toISOString(); for (const c of S.closes ?? []) if (c.date === date && c.status === 'closed') { c.status = 'reopened'; c.reopenedAt = at; } save(); },
+    async setLevels(lv) {
+      guard();
+      const x = { min: Math.floor(Number(lv.min)), max: Math.floor(Number(lv.max)), goal: Math.floor(Number(lv.goal)) };
+      const e = levelsError(x); if (e) fail(e);
+      S.levels = x; save();
+    },
     async setPlan(cover, target) {
       guard();
       const c = Math.floor(Number(cover)); const t = Math.floor(Number(target));

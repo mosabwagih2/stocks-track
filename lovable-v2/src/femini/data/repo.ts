@@ -89,6 +89,8 @@ export interface Repo {
   setAutoClose(on: boolean): Promise<void>;
   /** shortage planning: short below `cover` days of stock; make enough for `target` days (settings permission) */
   setPlan(cover: number, target: number): Promise<void>;
+  /** production by stock levels: at `min` or under urgent, up to `max` made, brought up to `goal` (pieces) */
+  setLevels(lv: import('@/femini/domain/mfg').Levels): Promise<void>;
   setModelCosts(model: string, cost: number, price: number): Promise<void>;
   resetDemo?(): Promise<void>;
 }

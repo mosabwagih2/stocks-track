@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button, Card, Field } from './ui';
 import { repo } from '@/femini/data';
 import { useAct, useDerived } from '@/femini/hooks/data';
+import { levelsError } from '@/femini/domain/mfg';
 
 /**
  * Shortage planning: a piece counts as short when its ready stock lasts fewer than `cover` days at the pull of every channel
@@ -45,6 +46,38 @@ export function PlanCard({ mfg = false }: { /** on the production page: worded f
         ? 'التغيير بيعيد حساب أوردر النهارده لو المصنع لسه ما بدأش.'
         : 'الحد الأدنى بيحدد كمان ألوان المخزون و«على وشك النفاد».'}</p>
       {!mfg && <Button className="mt-3" variant="primary" disabled={same || bad} onClick={save}>حفظ</Button>}
+    </Card>
+  );
+}
+
+/**
+ * The production order's stock levels (pieces): what is left for an item at the minimum or under is made first (urgent, red),
+ * up to the maximum it is made too (orange), and the order brings it up to the goal.
+ */
+export function LevelsCard() {
+  const { d } = useDerived(); const act = useAct();
+  const [v, setV] = useState({ min: '', max: '', goal: '' });
+  const lv = d?.snap.plan.lv;
+  useEffect(() => { if (lv) setV({ min: String(lv.min), max: String(lv.max), goal: String(lv.goal) }); }, [lv?.min, lv?.max, lv?.goal]);   // eslint-disable-line react-hooks/exhaustive-deps
+  if (!d || !lv) return null;
+  const num = (s: string) => { const t = s.trim().replace(/[٠-٩]/g, (x) => String(x.charCodeAt(0) - 0x660)); return /^\d{1,6}$/.test(t) ? Number(t) : NaN; };
+  const x = { min: num(v.min), max: num(v.max), goal: num(v.goal) };
+  const why = Number.isNaN(x.min) || Number.isNaN(x.max) || Number.isNaN(x.goal) ? 'اكتب أرقام قطع صحيحة في الخانات التلاتة.' : levelsError(x);
+  const same = x.min === lv.min && x.max === lv.max && x.goal === lv.goal;
+  const f = (k: 'min' | 'max' | 'goal', label: string) => <Field label={label}><input type="text" inputMode="numeric" dir="ltr" value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} /></Field>;
+  return (
+    <Card title="حدود أوردر التصنيع (بالقطع)">
+      <div className="flex flex-wrap items-end gap-3">
+        {f('min', 'الحد الأدنى')}{f('max', 'الحد الأقصى')}{f('goal', 'الهدف')}
+        <Button variant="primary" disabled={same || !!why} onClick={() => act(() => repo.setLevels(x), 'اتحفظت الحدود')}>حفظ</Button>
+      </div>
+      {why ? <p className="mt-2 text-xs text-crit">{why}</p> : !same ? <p className="mt-2 text-xs text-warn">لسه ما اتحفظش: اضغط «حفظ».</p> : null}
+      <div className="mt-3 grid gap-1.5 rounded-xl bg-lav p-3 text-sm leading-relaxed">
+        <span><i className="me-1.5 inline-block size-2.5 rounded-full bg-crit" />فاضل منها <b>{Number.isNaN(x.min) ? '…' : x.min}</b> أو أقل: <b className="text-crit">تصنيع مستعجل</b></span>
+        <span><i className="me-1.5 inline-block size-2.5 rounded-full bg-warn" />فاضل منها لحد <b>{Number.isNaN(x.max) ? '…' : x.max}</b>: <b className="text-warn">تصنيع</b></span>
+        <span className="text-xs text-muted">بنطلب منها لحد ما توصل <b className="text-ink">{Number.isNaN(x.goal) ? '…' : x.goal}</b> قطعة. «فاضل» = الجاهز − اللي على أوردرات + اللي لسه عند المصنع.</span>
+      </div>
+      <p className="mt-2 text-xs text-muted">التغيير بيعيد حساب أوردر النهارده لو المصنع لسه ما بدأش.</p>
     </Card>
   );
 }
