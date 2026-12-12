@@ -11,7 +11,7 @@ export const seesCollections = () => !serverEdition || isAdminUser();
 /**
  * Money (supply prices and every value made from them: stock value, shop supply in pounds, a stocktake's deficit in pounds)
  * is for whoever holds «money» (the admin always): the server sends no prices to anyone else (SyncService::pull), and the
- * app shows them pieces only, with no empty money figure left behind. The manager role has no «money».
+ * app shows them pieces only, with no empty money figure left behind. The manager role has «money» (007_manager_money.sql).
  */
 export const seesMoney = () => !serverEdition || can('money');
 

@@ -22,6 +22,8 @@ import { skuLabel } from '@/femini/domain/orders';
 import { lineOf } from '@/femini/domain/lines';
 import { swatchOf } from '@/femini/components/swatch';
 import { repo } from '@/femini/data';
+import { seesMoney } from '@/femini/access';
+import { supplyPrice } from '@/femini/domain/price';
 import { stockExcel } from '@/femini/components/stockExcel';
 import type { Derived } from '@/femini/hooks/data';
 import type { Loc, Sku } from '@/femini/domain/types';
@@ -149,7 +151,7 @@ export default function Stock() {
     <div className="mb-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
       <div className="flex min-w-0 items-center gap-3">
         <button type="button" onClick={() => setImgModel(c)} aria-label={`صورة ${c}`} title="عرض الصورة أو تغييرها" className="relative"><Thumb model={d.modelMap.get(c)} size={84} /></button>
-        <div className="min-w-0"><h2 className="break-words font-display text-base font-semibold">{mName(c)}</h2><span className="text-xs text-muted sm:text-sm">{LOC_AR[loc]}: <b className="font-mono">{fmt(modelSum(c, loc))}</b> قطعة · طلب مفتوح <span className="font-mono">{fmt(modelDemand(c))}</span></span></div>
+        <div className="min-w-0"><h2 className="break-words font-display text-base font-semibold">{mName(c)}</h2><span className="text-xs text-muted sm:text-sm">{LOC_AR[loc]}: <b className="font-mono">{fmt(modelSum(c, loc))}</b> قطعة · طلب مفتوح <span className="font-mono">{fmt(modelDemand(c))}</span>{seesMoney() && supplyPrice(d.snap.costs?.[c]) > 0 && modelSum(c, loc) > 0 ? <> · قيمته <b className="font-mono">{fmt(modelSum(c, loc) * supplyPrice(d.snap.costs?.[c]))}</b> جنيه</> : null}</span></div>
       </div>
       <div className="flex flex-col items-end gap-2 sm:flex-row sm:items-center">
         <Pill>{d.pullAll[c] ? `المسحوب ${fmt(d.pullAll[c])} قطعة` : 'لا يوجد سحب'}</Pill>

@@ -40,8 +40,8 @@ final class Permissions
     public const DEFAULT_ROLES = [
         // the owner: everything, and alone sees collections, the day close and the settlement sheets
         'admin' => ['name' => 'أدمن', 'perms' => ['*']],
-        // runs everything else but money: every permission of the list except «money» (the admin may change it in the roles table)
-        'manager' => ['name' => 'مدير', 'perms' => ['scan', 'returns', 'receive', 'internal', 'ship', 'count', 'pickup', 'cancel', 'catalog', 'supplies', 'close', 'settings', 'users', 'tickets', 'team', 'mfg', 'retok']],
+        // runs everything, money included, but collections and the day close (the admin's alone, whatever the permissions)
+        'manager' => ['name' => 'مدير', 'perms' => ['money', 'scan', 'returns', 'receive', 'internal', 'ship', 'count', 'pickup', 'cancel', 'catalog', 'supplies', 'close', 'settings', 'users', 'tickets', 'team', 'mfg', 'retok']],
         'sup'   => ['name' => 'مشرف مخزن', 'perms' => ['scan', 'returns', 'receive', 'internal', 'ship', 'count', 'pickup', 'cancel', 'catalog', 'supplies', 'close']],
         'pack'  => ['name' => 'موظف شحن', 'perms' => ['scan', 'returns']],
         'view'  => ['name' => 'مراجعة (قراءة فقط)', 'perms' => ['money']],
