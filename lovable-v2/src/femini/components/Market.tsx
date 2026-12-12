@@ -1,3 +1,4 @@
+import { seesMoney } from '@/femini/access';
 import { useMemo, useState } from 'react';
 import { Check, Minus, PackageCheck, Plus, RefreshCw, Undo2, X } from 'lucide-react';
 import type { Derived } from '@/femini/hooks/data';
@@ -184,10 +185,12 @@ function ChannelsCard({ lines, from, to, recipes }: { lines: MkLine[]; from: str
   const chs: Channel[] = ['AMAZON', 'NOON'];
   const delta = (a: number, b: number) => (b ? `${a >= b ? '+' : ''}${Math.round(((a - b) / b) * 100)}%` : '—');
   return <Card title="أوردرات كل قناة لوحدها" hint={`من ${from} لـ ${to} (${days} يوم، بيوم الطلب) · الأوردر الملغي مش محسوب · المقارنة بالـ ${days} يوم اللي قبلهم`}>
+    {seesMoney() && (cur.AMAZON.priced || cur.NOON.priced) && <div className="mb-3 rounded-xl bg-lav p-3 text-sm">إجمالي مبيعات أمازون ونون في الفترة: <b className="font-mono text-lg">{fmt(cur.AMAZON.sales + cur.NOON.sales)}</b> جنيه</div>}
     <div className="grid gap-3 sm:grid-cols-2">
       {chs.map((ch) => <div key={ch} className="rounded-2xl border border-line p-3">
         <div className="flex items-center justify-between gap-2">{chPill(ch)}<span className="text-xs text-muted">قبلها {fmt(prev[ch].orders)} · {delta(cur[ch].orders, prev[ch].orders)}</span></div>
         <div className="mt-2 flex items-baseline gap-2"><b className="font-mono text-3xl">{fmt(cur[ch].orders)}</b><span className="text-sm text-muted">أوردر · {fmt(cur[ch].pieces)} قطعة</span></div>
+        {seesMoney() && cur[ch].priced && <div className="mt-1 text-sm">مبيعات <b className="font-mono">{fmt(cur[ch].sales)}</b> جنيه <span className="text-xs text-muted">· قبلها {fmt(prev[ch].sales)} ({delta(cur[ch].sales, prev[ch].sales)})</span></div>}
         {cur[ch].unknown > 0 && <div className="mt-1 text-xs text-warn">{fmt(cur[ch].unknown)} سطر كوده لسه متأكدش: قطعه مش محسوبة لحد ما يتأكد</div>}
       </div>)}
     </div>

@@ -4,7 +4,7 @@ import { Notifications } from '@/femini/components/Notifications';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { whenIdle } from '@/femini/components/Deferred';
-import { AlarmClock, BarChart3, Boxes, Factory, ClipboardList, FileText, Package, ReceiptText, History, Truck, Search, Settings as Cog, LayoutGrid, Menu, PanelRightClose, PanelRightOpen, UserCheck, X } from 'lucide-react';
+import { AlarmClock, BarChart3, Boxes, Factory, ClipboardList, FileText, Package, ReceiptText, History, Truck, ShoppingBag, Search, Settings as Cog, LayoutGrid, Menu, PanelRightClose, PanelRightOpen, UserCheck, X } from 'lucide-react';
 import { serverEdition } from '@/femini/data';
 import { can } from '@/femini/data/cpanel/ops';
 import { CommandPalette, openPalette } from '@/femini/components/CommandPalette';
@@ -25,6 +25,7 @@ const NAV = [
   { to: '/stock', label: 'المخزون', icon: Boxes },
   { to: '/operations', label: 'العمليات', icon: ClipboardList },
   { to: '/deliveries', label: 'توريدات المصنع', icon: Truck },
+  { to: '/market', label: 'أمازون ونون', icon: ShoppingBag },
   { to: '/insights', label: 'التحليلات', icon: BarChart3 },
   { to: '/orders', label: 'الأوردرات', icon: Package },
   { to: '/files', label: 'الملفات', icon: FileText },

@@ -22,6 +22,7 @@ import Team, { Activity } from '@/femini/pages/Team';
 import Late from '@/femini/pages/Late';
 import Mfg from '@/femini/pages/Mfg';
 import Deliveries from '@/femini/pages/Deliveries';
+import MarketPage from '@/femini/pages/MarketPage';
 import { serverEdition } from '@/femini/data';
 import { initInstall } from '@/femini/components/InstallApp';
 
@@ -49,7 +50,7 @@ const routeTree = root.addChildren([
   page('/ledger', Ledger, 'السجل'),
   page('/insights', Insights, 'التحليلات'), page('/files', Files, 'الملفات'), page('/settings', Settings, 'الإعدادات'),
   // server-only pages (php-app/app/src/Ops)
-  page('/team', Team, 'الحضور والفريق'), page('/late', Late, 'أوردرات متأخرة'), page('/mfg', Mfg, 'التصنيع'), page('/deliveries', Deliveries, 'توريدات المصنع'), page('/activity', Activity, 'سجل النشاط'),
+  page('/team', Team, 'الحضور والفريق'), page('/late', Late, 'أوردرات متأخرة'), page('/mfg', Mfg, 'التصنيع'), page('/deliveries', Deliveries, 'توريدات المصنع'), page('/market', MarketPage, 'أمازون ونون'), page('/activity', Activity, 'سجل النشاط'),
   // old addresses (and links already sent in notifications): the decisions are on Insights, tickets in Orders, the ledger in Files
   createRoute({ getParentRoute: () => root, path: '/desk', beforeLoad: () => { throw redirect({ href: '/insights' }); } }),
   createRoute({ getParentRoute: () => root, path: '/tickets', beforeLoad: ({ location }) => { const q = new URLSearchParams(location.searchStr); q.set('tab', 'tickets'); throw redirect({ href: `/orders?${q}` }); } }),

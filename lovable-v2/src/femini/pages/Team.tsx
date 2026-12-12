@@ -500,7 +500,7 @@ function Devices() {
 /** A page address as its name in the menu, with its tab when it has one. Anything else in the address (codes Facebook or
  * Messenger add to a link opened from them, filters) is left out. */
 const PAGE_AR: Record<string, string> = {
-  '/': 'اليوم', '/stock': 'المخزون', '/orders': 'الأوردرات', '/operations': 'العمليات', '/deliveries': 'توريدات المصنع', '/mfg': 'التصنيع',
+  '/': 'اليوم', '/stock': 'المخزون', '/orders': 'الأوردرات', '/operations': 'العمليات', '/deliveries': 'توريدات المصنع', '/market': 'أمازون ونون', '/mfg': 'التصنيع',
   '/insights': 'التحليلات', '/files': 'الملفات', '/ledger': 'السجل', '/activity': 'سجل النشاط', '/team': 'الحضور والفريق', '/late': 'أوردرات متأخرة', '/settings': 'الإعدادات',
 };
 const TAB_AR: Record<string, string> = {
