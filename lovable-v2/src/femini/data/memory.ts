@@ -10,7 +10,7 @@ import { LOC_AR, skuPrefix } from '@/femini/domain/constants';
 import { buildOp, returnLines, type OpHdr, type OpLine, type ReturnExtras, type ReturnMarks } from '@/femini/domain/ops';
 import { buildHoldOut, buildHoldSettle, HOLD_REASON_AR, outstanding, type Hold } from '@/femini/domain/holds';
 import { rowKey, supplyOnly, type Settlement } from '@/femini/domain/settle';
-import { MK_NAME, recipeId, sumPieces, type Channel, type MkPost, type PieceQty, type Recipe } from '@/femini/domain/market';
+import { MK_NAME, recipeId, stockFrom, sumPieces, type Channel, type MkPost, type PieceQty, type Recipe } from '@/femini/domain/market';
 import { addDays, cairoDay, cairoToday } from '@/femini/domain/dates';
 import { clearPhotos, getPhoto, putPhoto, shrinkImage } from './photos';
 import { blobToDataUrl, squareImage } from './image';
@@ -729,14 +729,20 @@ export function createMemoryRepo(backend?: Backend): Repo {
       if (!fresh.length) return null;
       const skus = new Set(allSkus().map((k) => k.id));
       const bad = fresh.flatMap((x) => x.pieces).find((p) => !skus.has(p.sku)); if (bad) fail(`الصنف ${bad.sku} مش في الكتالوج`);
-      const lines = sumPieces(fresh.map((x) => x.pieces));
+      // orders of a day before the stock count: recorded as left (so a return of theirs can be received), the stock untouched
+      const cut = stockFrom(S.archivedPickups ?? []); const at0 = new Date().toISOString();
+      const old = fresh.filter((x) => cut && x.date < cut);
+      for (const x of old) S.mkposts.push({ id: x.id, ch, order: x.order, item: x.item, code: x.code, date: x.date, qty: x.qty, pieces: x.pieces, doc: '', at: at0, pre: true, ret: null });
+      const live = fresh.filter((x) => !(cut && x.date < cut));
+      if (!live.length) { save(); return { doc: '', lines: old.length, pieces: 0 }; }
+      const lines = sumPieces(live.map((x) => x.pieces));
       const no = docNo('MKS'); const at = new Date().toISOString();
       // out of READY even when the system shows fewer: the sheet says they left (the balance goes negative until a count fixes it)
       post(lines.map((l) => ({ date: today, sku: l.sku, qty: l.qty, from: 'READY' as const, to: 'EXT_CH' as const, type: 'MKS', doc: no, by: actor(), note: `خروج ${MK_NAME[ch]} من شيت المبيعات` })));
       const total = lines.reduce((a, l) => a + l.qty, 0);
-      S.docs.push({ no, type: 'MKS', date: today, by: actor(), status: 'done', hdr: { ch, auto: true, orders: new Set(fresh.map((x) => x.order)).size, sheetLines: fresh.length, pieces: total, moves: lines.map((l) => ({ sku: l.sku, qty: l.qty, from: 'READY', to: 'EXT_CH' })) }, lines, attachment: null });
-      for (const x of fresh) S.mkposts.push({ id: x.id, ch, order: x.order, item: x.item, code: x.code, date: x.date, qty: x.qty, pieces: x.pieces, doc: no, at, ret: null });
-      save(); return { doc: no, lines: fresh.length, pieces: total };
+      S.docs.push({ no, type: 'MKS', date: today, by: actor(), status: 'done', hdr: { ch, auto: true, orders: new Set(live.map((x) => x.order)).size, sheetLines: live.length, pieces: total, moves: lines.map((l) => ({ sku: l.sku, qty: l.qty, from: 'READY', to: 'EXT_CH' })) }, lines, attachment: null });
+      for (const x of live) S.mkposts.push({ id: x.id, ch, order: x.order, item: x.item, code: x.code, date: x.date, qty: x.qty, pieces: x.pieces, doc: no, at, ret: null });
+      save(); return { doc: no, lines: live.length, pieces: total };
     },
     async receiveMarketReturn({ id, pieces: got, note }) {
       const today = cairoToday(); unlocked(today);

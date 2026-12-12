@@ -81,6 +81,11 @@ final class SalesSheet
             throw new HttpError(502, 'market_bad_answer', 'شيت المبيعات ما رجّعش تابة أمازون ولا نون.');
         }
         @file_put_contents(self::cacheFile(), json_encode($data, JSON_UNESCAPED_UNICODE), LOCK_EX);
+        try {
+            MarketOrders::record($data);   // every order kept for good, with what changed since the last read
+        } catch (\Throwable $e) {
+            error_log('market orders: ' . $e->getMessage());   // the copy is kept all the same (before the update the table is not there yet)
+        }
         return $data;
     }
 

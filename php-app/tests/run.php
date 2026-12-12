@@ -754,5 +754,27 @@ ok('the whole old data is kept on the server, and can be put back', in_array(tru
 [$s, $j] = $sup->call('POST', '/api/sync/push', ['since' => $revNow(), 'meta' => ['mid' => 999999]]);
 ok('a page opened before it reloads before it can save', $s === 409 && ($j['error'] ?? '') === 'restored', $j);
 
+// ================= Amazon / noon orders kept for good, with their history
+$amz = static fn(string $st) => ['amazon' => [
+    ['amazon-order-id', 'order-item-id', 'purchase-date', 'last-updated-date', 'order-status', 'sku', 'quantity', 'product-name', 'buyer-name', 'ship-address-1', 'ship-city'],
+    ['403-111', 'I1', '2026-12-10T08:00:00+00:00', '2026-12-10T09:00:00+00:00', $st, 'FC-BR2-L', '2', 'برا', 'سارة', 'شارع 9', 'القاهرة'],
+], 'noon' => [['item_nr', 'partner_sku', 'status', 'order_timestamp', 'shipment_timestamp', 'customer_name'], ['NEG9-1', 'FC-BR1-M', 'processing', '12/11/2026 10:00', '', 'منى']]];
+$r1 = \Femini\Market\MarketOrders::record($amz('Pending'), '2026-12-12 10:00:00');
+ok('the first read keeps every order', $r1['new'] === 2, $r1);
+$r2 = \Femini\Market\MarketOrders::record($amz('Pending'), '2026-12-12 10:10:00');
+ok('the same sheet again changes nothing', $r2['new'] === 0 && $r2['changed'] === 0, $r2);
+$s3 = $amz('Shipped'); $s3['amazon'][1][3] = '2026-12-12T11:00:00+00:00';
+\Femini\Market\MarketOrders::record($s3, '2026-12-12 11:00:00');
+$o = \Femini\Market\MarketOrders::one('AMAZON', '403-111');
+$kinds = array_map(static fn($e) => $e['k'] . ':' . ($e['to'] ?? $e['status'] ?? ''), $o['events']);
+ok('a change of state is kept with its time', $o['day'] === '2026-12-10' && in_array('status:Shipped', $kinds, true) && ($o['events'][1]['at'] ?? '') === '2026-12-12 11:00:00', $o['events']);
+$cols = array_keys($o['lines']['I1']['raw']);
+ok('no customer data is kept; the product name is', !array_intersect($cols, ['buyer-name', 'ship-address-1', 'ship-city']) && in_array('product-name', $cols, true), $cols);
+\Femini\Market\MarketOrders::record(['amazon' => [$amz('x')['amazon'][0]], 'noon' => []], '2026-12-20 10:00:00');
+[$s, $j] = $packer->call('GET', '/api/market/orders?q=403');
+ok('an order the sheet no longer shows is still there, for anyone signed in', $s === 200 && ($j['orders'][0]['order'] ?? '') === '403-111' && ($j['orders'][0]['lines'][0]['status'] ?? '') === 'Shipped', $j);
+[$s, $j] = $packer->call('GET', '/api/market/orders/NOON/NEG9');
+ok('one order with its whole history', $s === 200 && ($j['order']['day'] ?? '') === '2026-12-11' && !isset($j['order']['lines']['NEG9-1']['raw']['customer_name']), $j);
+
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);
