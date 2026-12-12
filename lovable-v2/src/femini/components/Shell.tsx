@@ -1,7 +1,7 @@
 import logo from '@/femini/assets/femini-logo.png';
 import { approvesReturns, seesCollections } from '@/femini/access';
 import { Notifications } from '@/femini/components/Notifications';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { whenIdle } from '@/femini/components/Deferred';
 import { AlarmClock, BarChart3, Boxes, Factory, ClipboardList, FileText, Package, ReceiptText, History, Truck, ShoppingBag, Search, Settings as Cog, LayoutGrid, Menu, PanelRightClose, PanelRightOpen, UserCheck, X } from 'lucide-react';
@@ -9,6 +9,7 @@ import { serverEdition } from '@/femini/data';
 import { can } from '@/femini/data/cpanel/ops';
 import { CommandPalette, openPalette } from '@/femini/components/CommandPalette';
 import { useActivityReport } from '@/femini/components/ActivityReport';
+import { useSwipeMenu } from '@/femini/components/useSwipeMenu';
 import { useWorkplacePing } from '@/femini/components/WorkplacePing';
 import { useDerived, useLiveSync } from '@/femini/hooks/data';
 import { useMarketAutoPost } from '@/femini/hooks/market';
@@ -69,6 +70,8 @@ export default function Shell({ children }: { children: ReactNode }) {
   const path = useRouterState({ select: (state) => state.location.pathname });
   const isToday = path === '/';
   const [menu, setMenu] = useState(false);
+  const navRef = useRef<HTMLElement>(null); const backRef = useRef<HTMLDivElement>(null);
+  useSwipeMenu(menu, setMenu, navRef, backRef);   // phone: drag right → left to open the menu, left → right to close it
   // desktop: the side menu can shrink to icons only (remembered on this device)
   const [mini, setMiniState] = useState(() => { try { return localStorage.getItem('femini-rail') === 'mini'; } catch { return false; } });
   const setMini = (v: boolean) => { setMiniState(v); try { localStorage.setItem('femini-rail', v ? 'mini' : 'full'); } catch { /* private mode */ } };
@@ -108,8 +111,8 @@ export default function Shell({ children }: { children: ReactNode }) {
   return (
     <div className={`min-h-screen md:grid ${mini ? 'md:grid-cols-[76px_minmax(0,1fr)]' : 'md:grid-cols-[248px_minmax(0,1fr)]'} print:block`}>
       {/* phone: the menu slides in from the right edge over a backdrop that fades in, and slides back out (300ms) */}
-      <div className={`fixed inset-0 z-40 bg-black/40 transition-opacity duration-300 md:hidden print:hidden ${menu ? 'opacity-100' : 'pointer-events-none opacity-0'}`} onClick={() => setMenu(false)} aria-hidden="true" />
-      <nav aria-label="التنقل" className={`print:hidden fixed inset-y-0 start-0 z-50 flex w-72 max-w-[85vw] flex-col gap-0.5 overflow-y-auto border-e border-line bg-rail p-4 shadow-xl transition-[translate,visibility] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none md:sticky md:top-0 md:z-auto md:visible md:h-screen md:w-auto md:max-w-none md:translate-x-0 md:shadow-none ${menu ? 'visible translate-x-0' : 'invisible translate-x-full'}`}>
+      <div ref={backRef} className={`fixed inset-0 z-40 bg-black/40 transition-opacity duration-300 md:hidden print:hidden ${menu ? 'opacity-100' : 'pointer-events-none opacity-0'}`} onClick={() => setMenu(false)} aria-hidden="true" />
+      <nav ref={navRef} aria-label="التنقل" className={`print:hidden fixed inset-y-0 start-0 z-50 flex w-72 max-w-[85vw] flex-col gap-0.5 overflow-y-auto border-e border-line bg-rail p-4 shadow-xl transition-[translate,visibility] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none md:sticky md:top-0 md:z-auto md:visible md:h-screen md:w-auto md:max-w-none md:translate-x-0 md:shadow-none ${menu ? 'visible translate-x-0' : 'invisible translate-x-full'}`}>
         <div className="mb-5 flex items-center justify-between gap-2 px-2 pt-1">
           <div className="flex items-center gap-2">
             <img src={logo} alt="" width={28} height={28} className="h-7 w-auto object-contain" />
