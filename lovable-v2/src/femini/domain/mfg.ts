@@ -30,6 +30,11 @@ export interface MfgOrder {
   notes?: MfgNote[];
 }
 
+/** the planning days until someone sets their own: an item is short when it lasts fewer than COVER_DEFAULT days, and the
+ * production order makes enough for TARGET_DEFAULT days (Settings › «النواقص والتصنيع», or the production page) */
+export const COVER_DEFAULT = 7;
+export const TARGET_DEFAULT = 7;
+
 export const mfgId = (day: string) => `MFG-${day}`;
 export const MFG_STATUS_AR: Record<MfgStatus, string> = { new: 'جديد', working: 'المصنع شغال عليه', closed: 'اتقفل' };
 

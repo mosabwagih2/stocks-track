@@ -5,14 +5,15 @@ import { loadMarket, MARKET_KEY, marketQuery, type MarketData } from './marketSo
 import { qty } from '@/femini/domain/ledger';
 import { expand, expectedReturns, marketDemand, MK_CHANNELS, recipeId, toShip, unconfirmed, type MkPost, type Recipe } from '@/femini/domain/market';
 import { SNAP_KEY, mkTaken } from './data';
+import { COVER_DEFAULT, TARGET_DEFAULT } from '@/femini/domain/mfg';
 import type { Derived } from './data';
 
 /** the marketplaces' demand looks at this many days (their orders are fewer than the shop's, so a longer window) */
 export const MARKET_DAYS = 14;
 /** a piece is short when its ready stock lasts fewer days than this */
-export const COVER_DAYS = 14;
+export const COVER_DAYS = COVER_DEFAULT;
 /** how many days of stock to make for, when a piece is short */
-export const TARGET_DAYS = 30;
+export const TARGET_DAYS = TARGET_DEFAULT;
 
 export { MARKET_KEY, MarketNotSet, type MarketData } from './marketSource';
 
