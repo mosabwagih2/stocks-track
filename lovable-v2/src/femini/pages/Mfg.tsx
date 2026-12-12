@@ -2,7 +2,7 @@ import { colorCmp, sortColors } from '@/femini/domain/constants';
 import { useMemo, useState } from 'react';
 import { Factory, FileSpreadsheet, LayoutGrid, Play, Printer, RefreshCw, Send, Lock, RotateCcw, Table2 } from 'lucide-react';
 import { useAct, useDerived, type Derived } from '@/femini/hooks/data';
-import { buildMfg, canMakeMfg, useMfgProgress } from '@/femini/hooks/mfg';
+import { buildMfg, canMakeMfg, useMfgProgress, withPickups } from '@/femini/hooks/mfg';
 import { repo } from '@/femini/data';
 import { can } from '@/femini/data/cpanel/ops';
 import { PageHead } from '@/femini/components/PageHead';
@@ -186,7 +186,7 @@ export default function Mfg() {
   const today = orders.find((o) => o.id === mfgId(d.today));
   const openOrders = orders.filter((o) => o.status !== 'closed' && (p.sum[o.id]?.left ?? 0) > 0);
   const owedPcs = Object.values(p.owed).reduce((a, n) => a + n, 0);
-  const preview = maker && (!today || canRemake(today, d.today, p.sum[today.id]?.got ?? 0)) ? buildMfg(d) : null;
+  const preview = maker && (!today || canRemake(today, d.today, p.sum[today.id]?.got ?? 0)) ? withPickups(buildMfg(d), today) : null;
   const make = () => preview && act(() => repo.saveMfg(preview), (r) => (r === 'new' ? `اتعمل أوردر التصنيع: ${preview.lines.length} صنف` : 'اتحسب أوردر النهارده تاني'));
 
   return (
@@ -229,14 +229,14 @@ export default function Mfg() {
               );
             })}
           </div>
-          {cur && <OrderView d={d} o={cur} p={p} n={nums.get(cur.id) ?? 0} why={why} setWhy={setWhy} maker={maker} factory={factory} note={note} setNote={setNote} />}
+          {cur && <OrderView d={d} o={cur} p={p} n={nums.get(cur.id) ?? 0} why={why} setWhy={setWhy} maker={maker} factory={factory} note={note} setNote={setNote} remade={!!preview && preview.lines.length > 0} />}
         </div>}
       </>}
     </>
   );
 }
 
-function OrderView({ d, o, p, n, why, setWhy, maker, factory, note, setNote }: { d: Derived; o: MfgOrder; p: MfgProgress; n: number; why: boolean; setWhy: (v: boolean) => void; maker: boolean; factory: boolean; note: string; setNote: (v: string) => void }) {
+function OrderView({ d, o, p, n, why, setWhy, maker, factory, note, setNote, remade }: { remade: boolean; d: Derived; o: MfgOrder; p: MfgProgress; n: number; why: boolean; setWhy: (v: boolean) => void; maker: boolean; factory: boolean; note: string; setNote: (v: string) => void }) {
   const act = useAct();
   const s = p.sum[o.id] ?? { asked: 0, got: 0, left: 0 };
   const groups = byModel(d, [o], p, false);
@@ -262,6 +262,12 @@ function OrderView({ d, o, p, n, why, setWhy, maker, factory, note, setNote }: {
           <Kpi label="فاضل" value={<Tip tip={o.status === 'closed' ? 'الأوردر اتقفل: الباقي مش محسوب على المصنع.' : `${fmt(s.asked)} − ${fmt(s.got)}`}>{fmt(o.status === 'closed' ? 0 : s.asked - s.got)}</Tip>} sub={o.status === 'closed' ? 'الأوردر اتقفل' : 'بيتخصم مع كل استلام'} tone={o.status !== 'closed' && s.asked - s.got > 0 ? 'warn' : 'good'} />
         </div>
         {why && maker && <p className="mt-3 text-xs text-muted print:hidden">تحت كل رقم: الجاهز وقت الحساب، والقطع اللي على أوردرات مفتوحة، وكام قطعة بتتسحب في اليوم (فيندور والمحل وأمازون ونون)، واللي كان لسه عند المصنع من أوردرات قبله. قف بالماوس على أي رقم تشوف الحسبة كاملة. القطعة بتتطلب لو اللي فاضل منها يكفي أقل من {o.cover} يوم، والكمية تكفّي {o.target} يوم.</p>}
+        {(o.cover !== d.snap.plan.cover || o.target !== d.snap.plan.target) && o.status !== 'closed' && <p className="mt-3 rounded-xl bg-warn/10 p-3 text-xs leading-relaxed text-ink print:hidden">
+          الأوردر ده اتحسب على أيام قديمة: يكفي {o.target} يوم، واطلب لو تكفي أقل من {o.cover} يوم. المحفوظ دلوقتي: يكفي {d.snap.plan.target}، واطلب لو أقل من {d.snap.plan.cover}.{' '}
+          {o.day !== d.today ? 'ده أوردر يوم فات؛ أوردر النهارده هو اللي بياخد الأيام الجديدة.'
+            : canRemake(o, d.today, s.got) ? (remade ? <>بيتحسب تاني لوحده في ثواني، أو دوس «احسب أوردر النهارده تاني» فوق.</> : <>بالأيام الجديدة مفيش صنف ناقص، فمفيش أوردر جديد يتحسب. لو مش محتاجه دوس «اقفل الباقي».</>)
+            : 'المصنع بدأ فيه أو وصل منه حاجة، فمش هيتحسب تاني؛ أوردر بكرة هياخد الأيام الجديدة.'}
+        </p>}
         <p className="mt-2 text-xs text-muted">اتعمل {when(o.at)} · {o.by}{o.statusBy && <> · {MFG_STATUS_AR[o.status]} بواسطة {o.statusBy} {when(o.statusAt!)}</>}</p>
       </Card>
       <Lines d={d} groups={groups} owedOnly={false} plan={{ cover: o.cover, target: o.target }} why={why && maker} title={`أوردر تصنيع #${n} · ${dmy(o.day)}`} file={`أوردر-تصنيع-${n}-${o.day}.xlsx`} />
