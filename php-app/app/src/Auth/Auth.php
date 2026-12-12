@@ -68,6 +68,10 @@ final class Auth
             self::logout();
             return null;
         }
+        if (!self::deviceAlive($id)) {   // signed out from Settings › users (or the row is gone)
+            self::logout();
+            return null;
+        }
         $_SESSION['seen'] = $now;
         return [
             'id' => $row['id'], 'username' => $row['username'], 'name' => $row['name'],
@@ -176,10 +180,74 @@ final class Auth
         $_SESSION['pwv'] = $pwVersion;
         $_SESSION['born'] = time();
         $_SESSION['seen'] = time();
+        unset($_SESSION['did']);
+        self::deviceAlive($userId);   // records this browser
+    }
+
+    /**
+     * This browser's row in login_devices: made on the first request after a sign-in (or for a session from before the
+     * table), its last_seen kept current (once a minute). False when it was ended: the browser is then signed out.
+     */
+    private static function deviceAlive(string $userId): bool
+    {
+        $did = $_SESSION['did'] ?? null;
+        $now = gmdate('Y-m-d H:i:s');
+        try {
+            if (!is_string($did)) {
+                $did = bin2hex(random_bytes(16));
+                $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+                $header = \Femini\Config::get('app.proxy_header');
+                if ($header && filter_var((string)($_SERVER[$header] ?? ''), FILTER_VALIDATE_IP)) {
+                    $ip = (string)$_SERVER[$header];
+                }
+                Database::run('INSERT INTO login_devices (id, user_id, device, ip, created_at, last_seen) VALUES (?,?,?,?,?,?)',
+                    [$did, $userId, mb_substr(\Femini\Ops\Activity::device((string)($_SERVER['HTTP_USER_AGENT'] ?? '')), 0, 120), mb_substr($ip, 0, 45), $now, $now]);
+                $_SESSION['did'] = $did;
+                $_SESSION['dseen'] = time();
+                return true;
+            }
+            if (time() - (int)($_SESSION['dseen'] ?? 0) < 60) {
+                // checked within the last minute: only whether it was ended meanwhile (one indexed read)
+                return Database::value('SELECT ended_at IS NULL FROM login_devices WHERE id = ? AND user_id = ?', [$did, $userId]) == 1;
+            }
+            $alive = Database::value('SELECT ended_at IS NULL FROM login_devices WHERE id = ? AND user_id = ?', [$did, $userId]) == 1;
+            if ($alive) {
+                Database::run('UPDATE login_devices SET last_seen = ? WHERE id = ?', [$now, $did]);
+                $_SESSION['dseen'] = time();
+            }
+            return $alive;
+        } catch (\PDOException $e) {
+            return true;   // the table is not there yet (before the migration ran): never lock everyone out for it
+        }
+    }
+
+    /** The id of this browser's row in login_devices (null before the first request after sign-in). */
+    public static function deviceId(): ?string
+    {
+        $did = $_SESSION['did'] ?? null;
+        return is_string($did) ? $did : null;
+    }
+
+    /** Ends rows of a user: one device, or all but `keep` (null = all). Their browsers are signed out on the next request. */
+    public static function endDevices(string $userId, ?string $only, ?string $keep, string $by): int
+    {
+        try {
+            $sql = 'UPDATE login_devices SET ended_at = UTC_TIMESTAMP(), ended_by = ? WHERE user_id = ? AND ended_at IS NULL';
+            $args = [mb_substr($by, 0, 80), $userId];
+            if ($only !== null) { $sql .= ' AND id = ?'; $args[] = $only; }
+            if ($keep !== null) { $sql .= ' AND id <> ?'; $args[] = $keep; }
+            return Database::run($sql, $args)->rowCount();
+        } catch (\PDOException $e) {
+            return 0;
+        }
     }
 
     public static function logout(): void
     {
+        $uid = $_SESSION['uid'] ?? null; $did = $_SESSION['did'] ?? null;
+        if (is_string($uid) && is_string($did)) {
+            self::endDevices($uid, $did, null, 'تسجيل خروج');
+        }
         $_SESSION = [];
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_destroy();
