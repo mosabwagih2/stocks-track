@@ -258,6 +258,7 @@ export function toLovable(m: Mirror): State {
     autoClose: meta.st ? meta.st.autoClose !== false : true,
     // only when the server has them: a default here would make every save write the settings (and need that permission)
     ...(meta.st?.cover && meta.st?.target ? { plan: { cover: Number(meta.st.cover), target: Number(meta.st.target) } } : {}),
+    ...(meta.st?.lv && typeof meta.st.lv === 'object' ? { levels: { min: Number(meta.st.lv.min), max: Number(meta.st.lv.max), goal: Number(meta.st.lv.goal) } } : {}),
     lastBackup: typeof meta.bk === 'number' ? new Date(meta.bk).toISOString() : undefined,
     holds: rows<Hold>('holds').map((h) => structuredClone(h)),
     settles: rows<Settlement>('settles').map((x) => structuredClone(x)),
@@ -330,7 +331,7 @@ export function toPush(S: State, m: Mirror, actor: string, now = Date.now()): Pu
     lock: S.lock ?? '',
     ...(S.lastBackup ? { bk: Date.parse(S.lastBackup) } : {}),
     // the settings object keeps its other keys; only the planning days change here
-    ...(S.plan ? { st: { ...(meta.st ?? {}), cover: S.plan.cover, target: S.plan.target } } : {}),
+    ...(S.plan || S.levels ? { st: { ...(meta.st ?? {}), ...(S.plan ? { cover: S.plan.cover, target: S.plan.target } : {}), ...(S.levels ? { lv: { ...S.levels } } : {}) } } : {}),
   };
   for (const [k, v] of Object.entries(want)) {
     const cur = meta[k];
