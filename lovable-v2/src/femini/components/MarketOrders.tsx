@@ -12,9 +12,9 @@ import { MK_NAME, postId, recipeId, splitSku, versionFor, type Channel, type Rec
  * whole story like a shop order: ordered, first seen, every change of state, the code confirmed, taken out of the stock, returned.
  */
 interface Line { item: string; sku: string; qty: number; status: string }
-interface Row { ch: Channel; order: string; day: string | null; status: string; firstSeen: string; lastChange: string; events: number; lines: Line[] }
+interface Row { ch: Channel; order: string; day: string | null; status: string; /** sold for (pounds): only for whoever sees money */ total?: number | null; firstSeen: string; lastChange: string; events: number; lines: Line[] }
 interface Ev { at: string; k: 'new' | 'status' | 'line' | 'field'; item?: string; sku?: string; status?: string; from?: string; to?: string; f?: string }
-interface Full { ch: Channel; order: string; day: string | null; ordered: string; status: string; firstSeen: string; lastChange: string; lines: Record<string, { sku: string; qty: number; status: string; raw: Record<string, string> }>; events: Ev[] }
+interface Full { ch: Channel; order: string; day: string | null; ordered: string; status: string; total?: number | null; firstSeen: string; lastChange: string; lines: Record<string, { sku: string; qty: number; status: string; raw: Record<string, string> }>; events: Ev[] }
 
 async function get<T>(path: string): Promise<T> {
   const r = await fetch(path, { credentials: 'same-origin' });
@@ -38,6 +38,7 @@ export function MarketOrdersCard({ d, recipes }: { d: Derived; recipes: Map<stri
   const [q, setQ] = useState(''); const [ch, setCh] = useState<'all' | Channel>('all'); const [open, setOpen] = useState<{ ch: Channel; order: string } | null>(null);
   const list = useQuery({ queryKey: ['mk-orders', q.trim(), ch], queryFn: () => get<{ orders: Row[] }>(`/api/market/orders?limit=300&q=${encodeURIComponent(q.trim())}${ch === 'all' ? '' : `&ch=${ch}`}`), staleTime: 60_000 });
   const rows = list.data?.orders ?? [];
+  const money = rows.some((r) => 'total' in r); const sum = rows.reduce((a, r) => a + (r.total ?? 0), 0);
   return (
     <Card title="كل أوردرات أمازون ونون" hint="كل أوردر بقصته، حتى لو اختفى من الشيت">
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -45,14 +46,16 @@ export function MarketOrdersCard({ d, recipes }: { d: Derived; recipes: Map<stri
         <Seg value={ch} onChange={setCh} label="القناة" options={[['all', 'الكل'], ['AMAZON', 'أمازون'], ['NOON', 'نون']]} />
       </div>
       {list.error ? <Alert tone="crit">{(list.error as Error).message}</Alert> : list.isLoading ? <Empty>بجيب الأوردرات…</Empty> : !rows.length ? <Empty>{q ? 'مفيش أوردر بالرقم أو الكود ده.' : 'لسه مفيش أوردرات متسجلة؛ بتتسجل مع أول قراءة للشيت.'}</Empty> : (
-        <TableWrap maxHeight="28rem"><table className="text-sm"><thead><tr>{['يوم الطلب', 'القناة', 'الأوردر', 'الأكواد', 'الحالة', 'آخر تغيير'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+        <TableWrap maxHeight="28rem"><table className="text-sm"><thead><tr>{['يوم الطلب', 'القناة', 'الأوردر', 'الأكواد', ...(money ? ['السعر'] : []), 'الحالة', 'آخر تغيير'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
           <tbody>{rows.map((r) => (
             <tr key={`${r.ch}|${r.order}`} className="cursor-pointer hover:bg-lav" onClick={() => setOpen({ ch: r.ch, order: r.order })}>
               <td className={td + ' font-mono'}>{dmy(r.day ?? '')}</td><td className={td}>{chPill(r.ch)}</td>
               <td className={td}><bdi dir="ltr" className="font-mono">{r.order}</bdi></td>
               <td className={td}><bdi dir="ltr" className="font-mono text-xs">{r.lines.map((l) => `${l.sku}${l.qty > 1 ? ` ×${l.qty}` : ''}`).join('، ')}</bdi></td>
+              {money && <td className={td + ' font-mono'}>{r.total == null ? '—' : fmt(r.total)}</td>}
               <td className={td}>{r.status}</td><td className={td + ' text-xs text-muted'}>{when(srv(r.lastChange))}{r.events > 1 ? ` · ${fmt(r.events)} حدث` : ''}</td>
             </tr>))}</tbody></table></TableWrap>)}
+      {money && rows.length > 0 && <p className="mt-2 text-sm">إجمالي الأوردرات الظاهرة: <b className="font-mono">{fmt(sum)}</b> جنيه <span className="text-xs text-muted">(من غير الملغي)</span></p>}
       {rows.length >= 300 && <p className="mt-2 text-xs text-muted">ظاهر أحدث 300؛ دوّر برقم الأوردر أو الكود تلاقي الأقدم.</p>}
       {open && <MarketOrderSheet d={d} recipes={recipes} ch={open.ch} order={open.order} onClose={() => setOpen(null)} />}
     </Card>
@@ -91,7 +94,7 @@ function MarketOrderSheet({ d, recipes, ch, order, onClose }: { d: Derived; reci
   return (
     <Sheet wide title={<span className="flex flex-wrap items-center gap-2">{chPill(ch)}<bdi dir="ltr" className="font-mono">{o.order}</bdi></span>} onClose={onClose}>
       <div className="grid gap-4">
-        <p className="text-sm text-muted">يوم الطلب {dmy(o.day ?? '')} · الحالة دلوقتي: <b className="text-ink">{o.status}</b> · السيستم شافه أول مرة {when(srv(o.firstSeen))}</p>
+        <p className="text-sm text-muted">يوم الطلب {dmy(o.day ?? '')}{o.total != null ? <> · السعر <b className="text-ink">{fmt(o.total)}</b> جنيه</> : null} · الحالة دلوقتي: <b className="text-ink">{o.status}</b> · السيستم شافه أول مرة {when(srv(o.firstSeen))}</p>
         <ol className="grid gap-2 border-s-2 border-line ps-4">{tl.map((x, i) => (
           <li key={i} className="relative text-sm"><i className={`absolute -start-[1.4rem] top-1.5 size-2.5 rounded-full ${x.tone ? dot[x.tone] : 'bg-muted'}`} /><span className="text-xs text-muted">{when(x.at)}</span><p>{x.text}</p></li>))}</ol>
         <TableWrap><table className="text-sm"><thead><tr>{['السطر', 'الكود', 'العدد', 'الحالة', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>

@@ -139,8 +139,44 @@ final class MarketOrders
         return $out;
     }
 
+    /** columns about money (prices, taxes, fees): sent only to whoever sees money */
+    private const MONEY = '/(price|tax|amount|gmv|total|fee|discount|promotion|value|cost|payout)/i';
+    /** noon's price column, the first of these the line has (the same list as the app: domain/market.ts NOON_PRICE) */
+    private const NOON_PRICE = ['offer_price', 'invoice_price', 'unit_price', 'selling_price', 'item_price', 'price', 'gmv_lcy'];
+
+    /** what an order sold for (lines not cancelled), in pounds; null when the sheet has no price */
+    private static function total(string $ch, array $lines): ?float
+    {
+        $sum = null;
+        foreach ($lines as $l) {
+            if (preg_match('/cancel/i', (string)($l['status'] ?? ''))) {
+                continue;
+            }
+            $raw = (array)($l['raw'] ?? []);
+            $v = null;
+            foreach ($ch === 'AMAZON' ? ['item-price'] : self::NOON_PRICE as $k) {
+                if (isset($raw[$k]) && $raw[$k] !== '') {
+                    $v = (float)preg_replace('/[^\d.]/', '', (string)$raw[$k]);
+                    break;
+                }
+            }
+            if ($v !== null) {
+                $sum = ($sum ?? 0) + $v;
+            }
+        }
+        return $sum;
+    }
+
+    private static function hideMoney(array $lines): array
+    {
+        foreach ($lines as &$l) {
+            $l['raw'] = array_filter((array)($l['raw'] ?? []), static fn($k) => !preg_match(self::MONEY, (string)$k), ARRAY_FILTER_USE_KEY);
+        }
+        return $lines;
+    }
+
     /** the newest orders (by order day), optionally one channel, or matching an order number / code */
-    public static function list(string $q, string $ch, int $limit): array
+    public static function list(string $q, string $ch, int $limit, bool $money = false): array
     {
         $where = [];
         $args = [];
@@ -156,22 +192,24 @@ final class MarketOrders
         }
         $rows = Database::all('SELECT ch, order_id, ordered_on, status, payload, events, first_seen, last_change FROM mk_orders'
             . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY ordered_on DESC, first_seen DESC LIMIT ' . max(1, min(500, $limit)), $args);
-        return array_map(static function (array $r): array {
+        return array_map(static function (array $r) use ($money): array {
             $p = json_decode((string)$r['payload'], true) ?: [];
-            return ['ch' => $r['ch'], 'order' => $r['order_id'], 'day' => $r['ordered_on'], 'status' => $r['status'],
+            return ($money ? ['total' => self::total($r['ch'], (array)($p['lines'] ?? []))] : []) + ['ch' => $r['ch'], 'order' => $r['order_id'], 'day' => $r['ordered_on'], 'status' => $r['status'],
                 'firstSeen' => $r['first_seen'], 'lastChange' => $r['last_change'], 'events' => count(json_decode((string)$r['events'], true) ?: []),
                 'lines' => array_map(static fn($item, $l) => ['item' => (string)$item, 'sku' => $l['sku'], 'qty' => $l['qty'], 'status' => $l['status']], array_keys($p['lines'] ?? []), $p['lines'] ?? [])];
         }, $rows);
     }
 
-    public static function one(string $ch, string $order): ?array
+    public static function one(string $ch, string $order, bool $money = false): ?array
     {
         $r = Database::one('SELECT ch, order_id, ordered_on, status, payload, events, first_seen, last_change FROM mk_orders WHERE ch = ? AND order_id = ?', [$ch, $order]);
         if ($r === null) {
             return null;
         }
         $p = json_decode((string)$r['payload'], true) ?: [];
-        return ['ch' => $r['ch'], 'order' => $r['order_id'], 'day' => $r['ordered_on'], 'ordered' => $p['ordered'] ?? '', 'status' => $r['status'],
-            'firstSeen' => $r['first_seen'], 'lastChange' => $r['last_change'], 'lines' => $p['lines'] ?? [], 'events' => json_decode((string)$r['events'], true) ?: []];
+        $lines = (array)($p['lines'] ?? []);
+        return ($money ? ['total' => self::total($r['ch'], $lines)] : []) + ['ch' => $r['ch'], 'order' => $r['order_id'], 'day' => $r['ordered_on'], 'ordered' => $p['ordered'] ?? '', 'status' => $r['status'],
+            'firstSeen' => $r['first_seen'], 'lastChange' => $r['last_change'], 'lines' => $money ? $lines : self::hideMoney($lines),
+            'events' => array_values(array_filter(json_decode((string)$r['events'], true) ?: [], static fn($e) => $money || ($e['k'] ?? '') !== 'field' || !preg_match(self::MONEY, (string)($e['f'] ?? ''))))];
     }
 }

@@ -47,7 +47,6 @@ const topN = (o: Record<string, number>, n: number) => Object.entries(o).sort((a
 type Sec = 'summary' | 'market' | 'collect' | 'whday' | 'shop' | 'finance';
 const SECTIONS: { id: Sec; label: string; icon: typeof BarChart3 }[] = [
   { id: 'summary', label: 'الملخص', icon: Sparkles },
-  { id: 'market', label: 'أمازون ونون', icon: ShoppingBag },
   { id: 'collect', label: 'التحصيل', icon: Wallet },
   { id: 'whday', label: 'تقفيل اليوم', icon: CalendarCheck },
   { id: 'shop', label: 'توريد المحل', icon: Store },
@@ -149,6 +148,8 @@ export default function Insights() {
   const [sp, setSp] = useSearchParams();
   const tabP = sp.get('tab') ?? '';
   const sec = (secs().some((s) => s.id === tabP) ? tabP : 'summary') as Sec;
+  const navTo = useNavigate();
+  useEffect(() => { if (tabP === 'market') navTo('/market'); }, [tabP]);   // eslint-disable-line react-hooks/exhaustive-deps   // Amazon / noon has its own page now
   // an old address (?tab=risk / demand / team) opens the summary at that part, and the address becomes the summary's
   const oldPart = OLD_TABS[tabP] ?? null;
   useEffect(() => {
@@ -261,7 +262,6 @@ export default function Insights() {
         </div>
       )}
       {sheet && <InsightSheet d={d} st={st} kind={sheet} range={null} rates={rates ?? shopRates(d)} onClose={() => setParam('sheet', null)} />}
-      {sec === 'market' && range && <MarketView d={d} from={range.from} to={range.to} />}
       {sec === 'collect' && range && <CollectionsView d={d} from={range.from} to={range.to} />}
       {sec === 'whday' && range && <WarehouseDayView d={d} from={range.from} to={range.to} />}
       {sec === 'shop' && range && <ShopSupplyView d={d} from={range.from} to={range.to} />}

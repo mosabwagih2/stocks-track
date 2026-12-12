@@ -30,6 +30,8 @@ export interface MkLine {
   shipped: string;
   /** the product name on the channel (Amazon only) */
   title: string;
+  /** what the line sold for, in pounds (Amazon: item-price, for its whole quantity; noon: the piece's price); 0 when the sheet has none */
+  price?: number;
 }
 
 /** one piece of a recipe: a catalog model and colour code (BLK, BEG…), with how many of it per sold unit */
@@ -179,6 +181,10 @@ export function noonState(status: string, shippedAt: string): MkState {
   if (s === 'processing' || s === 'created' || s === 'confirmed') return shippedAt ? 'out' : 'pending';
   return 'out';
 }
+/** noon's price column: the first of these the sheet has */
+export const NOON_PRICE = ['offer_price', 'invoice_price', 'unit_price', 'selling_price', 'item_price', 'price', 'gmv_lcy'];
+/** a price cell as pounds ("1,750.00", "EGP 450") → number; 0 when there is none */
+const money = (s: string) => { const n = Number(s.replace(/[^\d.]/g, '')); return Number.isFinite(n) ? n : 0; };
 /** "10/24/2026 6:43" → "2026-10-24" */
 function mdy(s: string): string {
   const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s.trim());
@@ -188,7 +194,8 @@ function mdy(s: string): string {
 /** Amazon order report (one row per order line). The same line twice is kept once. */
 export function parseAmazon(g: Grid): MkLine[] {
   const ix = header(g, ['amazon-order-id', 'order-item-id', 'purchase-date', 'order-status', 'sku', 'quantity'], 'أمازون');
-  const name = (g[0] ?? []).map((x) => String(x).trim()).indexOf('product-name');
+  const head = (g[0] ?? []).map((x) => String(x).trim());
+  const name = head.indexOf('product-name'); const pr = head.indexOf('item-price');
   const out = new Map<string, MkLine>();
   for (const r of g.slice(1)) {
     const order = cell(r, ix['amazon-order-id']); const sku = cell(r, ix.sku);
@@ -198,7 +205,7 @@ export function parseAmazon(g: Grid): MkLine[] {
     const { family, size } = splitSku(sku);
     // a cancelled line has quantity 0; it still counts as one line that was cancelled
     const q = Math.max(0, Math.floor(Number(cell(r, ix.quantity)) || 0));
-    out.set(item, { ch: 'AMAZON', order, item, sku, family, size, qty: q || (state === 'cancel' ? 1 : 0), state, status: cell(r, ix['order-status']), date: iso ? cairoDay(iso) : '', shipped: '', title: cell(r, name) });
+    out.set(item, { ch: 'AMAZON', order, item, sku, family, size, qty: q || (state === 'cancel' ? 1 : 0), state, status: cell(r, ix['order-status']), date: iso ? cairoDay(iso) : '', shipped: '', title: cell(r, name), price: money(cell(r, pr)) });
   }
   return [...out.values()].filter((l) => l.qty > 0 && l.date);
 }
@@ -206,7 +213,9 @@ export function parseAmazon(g: Grid): MkLine[] {
 /** noon orders (one row per piece sold). partner_sku is our code; noon's own sku column is ignored. */
 export function parseNoon(g: Grid): MkLine[] {
   const ix = header(g, ['item_nr', 'partner_sku', 'status', 'order_timestamp'], 'نون');
-  const shipped = (g[0] ?? []).map((x) => String(x).trim()).indexOf('shipment_timestamp');
+  const head = (g[0] ?? []).map((x) => String(x).trim());
+  const shipped = head.indexOf('shipment_timestamp');
+  const pr = NOON_PRICE.map((k) => head.indexOf(k)).find((i) => i >= 0) ?? -1;
   const out = new Map<string, MkLine>();
   for (const r of g.slice(1)) {
     const item = cell(r, ix.item_nr); const sku = cell(r, ix.partner_sku);
@@ -214,7 +223,7 @@ export function parseNoon(g: Grid): MkLine[] {
     const order = item.replace(/-\d+$/, '');
     const { family, size } = splitSku(sku);
     const status = cell(r, ix.status);
-    out.set(item, { ch: 'NOON', order, item, sku, family, size, qty: 1, state: noonState(status, cell(r, shipped)), status, date: mdy(cell(r, ix.order_timestamp)), shipped: mdy(cell(r, shipped)), title: '' });
+    out.set(item, { ch: 'NOON', order, item, sku, family, size, qty: 1, state: noonState(status, cell(r, shipped)), status, date: mdy(cell(r, ix.order_timestamp)), shipped: mdy(cell(r, shipped)), title: '', price: money(cell(r, pr)) });
   }
   return [...out.values()].filter((l) => l.date);
 }
@@ -308,6 +317,8 @@ export function marketDemand(pieces: MkPiece[], today: string, days: number, pen
 export interface ChannelCount {
   /** orders (an order may have several lines) that were not cancelled, and the catalog pieces they asked for */
   orders: number; pieces: number;
+  /** what the orders that were not cancelled sold for (pounds), and whether the sheet had prices at all */
+  sales: number; priced: boolean;
   /** lines (not cancelled) whose code has no confirmed recipe yet: their pieces are not in `pieces` */
   unknown: number;
   /** orders by where they are now; an order whose lines differ is counted where most of its lines are */
@@ -320,16 +331,17 @@ export function channelCounts(lines: MkLine[], from: string, to: string, recipes
     const orders = new Map<string, MkLine[]>();
     for (const l of lines) if (l.ch === ch && l.date >= from && l.date <= to) orders.set(l.order, [...(orders.get(l.order) ?? []), l]);
     const byState: Record<MkState, number> = { cancel: 0, pending: 0, out: 0, done: 0, back: 0 };
-    let pieces = 0; let live = 0; let unknown = 0;
+    let pieces = 0; let live = 0; let unknown = 0; let sales = 0; let priced = false;
     for (const ls of orders.values()) {
       const n: Partial<Record<MkState, number>> = {}; for (const l of ls) n[l.state] = (n[l.state] ?? 0) + 1;
       const st = (Object.entries(n) as [MkState, number][]).sort((a, b) => b[1] - a[1])[0][0];
       byState[st]++;
       const kept = ls.filter((l) => l.state !== 'cancel');
       if (kept.length) live++;
+      for (const l of kept) if (l.price) { sales += l.price; priced = true; }
       for (const l of kept) { const v = versionFor(recipes.get(recipeId(l.ch, l.family)), l.date); if (v) pieces += piecesOf(v.lines) * l.qty; else unknown++; }
     }
-    out[ch] = { orders: live, pieces, unknown, byState };
+    out[ch] = { orders: live, pieces, unknown, byState, sales: Math.round(sales), priced };
   }
   return out;
 }

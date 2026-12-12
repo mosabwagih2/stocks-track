@@ -777,6 +777,9 @@ ok('no customer data is kept; the product name is', !array_intersect($cols, ['bu
 ok('an order the sheet no longer shows is still there, for anyone signed in', $s === 200 && ($j['orders'][0]['order'] ?? '') === '403-111' && ($j['orders'][0]['lines'][0]['status'] ?? '') === 'Shipped', $j);
 [$s, $j] = $packer->call('GET', '/api/market/orders/NOON/NEG9');
 ok('one order with its whole history', $s === 200 && ($j['order']['day'] ?? '') === '2026-12-11' && !isset($j['order']['lines']['NEG9-1']['raw']['customer_name']), $j);
+[$s, $jP] = $packer->call('GET', '/api/market/orders/AMAZON/403-111');
+[$s, $jA] = $admin->call('GET', '/api/market/orders/AMAZON/403-111');
+ok('the price is for whoever sees money only', !isset($jP['order']['total']) && !isset($jP['order']['lines']['I1']['raw']['item-price']) && array_key_exists('total', $jA['order'] ?? []), [$jP['order']['lines']['I1']['raw'] ?? null, $jA['order']['total'] ?? 'missing']);
 
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);

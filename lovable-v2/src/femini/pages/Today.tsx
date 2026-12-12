@@ -177,7 +177,7 @@ export default function Today() {
       </section>
       <div className="grid gap-4">
         {backupDue(d.snap.lastBackup) && <Alert tone="warn" className="flex flex-wrap items-center justify-between gap-2"><span>{d.snap.lastBackup ? 'مرّ أكثر من أسبوع على آخر نسخة احتياطية؛ حان وقت نسخة حديثة.' : 'لم تؤخذ نسخة احتياطية بعد؛ احمِ شغلك بنسخة الآن.'}</span><Button size="sm" onClick={()=>nav('/settings')}>النسخ الاحتياطي</Button></Alert>}
-        {!historical && <MarketWaiting d={d} onOpen={() => nav('/insights?tab=market')} />}
+        {!historical && <MarketWaiting d={d} onOpen={() => nav('/market')} />}
         {dayClosed(d.snap,selected) && <Alert>اليوم مقفول؛ لا يمكن تسجيل عمليات بتاريخ هذا اليوم قبل فتحه من التقرير.</Alert>}
         <Card title="تدفق اليوم" hint="فيندور بيتخصم بالإسكان، وأمازون ونون لما الشيت يقول إن الأوردر خرج.">
           {/* always there, also on a new day with no pickup yet: what is still waiting from earlier days */}
@@ -201,7 +201,7 @@ export default function Today() {
           )}
           {mkFlow && <div className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-2">
             {(['AMAZON', 'NOON'] as Channel[]).map((ch) => { const f = mkFlow[ch]; return (
-              <button key={ch} type="button" onClick={() => nav('/insights?tab=market')} className="rounded-2xl border border-line p-3 text-start transition-colors hover:bg-lav">
+              <button key={ch} type="button" onClick={() => nav('/market')} className="rounded-2xl border border-line p-3 text-start transition-colors hover:bg-lav">
                 <div className="flex items-center justify-between gap-2"><Pill tone={ch === 'AMAZON' ? 'warn' : 'info'}>{MK_NAME[ch]}</Pill><span className="text-xs text-muted">{historical ? 'طلبات اليوم ده' : 'طلبات النهارده'}</span></div>
                 <div className="mt-2 flex items-baseline gap-2"><b className="num text-3xl">{fmt(f.orders)}</b><span className="text-sm text-muted">أوردر · {fmt(f.pieces)} قطعة</span></div>
                 <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs"><span className="text-ready">خرج {fmt(f.left)}</span><span className={f.waiting ? 'text-warn' : 'text-muted'}>لسه ماخرجش {fmt(f.waiting)}</span>{f.cancelled > 0 && <span className="text-muted">ملغي {fmt(f.cancelled)}</span>}</div>
