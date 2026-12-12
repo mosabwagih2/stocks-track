@@ -57,7 +57,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
     moves = (s.moves ?? []).map((m: Row) => ({ ...m, rev: r }));
     rows = Object.fromEntries(Object.keys(COLLS).map((c) => [c, new Map()])) as Record<Coll, Map<string, Stored>>;
     meta = new Map();
-    const lists: Record<Coll, unknown[]> = { docs: s.docs ?? [], orders: s.orders ?? [], pickups: s.pickups ?? [], sup_items: s.sup?.items ?? [], sup_log: s.sup?.log ?? [], closes: s.closes ?? [], shops: s.shops ?? [], emps: s.emps ?? [], archPk: s.archPk ?? [], archDocs: s.archDocs ?? [], oldOrd: s.oldOrd ?? [], holds: s.holds ?? [], settles: s.settles ?? [], mkrec: s.mkrec ?? [], mkpost: s.mkpost ?? [], mfg: s.mfg ?? [] };
+    const lists: Record<Coll, unknown[]> = { docs: s.docs ?? [], orders: s.orders ?? [], pickups: s.pickups ?? [], sup_items: s.sup?.items ?? [], sup_log: s.sup?.log ?? [], closes: s.closes ?? [], shops: s.shops ?? [], emps: s.emps ?? [], archPk: s.archPk ?? [], archDocs: s.archDocs ?? [], oldOrd: s.oldOrd ?? [], holds: s.holds ?? [], settles: s.settles ?? [], mkrec: s.mkrec ?? [], mkpost: s.mkpost ?? [], mfg: s.mfg ?? [], fdel: s.fdel ?? [] };
     for (const c of Object.keys(COLLS) as Coll[]) lists[c].forEach((x, i) => rows[c].set(COLLS[c](x as Row), { payload: encode(x), gone: false, rev: r, ord: i + 1 }));
     for (const [k, v] of Object.entries({ mid: s.mid, did: s.did, seq: s.seq, sup_eid: s.sup?.eid, bk: s.bk, st: s.st, costs: s.costs, alias: s.alias, img: s.img, cat: s.cat, lock: s.lock })) if (v !== undefined) meta.set(k, { v: encode(v), rev: r });
   }
@@ -104,7 +104,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
           if (ex && ex.rev > since) { if (ex.payload !== payload || ex.gone) conflicts.push({ coll: name, k: key }); continue; }
           if (ex && ex.payload === payload && !ex.gone) continue;
           const old = ex ? JSON.parse(ex.payload) : null;
-          if (name === 'docs') checkDoc(row, old, { need, can, actorField, openDay, user });
+          if (name === 'docs') checkDoc(row, old, { need, can, actorField, openDay, user, hasDelivery: (k) => (body.coll?.fdel?.up ?? []).some((r: Row) => String(r.id) === k) || (R.fdel.has(k) && !R.fdel.get(k)!.gone) });
           else if (name === 'orders') { if (!['scan', 'cancel', 'returns', 'pickup', 'receive'].some(can)) throw new HttpError(403, 'forbidden', 'orders'); pushedOrders.push(JSON.parse(payload)); }
           else if (name === 'pickups') need('pickup');
           else checkRows(name, row, old, { need, can, actorField, today });
@@ -197,11 +197,11 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
   function stateFromRows(): Row {
     const live = (c: Coll) => [...rows[c].values()].filter((x) => !x.gone).sort((a, b) => a.ord - b.ord).map((x) => JSON.parse(x.payload));
     const mv = (k: string) => (meta.has(k) ? JSON.parse(meta.get(k)!.v) : undefined);
-    return { v: 3, moves: moves.map(({ rev: _r, ...m }) => m).sort((a, b) => a.id - b.id), mid: mv('mid'), docs: live('docs'), did: mv('did'), seq: mv('seq') ?? {}, pickups: live('pickups'), orders: live('orders'), emps: live('emps'), sup: { log: live('sup_log'), items: live('sup_items'), eid: mv('sup_eid') }, st: mv('st') ?? {}, costs: mv('costs') ?? {}, alias: mv('alias') ?? {}, img: mv('img') ?? {}, cat: mv('cat'), lock: mv('lock') ?? '', bk: mv('bk'), shops: live('shops'), closes: live('closes'), archPk: live('archPk'), archDocs: live('archDocs'), oldOrd: live('oldOrd'), holds: live('holds'), settles: live('settles'), mkrec: live('mkrec'), mkpost: live('mkpost'), mfg: live('mfg') };
+    return { v: 3, moves: moves.map(({ rev: _r, ...m }) => m).sort((a, b) => a.id - b.id), mid: mv('mid'), docs: live('docs'), did: mv('did'), seq: mv('seq') ?? {}, pickups: live('pickups'), orders: live('orders'), emps: live('emps'), sup: { log: live('sup_log'), items: live('sup_items'), eid: mv('sup_eid') }, st: mv('st') ?? {}, costs: mv('costs') ?? {}, alias: mv('alias') ?? {}, img: mv('img') ?? {}, cat: mv('cat'), lock: mv('lock') ?? '', bk: mv('bk'), shops: live('shops'), closes: live('closes'), archPk: live('archPk'), archDocs: live('archDocs'), oldOrd: live('oldOrd'), holds: live('holds'), settles: live('settles'), mkrec: live('mkrec'), mkpost: live('mkpost'), mfg: live('mfg'), fdel: live('fdel') };
   }
 }
 
-function checkDoc(doc: Row, existing: Row | null, x: { need: (p: string) => void; can: (p: string) => boolean; actorField: (b: unknown, o: unknown) => void; openDay: (d: string) => void; user: FakeUser }) {
+function checkDoc(doc: Row, existing: Row | null, x: { need: (p: string) => void; can: (p: string) => boolean; actorField: (b: unknown, o: unknown) => void; openDay: (d: string) => void; user: FakeUser; hasDelivery: (k: string) => boolean }) {
   const type = String(doc.type ?? ''); let perm = DOC_PERM[type];
   if (!perm) throw new HttpError(422, 'bad_doc', `نوع مستند غير معروف: ${type}`);
   if (type === 'RTN') {   // Rules::checkDoc: the warehouse drafts a return, the approver confirms (and undoes) it
@@ -212,6 +212,8 @@ function checkDoc(doc: Row, existing: Row | null, x: { need: (p: string) => void
   const status = String(doc.status ?? ''); const isAdmin = x.user.role === 'admin' || x.user.role === 'manager';   // Permissions::isManager
   const allowed = isAdmin || (existing?.status === 'done' && x.can(perm)) ? ['draft', 'done', 'reversed'] : ['draft', 'done'];
   if (!allowed.includes(status)) throw new HttpError(422, 'bad_doc', 'حالة المستند غير مسموحة.');
+  // Rules::checkDoc: a receipt only answers a delivery the factory sent
+  if (!existing && type === 'RCV' && String(doc.status ?? '') === 'done' && !x.hasDelivery(String(doc.hdr?.delivery ?? ''))) throw new HttpError(422, 'no_delivery', 'الاستلام لازم يكون على توريد المصنع بعته.');
   if (!existing) { x.need(perm); if (doc.by !== x.user.name) throw new HttpError(403, 'forged_actor', 'اسم منفّذ المستند لازم يكون اسمك.'); if (status === 'done') x.openDay(String(doc.date ?? '')); return; }
   if (existing.status === 'done' && status === 'reversed' && (isAdmin || x.can(perm))) { if (core({ ...existing, status: 'reversed' }) === core(doc)) return; }
   if (['done', 'reversed'].includes(existing.status)) { if (status !== existing.status || core(existing) !== core(doc)) throw new HttpError(409, 'immutable', `المستند اتأكد ومش بيتعدّل (${doc.no}).`); return; }
@@ -229,6 +231,22 @@ function checkRows(coll: string, row: Row, old: Row | null, x: { need: (p: strin
   else if (coll === 'settles') { if (!x.can('*')) throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بالإجراء ده.'); }   // the admin's alone (Rules.php)
   // production orders: the system makes them from the browser of whoever runs the day (pickup); the factory (mfg) only moves the
   // state and adds notes. A new order, or new lines, needs pickup (Rules::checkMfg)
+  // Rules::checkDelivery: the factory writes what it sent, the warehouse answers once, both add notes under their own name
+  else if (coll === 'fdel') {
+    if (!['sent', 'full', 'partial', 'none'].includes(String(row.status))) throw new HttpError(422, 'bad_delivery', 'status');
+    if (!Array.isArray(row.lines) || !row.lines.length) throw new HttpError(422, 'bad_delivery', 'empty');
+    const oldNotes = new Set(((old?.notes ?? []) as unknown[]).map(encode)); const fresh = ((row.notes ?? []) as Row[]).filter((n) => !oldNotes.has(encode(n)));
+    for (const n of fresh) x.actorField(n.by, null);
+    if (old && encode(row) === encode(old)) { x.need('mfg'); if (row.status !== 'sent') throw new HttpError(409, 'immutable', 'received'); return; }
+    if (!old) { x.need('mfg'); x.actorField(row.by, null); if (row.status !== 'sent') throw new HttpError(422, 'bad_delivery', 'new'); return; }
+    const core = (r: Row) => encode([r.id, r.by, r.day, r.lines, r.note]);
+    if (core(old) !== core(row)) { x.need('mfg'); if (old.status !== 'sent' || row.status !== 'sent') throw new HttpError(409, 'immutable', 'received'); }
+    if (old.status !== row.status || encode(old.recv ?? null) !== encode(row.recv ?? null)) {
+      x.need('receive'); if (!(old.status === 'sent' || row.status === 'sent')) throw new HttpError(409, 'immutable', 'twice');
+      if (row.status !== 'sent') x.actorField(row.recv?.by, old.recv?.by);
+    }
+    if (fresh.length && !['mfg', 'receive'].some(x.can)) throw new HttpError(403, 'forbidden', 'notes');
+  }
   else if (coll === 'mfg') {
     const same = old && JSON.stringify(old.lines) === JSON.stringify(row.lines) && old.day === row.day;
     if (!same) x.need('pickup'); else if (!['mfg', 'pickup'].some(x.can)) throw new HttpError(403, 'forbidden', 'mfg');

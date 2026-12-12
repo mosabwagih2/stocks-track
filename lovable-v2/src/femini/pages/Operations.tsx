@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DateField } from '@/femini/components/DateField';
 import { ArrowDownToLine, ArrowLeft, ArrowUpFromLine, Ban, ClipboardCheck, Download, Factory, FileText, Minus, Plus, Printer, Pencil, Recycle, RotateCcw, ScanLine, Search, Shuffle, ArrowLeftRight, Hand, Store, Trash2, Truck, Undo2, Save, Upload, ChevronDown } from 'lucide-react';
 import { useAct, useDerived } from '@/femini/hooks/data';
@@ -606,6 +606,8 @@ export default function Operations() {
   const tab = (sp.get('tab') ?? 'new') as 'new' | 'docs' | 'shops' | 'holds' | 'counts';
   const op = sp.get('op') as OpType | null; const draftId = sp.get('draft'); const open = sp.get('doc'); const skusP = sp.get('skus') ?? '';
   // leaving the form (or picking another operation) drops the items an alert sent with it
+  const nav = useNavigate();
+  useEffect(() => { if (op === 'RCV' && !draftId) nav('/deliveries'); }, [op, draftId, nav]);   // a receipt is answered on a factory delivery, never written here
   const go = (p: Record<string, string | null>) => { const n = new URLSearchParams(sp); if ('op' in p) n.delete('skus'); for (const k in p) { const v = p[k]; if (v == null) n.delete(k); else n.set(k, v); } setSp(n); };
   if (error) return <ErrorBox error={error} />;
   if (isLoading || !d) return <Spinner />;
@@ -621,7 +623,7 @@ export default function Operations() {
       <Tabs value={tab} onChange={(t) => go({ tab: t === 'new' ? null : t, op: null, draft: null, new: null })} tabs={[['new', 'عملية جديدة'], ['docs', `آخر العمليات (${d.snap.docs.length})`], ['shops', `توريدات المحل${pendingShop ? ` · ${pendingShop}` : ''}`], ['counts', 'تقرير الجرد']]} />
       {tab === 'new' && (op && OPS.some((o) => o.type === op)
         ? <OpForm key={`${op}-${draftId ?? ''}-${skusP}`} d={d} type={op} draft={draft} prefill={prefill} onBack={() => go({ op: null, draft: null })} onDone={(no) => go({ op: null, draft: null, ...(op === 'SHP' ? { tab: 'shops', doc: no } : {}) })} onOpen={(no) => go({ doc: no })} />
-        : <Launcher d={d} onPick={(t) => go({ op: t, draft: null })} onDraft={(x) => go({ op: x.type, draft: x.id })} onHold={() => go({ tab: 'holds', new: null })} />)}
+        : <Launcher d={d} onPick={(t) => t === 'RCV' ? nav('/deliveries') : go({ op: t, draft: null })} onDraft={(x) => go({ op: x.type, draft: x.id })} onHold={() => go({ tab: 'holds', new: null })} />)}
       {tab === 'docs' && <Docs d={d} onOpen={(no) => go({ doc: no })} />}
       {tab === 'counts' && <CountReport d={d} />}
       {tab === 'holds' && <Button variant="ghost" className="mb-2 print:hidden" onClick={() => go({ tab: null, new: null })}><ArrowLeft className="size-4 rotate-180" /> كل العمليات</Button>}

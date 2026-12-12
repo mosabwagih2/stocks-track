@@ -11,7 +11,7 @@ import { RestoreCard } from './RestoreCard';
 /** Server edition: the signed-in account, sign out, own password, and (with the "users" permission) users and roles.
  * Everything goes through the server API; the server checks every permission again. */
 const PERMS: [string, string][] = [
-  ['money', 'يشوف الفلوس والأسعار'], ['scan', 'شحن بالإسكان'], ['returns', 'فرز المرتجع وإرساله'], ['retok', 'موافقة المرتجعات'], ['receive', 'استلام من المصنع'],
+  ['money', 'يشوف الفلوس والأسعار'], ['scan', 'شحن بالإسكان'], ['returns', 'فرز المرتجع وإرساله'], ['retok', 'موافقة المرتجعات'], ['receive', 'استلام توريدات المصنع'],
   ['internal', 'هالك / غسيل / مفقود / هولد'], ['ship', 'توريد للمحل'], ['count', 'الجرد'], ['pickup', 'رفع بيك أب'], ['cancel', 'إلغاء أوردر'],
   ['catalog', 'تعديل الأصناف والموديلات'], ['supplies', 'المستلزمات'], ['close', 'قفل اليوم وفتحه'], ['settings', 'الإعدادات'], ['users', 'المستخدمين والصلاحيات'],
   ['tickets', 'متابعة كل تذاكر الأوردرات'], ['team', 'الحضور وسجل النشاط'], ['mfg', 'أوردرات التصنيع (المصنع)'],

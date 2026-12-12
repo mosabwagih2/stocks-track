@@ -169,7 +169,7 @@ export default function Today() {
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
           <Button variant="primary" className="h-11 w-full" onClick={() => setUpload('pickup')}><Upload className="size-4 shrink-0" />رفع بيك أب</Button>
           <Button className="h-11 w-full" onClick={() => setUpload('scan')}><Upload className="size-4 shrink-0" />رفع ملف الإسكان</Button>
-          <Button className="h-11 w-full" disabled={historical} onClick={()=>nav('/operations?op=RCV')}><ArrowDownToLine className="size-4 shrink-0" />استلام توريد</Button>
+          <Button className="h-11 w-full" disabled={historical} onClick={()=>nav('/deliveries')}><ArrowDownToLine className="size-4 shrink-0" />توريدات المصنع</Button>
           <Button className="h-11 w-full" disabled={historical} onClick={()=>nav('/operations?op=CLN')}><Shuffle className="size-4 shrink-0" />تصنيف الهالك</Button>
           {/* the same cancel as on الأوردرات (code + crossed-out waybill photo); it lands on today, so not on a past day */}
           <Button className="col-span-2 h-11 w-full text-crit lg:col-span-1" disabled={historical} onClick={() => setCancel('')}><XCircle className="size-4 shrink-0" />إلغاء أوردر</Button>

@@ -70,7 +70,7 @@ export function NewModelSheet({ d, onClose, onCreated, prefill }: { d: Derived; 
         <div className="mt-2 flex gap-2"><input dir="ltr" value={ns} onChange={(e) => setNs(e.target.value)} placeholder="مقاس جديد (5XL)" className="max-w-40" /><Button size="sm" onClick={() => { const v = ns.trim().toUpperCase(); if (v) { setExtraS((a) => addTo(a, v)); setSizes((a) => addTo(a, v)); setNs(''); } }}><Plus className="size-3.5" /> مقاس</Button></div></div>
       <Field label="حد أدنى للتنبيه (اختياري)"><input aria-label="حد أدنى للتنبيه (اختياري)" aria-invalid={tried && !!errors.min} type="number" min={0} step={1} value={min} onChange={(e) => setMin(e.target.value)} className="w-full text-start" />{tried && errors.min && <small className="text-crit">{errors.min}</small>}</Field>
       <Alert tone={n ? 'neutral' : 'warn'}>{n ? <>سيتم إضافة <b>{n}</b> صنف جديد برصيد صفر.</> : 'اختر لونًا ومقاسًا على الأقل.'}</Alert>
-      <p className="text-xs text-muted">يبدأ الصنف برصيد صفر. سجّل الرصيد من «العمليات ← استلام توريد».</p>
+      <p className="text-xs text-muted">يبدأ الصنف برصيد صفر. سجّل الرصيد من «توريدات المصنع».</p>
     </Sheet>
   );
 }
