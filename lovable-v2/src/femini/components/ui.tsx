@@ -158,12 +158,14 @@ export function Sheet({ title, onClose, children, wide, footer }: { title: React
   closeRef.current = onClose;
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
+    // the page under a sheet stays put: no scroll, and no pull-to-refresh when the sheet's own scroll reaches its top
+    const html = document.documentElement; const was = html.style.overflow; html.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeRef.current(); };
     document.addEventListener('keydown', onKey);
     // Focus only what a sheet marks data-autofocus; otherwise the scrolling body. Focusing the first <select> made the
     // Up/Down keys change its value (switching the model in the edit sheet) instead of scrolling the sheet.
     (ref.current?.querySelector<HTMLElement>('[data-autofocus]') ?? bodyRef.current)?.focus({ preventScroll: true });
-    return () => { document.removeEventListener('keydown', onKey); prev?.focus?.({ preventScroll: true }); };
+    return () => { document.removeEventListener('keydown', onKey); prev?.focus?.({ preventScroll: true }); html.style.overflow = was; };
   }, []);
   // pulling the handle down moves the sheet with the finger; let go far enough (or fast) and it closes, otherwise it goes back
   const pull = useRef<{ y: number; t: number; dy: number } | null>(null);
@@ -180,16 +182,16 @@ export function Sheet({ title, onClose, children, wide, footer }: { title: React
   };
   return createPortal(
     <>
-      <div className="backdrop-in fixed inset-0 z-40 bg-ink/40 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="backdrop-in fixed inset-0 z-40 touch-none bg-ink/40 backdrop-blur-[2px]" onClick={onClose} />
       <aside ref={ref} role="dialog" aria-modal="true" aria-labelledby={id} dir="rtl"
         className={cn('sheet-in fixed inset-y-0 left-0 z-50 flex w-full flex-col border-e border-line bg-page shadow-pop max-md:top-auto max-md:max-h-[85dvh] max-md:rounded-t-3xl', wide ? 'md:w-[720px]' : 'md:w-[580px]')}>
         {/* on a phone: a handle on top; drag the sheet down by it (or by the header) to close */}
-        <div className="flex shrink-0 justify-center bg-surface pt-2.5 pb-1 md:hidden max-md:rounded-t-3xl" {...drag}><span className="h-1.5 w-11 rounded-full bg-line2" /></div>
-        <header className="flex shrink-0 items-center gap-2 border-b border-line bg-surface px-5 pt-1.5 pb-3.5 md:py-4" {...drag}>
+        <div className="flex shrink-0 touch-none justify-center bg-surface pt-2.5 pb-1 md:hidden max-md:rounded-t-3xl" {...drag}><span className="h-1.5 w-11 rounded-full bg-line2" /></div>
+        <header className="flex shrink-0 touch-none items-center gap-2 border-b border-line bg-surface px-5 pt-1.5 pb-3.5 md:py-4" {...drag}>
           <h2 id={id} className="font-display text-lg font-semibold">{title}</h2>
           <button type="button" className="ms-auto grid size-8 place-items-center rounded-lg text-muted hover:bg-lav hover:text-ink" onClick={onClose} aria-label="إغلاق"><X className="size-4" /></button>
         </header>
-        <div ref={bodyRef} tabIndex={-1} className="grid min-h-0 flex-1 auto-rows-max content-start gap-4 overflow-y-auto p-5 pb-safe outline-none">{children}</div>
+        <div ref={bodyRef} tabIndex={-1} className="grid min-h-0 flex-1 auto-rows-max content-start gap-4 overflow-y-auto overscroll-contain p-5 pb-safe outline-none">{children}</div>
         {footer && <footer className="shrink-0 border-t border-line bg-surface px-5 py-4 pb-safe">{footer}</footer>}
       </aside>
     </>,
