@@ -71,7 +71,16 @@ export default function Shell({ children }: { children: ReactNode }) {
   const isToday = path === '/';
   const [menu, setMenu] = useState(false);
   const navRef = useRef<HTMLElement>(null); const backRef = useRef<HTMLDivElement>(null);
-  useSwipeMenu(menu, setMenu, navRef, backRef);   // phone: drag right → left to open the menu, left → right to close it
+  useSwipeMenu(menu, setMenu, navRef, backRef);
+  // phone, menu open: only the menu scrolls; the page under it stays where it was (also on iPhone, where overflow alone
+  // does not hold the page: a touch on the backdrop cannot scroll it)
+  useEffect(() => {
+    if (!menu || !window.matchMedia('(max-width: 767px)').matches) return;
+    const html = document.documentElement; const before = html.style.overflow; html.style.overflow = 'hidden';
+    const b = backRef.current; const stop = (e: TouchEvent) => e.preventDefault();
+    b?.addEventListener('touchmove', stop, { passive: false });
+    return () => { html.style.overflow = before; b?.removeEventListener('touchmove', stop); };
+  }, [menu]);   // phone: drag right → left to open the menu, left → right to close it
   // desktop: the side menu can shrink to icons only (remembered on this device)
   const [mini, setMiniState] = useState(() => { try { return localStorage.getItem('femini-rail') === 'mini'; } catch { return false; } });
   const setMini = (v: boolean) => { setMiniState(v); try { localStorage.setItem('femini-rail', v ? 'mini' : 'full'); } catch { /* private mode */ } };
@@ -112,7 +121,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     <div className={`min-h-screen md:grid ${mini ? 'md:grid-cols-[76px_minmax(0,1fr)]' : 'md:grid-cols-[248px_minmax(0,1fr)]'} print:block`}>
       {/* phone: the menu slides in from the right edge over a backdrop that fades in, and slides back out (300ms) */}
       <div ref={backRef} className={`fixed inset-0 z-40 bg-black/40 transition-opacity duration-[260ms] ease-out md:hidden print:hidden ${menu ? 'opacity-100' : 'pointer-events-none opacity-0'}`} onClick={() => setMenu(false)} aria-hidden="true" />
-      <nav ref={navRef} aria-label="التنقل" className={`print:hidden fixed inset-y-0 start-0 z-50 flex w-72 max-w-[85vw] flex-col gap-0.5 overflow-y-auto border-e border-line bg-rail p-4 shadow-xl transition-[translate,visibility] duration-[260ms] ease-[cubic-bezier(.32,.72,0,1)] motion-reduce:transition-none md:sticky md:top-0 md:z-auto md:visible md:h-screen md:w-auto md:max-w-none md:translate-x-0 md:shadow-none ${menu ? 'visible translate-x-0' : 'invisible translate-x-full'}`}>
+      <nav ref={navRef} aria-label="التنقل" className={`print:hidden fixed inset-y-0 start-0 z-50 flex w-72 max-w-[85vw] flex-col gap-0.5 overflow-y-auto overscroll-contain border-e border-line bg-rail p-4 shadow-xl transition-[translate,visibility] duration-[260ms] ease-[cubic-bezier(.32,.72,0,1)] motion-reduce:transition-none md:sticky md:top-0 md:z-auto md:visible md:h-screen md:w-auto md:max-w-none md:translate-x-0 md:shadow-none ${menu ? 'visible translate-x-0' : 'invisible translate-x-full'}`}>
         <div className="mb-5 flex items-center justify-between gap-2 px-2 pt-1">
           <div className="flex items-center gap-2">
             <img src={logo} alt="" width={28} height={28} className="h-7 w-auto object-contain" />
