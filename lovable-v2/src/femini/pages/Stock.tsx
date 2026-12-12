@@ -1,6 +1,6 @@
 import Supplies from './Supplies';
 import { dmy } from '@/femini/domain/dates';
-import { Archive, Check, Pencil, Plus, X } from 'lucide-react';
+import { Archive, Check, FileSpreadsheet, Pencil, Plus, X } from 'lucide-react';
 import { useSearchParams } from '@/femini/router';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { useDerived, useAct, VELOCITY_DAYS } from '@/femini/hooks/data';
@@ -21,6 +21,7 @@ import { skuLabel } from '@/femini/domain/orders';
 import { lineOf } from '@/femini/domain/lines';
 import { swatchOf } from '@/femini/components/swatch';
 import { repo } from '@/femini/data';
+import { stockExcel } from '@/femini/components/stockExcel';
 import type { Derived } from '@/femini/hooks/data';
 import type { Loc, Sku } from '@/femini/domain/types';
 
@@ -163,6 +164,7 @@ export default function Stock() {
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <div className="w-9">{view === 'supplies' && <Button className="size-9 p-0" aria-label={supArch ? 'المستلزمات الحالية' : `المؤرشفة (${d.snap.supplies.filter((s) => s.archived).length})`} title={supArch ? 'المستلزمات الحالية' : 'المستلزمات المؤرشفة'} onClick={() => setSupArch((x) => !x)}><Archive className="size-4" /></Button>}</div>
+          {view !== 'supplies' && <Button aria-label="Excel الجرد" title="الجرد: كل موديل بألوانه ومقاساته وكمياته في المخزن" onClick={() => void stockExcel(d, `${d.today} ${new Date().toTimeString().slice(0, 5)}`)}><FileSpreadsheet className="size-4" /><span className="hidden xl:inline">Excel</span></Button>}
           {view !== 'supplies' && d.snap.archivedSkus.length > 0 && <Button onClick={() => setArchOpen(true)}><Archive className="size-4" />الأصناف المؤرشفة ({d.snap.archivedSkus.length})</Button>}
           <Button className="w-32 sm:w-36" variant="primary" onClick={() => view === 'supplies' ? setSupAdd((n) => n + 1) : setCatSheet('new')}><Plus className="size-4 shrink-0" />{view === 'supplies' ? 'إضافة مستلزم' : 'موديل جديد'}</Button>
         </div>
