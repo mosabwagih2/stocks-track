@@ -587,7 +587,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
     },
     async catalogRemoveModel(code) {
       const ids = allSkus().filter((k) => k.model === code && !S.cat.archived[k.id]).map((k) => k.id);
-      for (const id of ids) { const b = blockers(id); if (b) fail(`لا يمكن إزالة الموديل: ${b}`); }
+      for (const id of ids) { const b = blockers(id); if (b) fail(`مينفعش يتأرشف الموديل: ${b}`); }
       for (const id of ids) S.cat.archived[id] = { by: actor(), at: new Date().toISOString() }; save(); return ids.length;
     },
     async catalogRestore({ model, sku }) {

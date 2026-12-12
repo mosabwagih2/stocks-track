@@ -166,7 +166,7 @@ export default function Stock() {
         <div className="flex shrink-0 items-center gap-2">
           <div className="w-9">{view === 'supplies' && <Button className="size-9 p-0" aria-label={supArch ? 'المستلزمات الحالية' : `المؤرشفة (${d.snap.supplies.filter((s) => s.archived).length})`} title={supArch ? 'المستلزمات الحالية' : 'المستلزمات المؤرشفة'} onClick={() => setSupArch((x) => !x)}><Archive className="size-4" /></Button>}</div>
           {view !== 'supplies' && <Button aria-label="Excel الجرد" title="الجرد: كل موديل بألوانه ومقاساته وكمياته في المخزن" onClick={() => void stockExcel(d, `${d.today} ${new Date().toTimeString().slice(0, 5)}`)}><FileSpreadsheet className="size-4" /><span className="hidden xl:inline">Excel</span></Button>}
-          {view !== 'supplies' && d.snap.archivedSkus.length > 0 && <Button onClick={() => setArchOpen(true)}><Archive className="size-4" />الأصناف المؤرشفة ({d.snap.archivedSkus.length})</Button>}
+          {view !== 'supplies' && d.snap.archivedSkus.length > 0 && <Button onClick={() => setArchOpen(true)}><Archive className="size-4" />المؤرشف ({new Set(d.snap.archivedSkus.map((k) => k.model)).size} موديل)</Button>}
           <Button className="w-32 sm:w-36" variant="primary" onClick={() => view === 'supplies' ? setSupAdd((n) => n + 1) : setCatSheet('new')}><Plus className="size-4 shrink-0" />{view === 'supplies' ? 'إضافة مستلزم' : 'موديل جديد'}</Button>
         </div>
       </PageHead>
@@ -211,7 +211,7 @@ export default function Stock() {
         </>
       )}
       </>}
-      {archOpen && <Sheet title={`الأصناف المؤرشفة (${d.snap.archivedSkus.length})`} onClose={() => setArchOpen(false)} wide><ArchivedList d={d} /></Sheet>}
+      {archOpen && <Sheet title={`المؤرشف (${new Set(d.snap.archivedSkus.map((k) => k.model)).size} موديل · ${d.snap.archivedSkus.length} صنف)`} onClose={() => setArchOpen(false)} wide><ArchivedList d={d} /></Sheet>}
       {sku && <SkuSheet d={d} sku={sku} start={loc} onClose={() => setSku(null)} />}
       {catSheet === 'new' && <NewModelSheet d={d} onClose={() => setCatSheet(null)} onCreated={() => setView('all')} />}
       {editModel && <EditCatalogSheet key={editModel} d={d} initial={editModel} onClose={() => setEditModel(null)} />}

@@ -133,11 +133,11 @@ export function EditCatalogSheet({ d, initial, onClose, addVariant, addVariants 
       </div>
       <div className="flex flex-wrap gap-4 text-xs text-muted"><span><i className="me-1.5 inline-block size-2.5 rounded-full bg-ready" />موجود</span><span><i className="me-1.5 inline-block size-2.5 rounded-full bg-factory" />جديد</span><span><i className="me-1.5 inline-block size-2.5 rounded-full bg-scrap" />سيُزال</span><span>محجوز = عليه رصيد أو طلب</span></div>
       <Alert>{dirty ? <>التعديلات: {add.length ? <b>+{add.length} صنف جديد </b> : null}{remove.length ? <b>−{remove.length} صنف سيُزال </b> : null}{nameChanged ? 'تغيير الاسم' : ''}</> : 'لا توجد تعديلات بعد.'}</Alert>
-      <div><Button variant="danger" disabled={saving} onClick={() => setConfirmRm(true)}>إزالة الموديل بالكامل</Button></div>
+      <div><Button variant="danger" disabled={saving} onClick={() => setConfirmRm(true)}>أرشفة الموديل</Button></div>
       {confirmRm && (blockers.length
-        ? <Alert tone="warn"><b>لا يمكن إزالة الموديل الآن.</b> عليه {bTot ? <>رصيد <b>{fmt(bTot)}</b> قطعة</> : null}{bTot && bDem ? ' و' : ''}{bDem ? <>طلب مفتوح <b>{fmt(bDem)}</b></> : null}. صفّر الرصيد (بجرد أو شطب أو تسليم للمصنع) وأنهِ الأوردرات المفتوحة أولًا.</Alert>
-        : <Alert tone="crit">سيتم إزالة <b>{model}</b> بكل أصنافه ({ms.length}) من المخزون وقوائم الاختيار. تبقى الحركات القديمة في السجل ويمكن استعادته من «كل الأصناف ← مؤرشف». هل أنت متأكد؟
-          <div className="mt-2 flex gap-2"><Button variant="danger" size="sm" onClick={async () => { const r = await act(() => repo.catalogRemoveModel(model), (x) => `تمت إزالة الموديل ${model} (${x} صنف)`); if (r !== undefined) onClose(); }}>نعم، أزل الموديل</Button><Button size="sm" onClick={() => setConfirmRm(false)}>لا</Button></div></Alert>)}
+        ? <Alert tone="warn"><b>مينفعش يتأرشف دلوقتي.</b> عليه {bTot ? <>رصيد <b>{fmt(bTot)}</b> قطعة</> : null}{bTot && bDem ? ' و' : ''}{bDem ? <>طلب مفتوح <b>{fmt(bDem)}</b></> : null}. صفّر الرصيد (بجرد أو شطب أو تسليم للمصنع) وأنهِ الأوردرات المفتوحة أولًا.</Alert>
+        : <Alert tone="crit"><b>{model}</b> هيتأرشف بكل أصنافه ({ms.length}) ويختفي من المخزون والاختيارات. حركاته القديمة بتفضل في السجل، وتقدر ترجّعه من «المؤرشف». متأكد؟
+          <div className="mt-2 flex gap-2"><Button variant="danger" size="sm" onClick={async () => { const r = await act(() => repo.catalogRemoveModel(model), (x) => `اتأرشف الموديل ${model} (${x} صنف)`); if (r !== undefined) onClose(); }}>أيوه، أرشفه</Button><Button size="sm" onClick={() => setConfirmRm(false)}>لا</Button></div></Alert>)}
     </Sheet>
   );
 }
