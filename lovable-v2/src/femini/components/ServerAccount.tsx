@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Download, LogOut, UserPlus } from 'lucide-react';
-import { Alert, Button, Card, Field, TableWrap, th, td } from './ui';
+import { Download, LogOut, MonitorSmartphone, UserPlus } from 'lucide-react';
+import { Alert, Button, Card, Empty, Field, Pill, Sheet, TableWrap, th, td } from './ui';
+import { fmtDateTime } from '@/femini/data/cpanel/ops';
 import { useToast } from './toast';
 import { boot, server } from '@/femini/data';
 import { stateFromPull } from '@/femini/data/cpanel/v3';
@@ -61,6 +62,38 @@ export function AccountCard() {
   );
 }
 
+interface LoginDevice { id: string; device: string; ip: string; since: string; seen: string; current: boolean }
+
+/** The browsers an account is signed in on right now (last 7 days), each with «تسجيل خروج»; or all of them at once. */
+function DevicesSheet({ user, onClose }: { user: User; onClose: () => void }) {
+  const toast = useToast();
+  const [list, setList] = useState<LoginDevice[] | null>(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => { try { setList((await api<{ devices: LoginDevice[] }>('GET', `/api/users/${user.id}/devices`)).devices); } catch (e) { setErr((e as Error).message); } }, [user.id]);
+  useEffect(() => { void load(); }, [load]);
+  const out = async (device: string | null) => {
+    const what = device ? 'الجهاز ده' : 'كل الأجهزة';
+    if (!confirm(`تسجيل خروج ${user.name} من ${what}؟ هيحتاج يدخل بكلمة السر تاني.`)) return;
+    setBusy(true); setErr('');
+    try { await api('POST', `/api/users/${user.id}/devices/logout`, device ? { device } : {}); toast(`اتعمل تسجيل خروج من ${what}`); await load(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const others = (list ?? []).filter((x) => !x.current);
+  return (
+    <Sheet title={`أجهزة ${user.name}`} onClose={onClose} footer={others.length > 1 ? <Button variant="danger" disabled={busy} onClick={() => out(null)}><LogOut className="size-4" /> تسجيل خروج من كل الأجهزة</Button> : undefined}>
+      <p className="mb-3 text-sm text-muted">كل جهاز {user.name} داخل منه على السيستم دلوقتي. تسجيل الخروج بيقفل الجلسة على الجهاز ده في أول طلب يعمله.</p>
+      {err && <Alert tone="crit" className="mb-3">{err}</Alert>}
+      {list === null ? <p className="text-sm text-muted">بيحمّل…</p> : !list.length ? <Empty>مش داخل من أي جهاز دلوقتي.</Empty> : (
+        <ul className="grid gap-2">{list.map((x) => (
+          <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line p-3">
+            <div className="grid gap-0.5 text-sm">
+              <b className="flex items-center gap-2">{x.device || 'جهاز'}{x.current && <Pill tone="good">الجهاز ده</Pill>}</b>
+              <span className="num text-xs text-muted">دخل {fmtDateTime(x.since)} · آخر استخدام {fmtDateTime(x.seen)} · <span dir="ltr">{x.ip}</span></span>
+            </div>
+            {!x.current && <Button size="sm" variant="danger" disabled={busy} onClick={() => out(x.id)}><LogOut className="size-4" /> تسجيل خروج</Button>}
+          </li>))}</ul>)}
+    </Sheet>
+  );
+}
+
 export function UsersCard({ isAdmin }: { isAdmin: boolean }) {
   const toast = useToast();
   const [users, setUsers] = useState<User[]>([]); const [roles, setRoles] = useState<Roles>({}); const [err, setErr] = useState('');
@@ -68,7 +101,7 @@ export function UsersCard({ isAdmin }: { isAdmin: boolean }) {
   const load = useCallback(async () => { try { const d = await api<{ users: User[]; roles: Roles }>('GET', '/api/users'); setUsers(d.users); setRoles(d.roles); } catch (e) { setErr((e as Error).message); } }, []);
   useEffect(() => { void load(); }, [load]);
   const run = async (fn: () => Promise<unknown>, ok: string) => { setErr(''); try { await fn(); toast(ok); await load(); return true; } catch (e) { setErr((e as Error).message); return false; } };
-  const [adding, setAdding] = useState(false); const [saving, setSaving] = useState(false);
+  const [adding, setAdding] = useState(false); const [saving, setSaving] = useState(false); const [devOf, setDevOf] = useState<User | null>(null);
   const missing = !nu.name.trim() ? 'اكتب الاسم الظاهر.' : !/^[A-Za-z0-9_.@-]{3,60}$/.test(nu.username) ? 'اسم الدخول: 3 حروف أو أكتر، إنجليزي وأرقام بس.' : users.some((u) => u.username.toLowerCase() === nu.username.toLowerCase()) ? 'اسم الدخول ده مستخدم قبل كده.' : nu.password.length < 8 ? 'كلمة السر 8 حروف أو أكتر.' : '';
   const reset = (u: User) => { const p = window.prompt(`كلمة سر جديدة لـ ${u.name} (8 حروف أو أكتر)`); if (p) void run(() => api('POST', `/api/users/${u.id}/password`, { password: p }), `اتغيرت كلمة سر ${u.name}`); };
   const togglePerm = (role: string, p: string, on: boolean) => { const perms = new Set(roles[role].perms); if (on) perms.add(p); else perms.delete(p); void run(() => api('PUT', `/api/roles/${role}`, { perms: [...perms] }), 'اتعدّلت الصلاحيات'); };
@@ -80,7 +113,8 @@ export function UsersCard({ isAdmin }: { isAdmin: boolean }) {
           <tr key={u.id}><td className={td}>{u.name}</td><td className={td + ' font-mono'}>{u.username}</td>
             <td className={td}><select value={u.role} onChange={(e) => run(() => api('PATCH', `/api/users/${u.id}`, { role: e.target.value }), 'اتغير الدور')}>{Object.keys(roles).filter((r) => isAdmin || r !== 'admin').map((r) => <option key={r} value={r}>{ROLE_AR[r] ?? roles[r].name}</option>)}</select></td>
             <td className={td}><label className="flex items-center gap-1.5"><input type="checkbox" checked={u.active} onChange={(e) => run(() => api('PATCH', `/api/users/${u.id}`, { active: e.target.checked }), e.target.checked ? 'اتفعّل' : 'اتوقف')} /> {u.active ? 'شغّال' : 'موقوف'}</label></td>
-            <td className={td}><Button size="sm" variant="ghost" onClick={() => reset(u)}>كلمة سر جديدة</Button></td></tr>))}</tbody></table></TableWrap>
+            <td className={td}><span className="flex flex-wrap gap-1"><Button size="sm" variant="ghost" onClick={() => setDevOf(u)}><MonitorSmartphone className="size-4" /> الأجهزة</Button><Button size="sm" variant="ghost" onClick={() => reset(u)}>كلمة سر جديدة</Button></span></td></tr>))}</tbody></table></TableWrap>
+      {devOf && <DevicesSheet user={devOf} onClose={() => setDevOf(null)} />}
       {!adding ? <div className="mt-4"><Button variant="primary" onClick={() => setAdding(true)}><UserPlus className="size-4" /> حساب جديد</Button></div> : (
         <div className="mt-4 grid gap-3 rounded-xl border border-line bg-lav p-3">
           <b className="text-sm">حساب جديد</b>

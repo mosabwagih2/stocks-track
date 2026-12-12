@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Femini\Controllers;
 
 use Femini\Auth\Auth;
+use Femini\Database;
 use Femini\Auth\Permissions;
 use Femini\Auth\UserRepository;
 use Femini\Http\HttpError;
@@ -77,7 +78,47 @@ final class UsersController
         if ($self) {
             $_SESSION['pwv'] = $version;     // keep this browser signed in; all others are signed out
         }
+        Auth::endDevices($p['id'], null, $self ? Auth::deviceId() : null, 'تغيير كلمة السر');
         Response::json(['ok' => true]);
+    }
+
+    /**
+     * GET /api/users/{id}/devices: the browsers signed in to an account (newest first), and which one is this one.
+     * Own account: anyone. Someone else's: the "users" permission (an admin account: admins only).
+     */
+    public static function devices(Request $req, array $p): never
+    {
+        $me = Auth::requireUser();
+        if ($me['id'] !== $p['id']) {
+            Auth::requirePermission($me, 'users');
+            self::guardAdminTarget($me, $p['id'], null);
+        }
+        $rows = Database::all(
+            'SELECT id, device, ip, created_at, last_seen FROM login_devices
+              WHERE user_id = ? AND ended_at IS NULL AND last_seen > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 7 DAY)
+              ORDER BY last_seen DESC',
+            [$p['id']]
+        );
+        $mine = Auth::deviceId();
+        $out = array_map(static fn(array $r) => [
+            'id' => $r['id'], 'device' => $r['device'], 'ip' => $r['ip'],
+            'since' => str_replace(' ', 'T', (string)$r['created_at']) . 'Z', 'seen' => str_replace(' ', 'T', (string)$r['last_seen']) . 'Z',
+            'current' => $r['id'] === $mine,
+        ], $rows);
+        Response::json(['ok' => true, 'devices' => $out]);
+    }
+
+    /** POST /api/users/{id}/devices/logout {device?: id}: signs one browser of the account out, or every other one (no id). */
+    public static function devicesLogout(Request $req, array $p): never
+    {
+        $me = Auth::requireUser();
+        if ($me['id'] !== $p['id']) {
+            Auth::requirePermission($me, 'users');
+            self::guardAdminTarget($me, $p['id'], null);
+        }
+        $one = $req->json()['device'] ?? null;
+        $n = Auth::endDevices($p['id'], is_string($one) && $one !== '' ? $one : null, $one ? null : ($me['id'] === $p['id'] ? Auth::deviceId() : null), 'خروج بواسطة ' . $me['name']);
+        Response::json(['ok' => true, 'ended' => $n]);
     }
 
     /** PUT /api/roles/{id} {perms:[...]} */

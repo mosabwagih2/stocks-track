@@ -404,7 +404,28 @@ ok('a new user logs in', $tempC->login('temp1', 'Temp-Orchid-71') === 200);
 [$s2] = $tempC->call('GET', '/api/auth/me');
 ok('disabling a user ends their open session on the very next request', $s === 200 && $s2 === 401, [$s, $s2]);
 
-// ================= sessions age out
+// ================= signed-in devices: listed per account, and any one of them can be signed out from Settings › users
+$admin->call('POST', '/api/users', ['username' => 'dev1', 'name' => 'أجهزة', 'role' => 'pack', 'password' => 'Dev-Harbor-57']);
+$devId = (string)Database::value("SELECT id FROM users WHERE username = 'dev1'");
+$phone = new Client($port); $laptop = new Client($port);
+$phone->login('dev1', 'Dev-Harbor-57'); $laptop->login('dev1', 'Dev-Harbor-57');
+[$s, $j] = $admin->call('GET', "/api/users/$devId/devices");
+ok('the manager sees both signed-in browsers of the account', $s === 200 && count($j['devices'] ?? []) === 2, $j);
+[$s, $j2] = $phone->call('GET', "/api/users/$devId/devices");
+$mine = array_values(array_filter($j2['devices'] ?? [], static fn($x) => $x['current']));
+ok('the account sees its own browsers, this one marked', $s === 200 && count($mine) === 1, $j2);
+[$s] = $packer->call('GET', "/api/users/$devId/devices");
+ok('someone without the users permission cannot list another account\'s browsers', $s === 403, $s);
+$other = array_values(array_filter($j2['devices'], static fn($x) => !$x['current']))[0]['id'] ?? '';
+[$s] = $admin->call('POST', "/api/users/$devId/devices/logout", ['device' => $other]);
+[$sl] = $laptop->call('GET', '/api/auth/me'); [$sp] = $phone->call('GET', '/api/auth/me');
+ok('signing one browser out ends that one only', $s === 200 && $sl === 401 && $sp === 200, [$s, $sl, $sp]);
+[$s, $j] = $admin->call('GET', "/api/users/$devId/devices");
+ok('the signed-out browser leaves the list', count($j['devices'] ?? []) === 1, $j);
+$phone->call('POST', '/api/auth/logout');
+[$s, $j] = $admin->call('GET', "/api/users/$devId/devices");
+ok('a browser that signs out by itself leaves the list too', count($j['devices'] ?? []) === 0, $j);
+
 $admin->call('POST', '/api/users', ['username' => 'aged1', 'name' => 'قديم', 'role' => 'pack', 'password' => 'Aged-Pelican-83']);
 $aged = new Client($port);
 $aged->login('aged1', 'Aged-Pelican-83');

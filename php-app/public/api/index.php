@@ -52,6 +52,8 @@ try {
     $router->add('POST', '/api/users',             [UsersController::class, 'create']);
     $router->add('PATCH', '/api/users/{id}',       [UsersController::class, 'update']);
     $router->add('POST', '/api/users/{id}/password', [UsersController::class, 'password']);
+    $router->add('GET',  '/api/users/{id}/devices', [UsersController::class, 'devices']);
+    $router->add('POST', '/api/users/{id}/devices/logout', [UsersController::class, 'devicesLogout']);
     $router->add('PUT',  '/api/roles/{id}',        [UsersController::class, 'role']);
     $router->add('POST', '/api/files',             [FilesController::class, 'upload']);
     $router->add('GET',  '/api/files',             [FilesController::class, 'index']);

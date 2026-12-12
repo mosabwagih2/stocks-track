@@ -1,11 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { MK_NAME, type MkShipped } from '@/femini/domain/market';
 import { Crosshair, Fingerprint, LogIn, LogOut, MapPin, Save, Smartphone, Trash2 } from 'lucide-react';
 import { ATT_CHANGED } from '@/femini/components/WorkplacePing';
 import { PageHead } from '@/femini/components/PageHead';
 import { Alert, Button, Card, Empty, Field, Kpi, Pill, Seg, TableWrap, Tabs, Sheet, th, td } from '@/femini/components/ui';
 import { useToast } from '@/femini/components/toast';
-import { useSearchParams } from '@/femini/router';
+import { useNavigate, useSearchParams } from '@/femini/router';
 import { useServer } from '@/femini/hooks/ops';
 import {
   ApiError, bioAssert, bioRegister, bioSupported, can, fmtDateTime, fmtDur, getLocation, me, opsApi,
@@ -24,13 +24,15 @@ const mins = (m: number | null | undefined) => (m ? fmtDur(m * 60) : '—');
 export default function Team() {
   const [sp, setSp] = useSearchParams();
   const manager = can('team');
+  const nav = useNavigate();
   const tab = (sp.get('tab') as 'att' | 'orders' | 'report' | 'devices' | 'activity' | 'settings') ?? 'att';
+  useEffect(() => { if (tab === 'activity') nav('/activity'); }, [tab, nav]);   // the activity log has its own page in the side menu now
   const go = (t: string) => { const p = new URLSearchParams(sp); p.set('tab', t); setSp(p, { replace: true }); };
   return (
     <>
-      <PageHead title="الحضور والفريق" sub={manager ? 'الحضور، أوردرات الفريق، الأجهزة، وسجل النشاط' : 'سجّل حضورك وانصرافك وشوف أيامك'} />
-      {manager && <Tabs value={tab} onChange={go} tabs={[['att', 'حضوري'], ['orders', 'أوردرات الفريق'], ['report', 'تقرير الحضور'], ['devices', 'الأجهزة'], ['activity', 'سجل النشاط'], ['settings', 'المواعيد والبصمة']]} />}
-      {tab === 'att' || !manager ? <MyAttendance /> : tab === 'orders' ? <TeamOrders /> : tab === 'report' ? <TeamReport /> : tab === 'devices' ? <Devices /> : tab === 'activity' ? <ActivityLog /> : <AttendanceSettings />}
+      <PageHead title="الحضور والفريق" sub={manager ? 'الحضور، أوردرات الفريق، والأجهزة' : 'سجّل حضورك وانصرافك وشوف أيامك'} />
+      {manager && <Tabs value={tab} onChange={go} tabs={[['att', 'حضوري'], ['orders', 'أوردرات الفريق'], ['report', 'تقرير الحضور'], ['devices', 'الأجهزة'], ['settings', 'المواعيد والبصمة']]} />}
+      {tab === 'att' || !manager ? <MyAttendance /> : tab === 'orders' ? <TeamOrders /> : tab === 'report' ? <TeamReport /> : tab === 'devices' ? <Devices /> : <AttendanceSettings />}
     </>
   );
 }
@@ -202,6 +204,12 @@ function FixSheet({ row, onClose, onDone }: { row: { user: string; name: string;
       </div>
     </Sheet>
   );
+}
+
+/** Its own page in the side menu: who opened the app, when, from which device, for how long, and what they did. */
+export function Activity() {
+  if (!can('team')) return <Card><Empty>سجل النشاط للأدمن والمدير بس.</Empty></Card>;
+  return <><PageHead title="سجل النشاط" sub="كل واحد فتح السيستم إمتى، من أنهي جهاز، قعد قد إيه، وعمل إيه." /><ActivityLog /></>;
 }
 
 function ActivityLog() {
