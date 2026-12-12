@@ -4,7 +4,7 @@ import { useAct, useDerived, type Derived } from '@/femini/hooks/data';
 import { repo, serverEdition } from '@/femini/data';
 import { can } from '@/femini/data/cpanel/ops';
 import { PageHead } from '@/femini/components/PageHead';
-import { Alert, Button, Card, Empty, Field, Pill, Seg, Sheet, TableWrap, th, td } from '@/femini/components/ui';
+import { Alert, Button, Card, Empty, Field, NoteBox, Pill, Seg, Sheet, TableWrap, th, td } from '@/femini/components/ui';
 import { ErrorBox, PhotoInput } from '@/femini/components/shared';
 import { Spinner } from '@/femini/components/Spinner';
 import { VariantPicker } from '@/femini/components/VariantPicker';
@@ -78,8 +78,8 @@ function DeliveryCard({ d, x }: { d: Derived; x: FactoryDelivery }) {
         <b className="flex items-center gap-1.5 text-sm"><MessageSquare className="size-4" /> الملاحظات {x.notes.length ? `(${fmt(x.notes.length)})` : ''}</b>
         {x.notes.length > 0 && <ol className="grid gap-1.5 border-s-2 border-line ps-3">{x.notes.map((n, i) => (
           <li key={i} className="text-sm"><span className="text-xs text-muted">{n.by} · {dmy(n.at.slice(0, 10))} {timeCairo(n.at)}</span><p className="whitespace-pre-wrap">{n.text}</p></li>))}</ol>}
-        {(canSend() || canReceive()) && <div className="flex gap-2">
-          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder={canSend() && !canReceive() ? 'رد على المخزن…' : 'اكتب ملاحظة…'} className="min-w-0 flex-1" onKeyDown={(e) => { if (e.key === 'Enter' && note.trim()) void addNote(); }} />
+        {(canSend() || canReceive()) && <div className="flex items-end gap-2">
+          <NoteBox value={note} onChange={setNote} onSend={() => void addNote()} placeholder={canSend() && !canReceive() ? 'رد على المخزن…' : 'اكتب ملاحظة…'} />
           <Button size="sm" variant="ghost" disabled={!note.trim()} onClick={() => void addNote()}><Send className="size-4" /> ابعت</Button></div>}
       </div>
       {recv && <ReceiveSheet d={d} x={x} kind={recv} onKind={setRecv} onClose={() => setRecv(null)} />}

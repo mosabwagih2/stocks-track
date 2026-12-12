@@ -208,6 +208,9 @@
     transition: border-color .15s, box-shadow .15s;
   }
   input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  /* a phone (iPhone) zooms the page into any field written under 16px: on a phone fields are 16px, so tapping one never
+     zooms; pinch zoom stays the person's own */
+  @media (max-width: 767px) { input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea { font-size: 16px !important; } }
   input[type="file"] { font-size: 13px; color: var(--muted); }
   input[type="file"]::file-selector-button { margin-inline-end: .75rem; border: 1px solid var(--line2); background: var(--lav); color: var(--ink); border-radius: .5rem; padding: .4rem .8rem; cursor: pointer; }
   input, select, textarea, button { font-family: inherit; }
