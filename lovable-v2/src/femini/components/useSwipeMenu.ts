@@ -10,7 +10,7 @@ import { useEffect, type RefObject } from 'react';
  *  - it is clearly sideways: decided after 12px of movement, sideways at least twice as much as up / down (a vertical
  *    scroll is left alone for the rest of that touch);
  *  - it does not start on a field, a chart, a slider or an element marked data-no-swipe;
- *  - nothing under the finger can still scroll that way (a wide table scrolls first; once at its end, the menu may come);
+ *  - nothing under the finger scrolls sideways (a wide table, a row of tabs): there it never opens;
  *  - it goes far enough (a quarter of the menu) or is a quick flick; otherwise the menu goes back where it was.
  * It starts anywhere on the screen, not only at the very edge: the phone's own edge gestures (back / forward) keep the edge.
  */
@@ -26,19 +26,11 @@ function blocked(t: EventTarget | null): boolean {
   }
   return false;
 }
-/**
- * Something under the finger that can still scroll the way the finger goes (a wide table, a row of tabs): the drag is
- * its scroll, not the menu. Finger going left shows what is to the right; in a right-to-left box scrollLeft runs from 0
- * (its start, the right end) down to negative numbers.
- */
-function scrollsThatWay(t: EventTarget | null, fingerLeft: boolean): boolean {
+/** anything under the finger that scrolls sideways (a wide table, a row of tabs): there the swipe is never the menu */
+function scrollsSideways(t: EventTarget | null): boolean {
   for (let el = t as HTMLElement | null; el && el !== document.body; el = el.parentElement) {
     if (el.scrollWidth <= el.clientWidth + 2) continue;
-    const o = getComputedStyle(el).overflowX; if (o !== 'auto' && o !== 'scroll') continue;
-    const rtl = getComputedStyle(el).direction === 'rtl'; const max = el.scrollWidth - el.clientWidth;
-    const toRight = rtl ? el.scrollLeft < -1 : el.scrollLeft < max - 1;   // room to show more on the right
-    const toLeft = rtl ? el.scrollLeft > -max + 1 : el.scrollLeft > 1;
-    if (fingerLeft ? toRight : toLeft) return true;
+    const o = getComputedStyle(el).overflowX; if (o === 'auto' || o === 'scroll') return true;
   }
   return false;
 }
@@ -58,7 +50,7 @@ export function useSwipeMenu(menu: boolean, setMenu: (v: boolean) => void, nav: 
       s = null;
       if (!phone.matches || e.touches.length !== 1 || document.querySelector('[aria-modal="true"]')) return;
       const target = e.target as HTMLElement | null;
-      if (!menu && blocked(target)) return;
+      if (!menu && (blocked(target) || scrollsSideways(target))) return;   // where the page scrolls sideways, sideways is the scroll
       if (menu && !(nav.current?.contains(target) || backdrop.current?.contains(target))) return;
       const w = nav.current?.offsetWidth ?? 288;
       s = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), mode: 'wait', w, dx: 0, target };
@@ -71,7 +63,7 @@ export function useSwipeMenu(menu: boolean, setMenu: (v: boolean) => void, nav: 
         // opening wants the finger going left (dx < 0); closing, going right
         const right = menu ? dx > 0 : dx < 0;
         if (!right || Math.abs(dx) < RATIO * Math.abs(dy)) { s.mode = 'off'; return; }
-        if (!menu && scrollsThatWay(s.target, dx < 0)) { s.mode = 'off'; return; }   // the table scrolls; at its end, the menu may come
+
         s.mode = 'drag'; s.x = e.touches[0].clientX; s.t = Date.now();   // start following from here: no jump
         return;
       }

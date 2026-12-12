@@ -111,8 +111,8 @@ export default function Shell({ children }: { children: ReactNode }) {
   return (
     <div className={`min-h-screen md:grid ${mini ? 'md:grid-cols-[76px_minmax(0,1fr)]' : 'md:grid-cols-[248px_minmax(0,1fr)]'} print:block`}>
       {/* phone: the menu slides in from the right edge over a backdrop that fades in, and slides back out (300ms) */}
-      <div ref={backRef} className={`fixed inset-0 z-40 bg-black/40 transition-opacity duration-300 md:hidden print:hidden ${menu ? 'opacity-100' : 'pointer-events-none opacity-0'}`} onClick={() => setMenu(false)} aria-hidden="true" />
-      <nav ref={navRef} aria-label="التنقل" className={`print:hidden fixed inset-y-0 start-0 z-50 flex w-72 max-w-[85vw] flex-col gap-0.5 overflow-y-auto border-e border-line bg-rail p-4 shadow-xl transition-[translate,visibility] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none md:sticky md:top-0 md:z-auto md:visible md:h-screen md:w-auto md:max-w-none md:translate-x-0 md:shadow-none ${menu ? 'visible translate-x-0' : 'invisible translate-x-full'}`}>
+      <div ref={backRef} className={`fixed inset-0 z-40 bg-black/40 transition-opacity duration-[260ms] ease-out md:hidden print:hidden ${menu ? 'opacity-100' : 'pointer-events-none opacity-0'}`} onClick={() => setMenu(false)} aria-hidden="true" />
+      <nav ref={navRef} aria-label="التنقل" className={`print:hidden fixed inset-y-0 start-0 z-50 flex w-72 max-w-[85vw] flex-col gap-0.5 overflow-y-auto border-e border-line bg-rail p-4 shadow-xl transition-[translate,visibility] duration-[260ms] ease-[cubic-bezier(.32,.72,0,1)] motion-reduce:transition-none md:sticky md:top-0 md:z-auto md:visible md:h-screen md:w-auto md:max-w-none md:translate-x-0 md:shadow-none ${menu ? 'visible translate-x-0' : 'invisible translate-x-full'}`}>
         <div className="mb-5 flex items-center justify-between gap-2 px-2 pt-1">
           <div className="flex items-center gap-2">
             <img src={logo} alt="" width={28} height={28} className="h-7 w-auto object-contain" />
