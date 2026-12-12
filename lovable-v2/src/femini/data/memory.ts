@@ -26,7 +26,7 @@ import { freeFold, isFreeSize, sizeCode, validSkuId } from '@/femini/domain/free
 interface Catalog { skus: Sku[]; models: Model[]; archived: Record<string, true | { by: string; at: string }>; names: Record<string, string>; colors: { code: string; ar: string }[]; sizes: string[]}
 export interface State {
   v: 2; mid: number; sid: number; moves: Move[]; pickups: Pickup[]; orders: Order[]; supplies: Supply[]; log: SupplyEntry[]; docs: Doc[]; seq: Record<string, number>; costs?: Record<string,{cost:number;price:number}>;
-  images: Record<string, string | null>; cat: Catalog; drafts?: OpDraft[]; shops?: string[]; files?: OriginalFile[]; archivedPickups?: { pickup: Pickup; orders: Order[]; by?: string; at?: string }[]; archivedDrafts?: OpDraft[]; closes?: DayClose[]; autoClose?: boolean; lastBackup?: string; holds?: Hold[]; settles?: Settlement[]; recipes?: Recipe[]; mkposts?: MkPost[];
+  images: Record<string, string | null>; cat: Catalog; drafts?: OpDraft[]; shops?: string[]; files?: OriginalFile[]; archivedPickups?: { pickup: Pickup; orders: Order[]; by?: string; at?: string; fresh?: string }[]; archivedDrafts?: OpDraft[]; closes?: DayClose[]; autoClose?: boolean; lastBackup?: string; holds?: Hold[]; settles?: Settlement[]; recipes?: Recipe[]; mkposts?: MkPost[];
   /** production orders (أوردرات التصنيع), one a day: domain/mfg.ts */
   mfg?: MfgOrder[];
   /** factory deliveries (توريدات المصنع): domain/delivery.ts */
@@ -359,7 +359,8 @@ export function createMemoryRepo(backend?: Backend): Repo {
           const o = S.orders.find((x) => x.ref === ref);
           if (!o) {
             // an order of an archived pickup: a reference only (its pieces, nothing else changes). It can come back once: the return documents are the record
-            const known = (S.archivedPickups ?? []).some((a) => a.orders.some((x) => x.ref === ref)); if (!known) fail(`الأوردر ${ref} مش موجود`);
+            const was = (S.archivedPickups ?? []).flatMap((a) => a.orders).find((x) => x.ref === ref); if (!was) fail(`الأوردر ${ref} مش موجود`);
+            if (was!.returned) fail(`الأوردر ${ref} اتسجل له مرتجع قبل كده (${was!.returned.doc})`);
             const prev = S.docs.find((x) => x.type === 'RTN' && x.status === 'done' && ((x.hdr.refs as string[] | undefined) ?? []).includes(ref)); if (prev) fail(`الأوردر ${ref} اتسجل له مرتجع قبل كده (${prev.no})`);
             continue;
           }
@@ -792,7 +793,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
     },
     async restoreArchive(kind, id) {
       guard(); if (kind === 'draft') { const x = (S.archivedDrafts ?? []).find((d)=>d.id===id); if (!x) fail('مسودة غير معروفة'); S.drafts ??= []; S.drafts.push(x as OpDraft); S.archivedDrafts = (S.archivedDrafts ?? []).filter((d)=>d.id!==id); }
-      else { const x = (S.archivedPickups ?? []).find((p)=>p.pickup.id===id); if (!x) fail('بيك أب غير معروف'); if (x) { if (S.pickups.some((p) => p.id === x.pickup.id)) fail('رقم البيك أب ده مستخدم دلوقتي؛ راجع البيك أبات قبل الاسترجاع.'); unlocked(x.pickup.date); if (x.orders.some((o)=>S.orders.some((a)=>a.ref===o.ref))) fail('يوجد أوردر بنفس الكود؛ لا يمكن الاسترجاع بدون مراجعة.'); S.pickups.push(x.pickup); S.orders.push(...x.orders); } S.archivedPickups = (S.archivedPickups ?? []).filter((p)=>p.pickup.id!==id); } save();
+      else { const x = (S.archivedPickups ?? []).find((p)=>p.pickup.id===id); if (!x) fail('بيك أب غير معروف'); if (x?.fresh) fail('البيك أب ده اتأرشف مع «بداية جديدة»؛ بيترجع بس من نسخة الأمان بتاعتها.'); if (x) { if (S.pickups.some((p) => p.id === x.pickup.id)) fail('رقم البيك أب ده مستخدم دلوقتي؛ راجع البيك أبات قبل الاسترجاع.'); unlocked(x.pickup.date); if (x.orders.some((o)=>S.orders.some((a)=>a.ref===o.ref))) fail('يوجد أوردر بنفس الكود؛ لا يمكن الاسترجاع بدون مراجعة.'); S.pickups.push(x.pickup); S.orders.push(...x.orders); } S.archivedPickups = (S.archivedPickups ?? []).filter((p)=>p.pickup.id!==id); } save();
     },
     async closeDay(date, auto = false) {
       guard(); if (date > cairoToday()) fail('لا يمكن إغلاق يوم مستقبلي'); S.closes ??= [];

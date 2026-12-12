@@ -93,3 +93,49 @@ export function RestoreCard() {
     </Card>
   );
 }
+
+/**
+ * Admin: «بداية جديدة». Everything is archived on the server (nothing deleted: the whole old data stays as a copy that can be
+ * put back from «نسخ الأمان»), the current stock becomes the opening balance, and old orders stay findable only by a customer
+ * return. Shows what would happen first, asks for the word, then reloads.
+ */
+interface FreshPreview { moves: number; docs: number; pickups: number; orders: number; skus: number; pieces: Record<string, number> }
+const FRESH_WORD = 'أرشفة';
+const LOC_NAME: Record<string, string> = { READY: 'جاهز', DIRTY: 'نضافة', FACTORY: 'عند المصنع', SCRAP: 'هالك', LOST: 'مفقود' };
+export function FreshStartCard() {
+  const [pre, setPre] = useState<FreshPreview | null>(null); const [open, setOpen] = useState(false); const [word, setWord] = useState('');
+  const [busy, setBusy] = useState(''); const [err, setErr] = useState('');
+  const look = async () => { setErr(''); setOpen(true); setWord(''); try { setPre((await send<{ preview: FreshPreview }>('/api/admin/fresh-start', { method: 'GET' })).preview); } catch (e) { setErr((e as Error).message); } };
+  const run = async () => {
+    setErr(''); setBusy('بأرشف… متقفلش الصفحة.');
+    try {
+      const r = await send<{ safety: string; opening: number }>('/api/admin/fresh-start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: word.trim() }) });
+      setBusy(`خلصت: الرصيد بقى رصيد افتتاحي (${fmt(r.opening)} سطر). القديم كله محفوظ في ${r.safety}. الصفحة هتتحدّث…`); setTimeout(() => location.reload(), 2000);
+    } catch (e) { setErr((e as Error).message); setBusy(''); }
+  };
+  return (
+    <Card title="بداية جديدة (أرشفة كل حاجة)">
+      <p className="text-sm text-muted">السيستم يبدأ كأنه جديد: البيك أب والأوردرات والمستندات والمسودات وتقفيل الأيام والتصنيع وتوريدات المصنع والتسويات بتتأرشف، والمخزون الحالي بيفضل زي ما هو كرصيد افتتاحي النهارده.</p>
+      <ul className="mt-2 list-disc ps-5 text-sm text-muted">
+        <li>مفيش حاجة بتتمسح: كل القديم بيتحفظ نسخة على السيرفر، وتقدر ترجعله من «نسخ الأمان».</li>
+        <li>الأوردرات القديمة مش بتظهر في أي حتة، غير لما مرتجع يجي: بيلاقي الأوردر من البيك أب المؤرشف زي ما هو.</li>
+        <li>الكتالوج والإعدادات والمستخدمين والمحلات والمستلزمات والهولد المفتوح بيفضلوا.</li>
+      </ul>
+      {!open ? <Button className="mt-3" variant="ghost" onClick={() => void look()}>اعرض اللي هيتأرشف</Button> : (
+        <div className="mt-3 grid gap-3">
+          {pre && <TableWrap><table className="text-sm"><tbody>
+            <tr><td className={td}>بيك أب</td><td className={td + ' font-mono'}>{fmt(pre.pickups)}</td></tr>
+            <tr><td className={td}>أوردرات</td><td className={td + ' font-mono'}>{fmt(pre.orders)}</td></tr>
+            <tr><td className={td}>مستندات ومسودات</td><td className={td + ' font-mono'}>{fmt(pre.docs)}</td></tr>
+            <tr><td className={td}>حركات</td><td className={td + ' font-mono'}>{fmt(pre.moves)}</td></tr>
+            <tr><td className={td}>الرصيد اللي هيفضل</td><td className={td}>{fmt(pre.skus)} صنف · {Object.entries(pre.pieces).map(([l, q]) => `${LOC_NAME[l] ?? l} ${fmt(q)}`).join(' · ') || 'صفر'}</td></tr>
+          </tbody></table></TableWrap>}
+          <Alert tone="warn">أي صفحة مفتوحة عند أي حد هتتحدّث. اتأكد إن محدش في نص عملية.</Alert>
+          <Field label={`للتأكيد اكتب «${FRESH_WORD}»`}><input value={word} onChange={(e) => setWord(e.target.value)} disabled={!!busy} /></Field>
+          <div className="flex gap-2"><Button disabled={!!busy || word.trim() !== FRESH_WORD} onClick={() => void run()}>أرشف كل حاجة وابدأ من جديد</Button><Button variant="ghost" disabled={!!busy} onClick={() => setOpen(false)}>إلغاء</Button></div>
+        </div>)}
+      {err && <Alert tone="crit" className="mt-2">{err}</Alert>}
+      {busy && <p className="mt-2 text-sm" aria-live="polite">{busy}</p>}
+    </Card>
+  );
+}
