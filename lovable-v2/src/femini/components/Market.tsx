@@ -138,7 +138,7 @@ export function MarketView({ d, from, to }: { d: Derived; from: string; to: stri
       </Card>
 
       <Card title={all ? `كل القطع اللي اتطلبت من أمازون ونون (${fmt(v.rows.length)})` : `القطع اللي هتنقص (${fmt(v.short.length)})`}
-        hint={`الطلب آخر ${MARKET_DAYS} يوم من أمازون ونون وفيندور والمحل مع بعض · ناقص لو المتاح يكفي أقل من ${v.planCover} يوم · «محتاج» يكفّي ${v.planTarget} يوم · «محجوز» أوردرات أمازون ونون اللي لسه ماخرجتش وأوردرات فيندور المفتوحة`}
+        hint={`الطلب آخر ${MARKET_DAYS} يوم من أمازون ونون وفيندور والمحل مع بعض · ناقص لو المتاح يكفي ${v.planCover} يوم أو أقل · «محتاج» يكفّي ${v.planTarget} يوم · «محجوز» أوردرات أمازون ونون اللي لسه ماخرجتش وأوردرات فيندور المفتوحة`}
         action={<Button size="sm" onClick={() => setAll((x) => !x)}>{all ? 'الناقص بس' : 'كل القطع'}</Button>}>
         {shown.length ? <TableWrap maxHeight="26rem"><table className="text-sm"><thead><tr>{['الصنف', 'أمازون', 'نون', 'فيندور', 'المحل', 'في اليوم', 'جاهز', 'محجوز', 'يكفي', 'محتاج'].map((h) => <th key={h} className={th}>{h === 'في اليوم' ? <Tip tip={RATE_HOW}>{h}</Tip> : h === 'جاهز' ? <Tip tip={READY_HOW}>{h}</Tip> : h === 'يكفي' ? <Tip tip={COVER_HOW}>{h}</Tip> : h}</th>)}</tr></thead><tbody>
           {shown.map((r) => <tr key={r.sku} className="cursor-pointer hover:bg-lav" onClick={() => setItem(r.sku)}>
