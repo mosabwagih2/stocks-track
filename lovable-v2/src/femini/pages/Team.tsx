@@ -217,7 +217,7 @@ function ActivityLog() {
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
   const [who, setWho] = useState('');
-  const { data, error } = useServer<{ sessions: ActivitySession[]; users: { id: string; name: string }[] }>(`/api/activity?events=1&from=${from}&to=${to}${who ? `&user=${who}` : ''}`);
+  const { data, error } = useServer<{ sessions: ActivitySession[]; online?: { user: string; name: string; device: string; seen: string }[]; users: { id: string; name: string }[] }>(`/api/activity?events=1&from=${from}&to=${to}${who ? `&user=${who}` : ''}`);
   const [open, setOpen] = useState<ActivitySession | null>(null);
   const byUser = useMemo(() => {
     const m = new Map<string, { name: string; n: number; active: number; last: string }>();
@@ -237,6 +237,7 @@ function ActivityLog() {
         <Field label="الحساب"><select value={who} onChange={(e) => setWho(e.target.value)}><option value="">الكل</option>{data?.users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></Field>
       </div>
       {error && <Alert tone="crit">{error}</Alert>}
+      {data?.online && data.online.length > 0 && <div className="flex flex-wrap items-center gap-2 text-sm"><span className="text-muted">فاتحين السيستم دلوقتي:</span>{data.online.map((o) => <Pill key={o.user + o.device} tone="good" title={o.device}>{o.name} · {o.device}</Pill>)}</div>}
       {byUser.length > 0 && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{byUser.map(([id, u]) => <Kpi key={id} label={u.name} value={fmtDur(u.active)} sub={`${u.n} مرة · آخر نشاط ${fmtDateTime(u.last)}`} onClick={() => setWho(who === id ? '' : id)} />)}</div>
       )}

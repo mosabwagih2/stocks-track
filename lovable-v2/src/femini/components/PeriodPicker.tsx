@@ -12,7 +12,7 @@ const WEEK = ['س', 'ح', 'ن', 'ث', 'ر', 'خ', 'ج'];   // Saturday first, li
  * newer on the left (Arabic reads right to left, so time runs that way too). The picker has the ready-made windows
  * and a calendar: tap the first day, then the last.
  */
-export function PeriodPicker({ value, today, onChange }: { value: Range; today: string; onChange: (r: Range) => void }) {
+export function PeriodPicker({ value, today, first, onChange }: { value: Range; today: string; /** the first day with data: adds «كل المدة» */ first?: string; onChange: (r: Range) => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null); const panel = useRef<HTMLDivElement>(null);
   // The panel goes to <body> at the control's place: the page head is animated (a transform), which would trap it
@@ -30,7 +30,7 @@ export function PeriodPicker({ value, today, onChange }: { value: Range; today: 
     place(); window.addEventListener('resize', place); window.addEventListener('scroll', place, true);
     return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
   }, [open]);
-  const { title, days } = describeRange(value, today);
+  const { title, days } = describeRange(value, today, first);
   const fwd = canStepForward(value, today);
   const older = shiftRange(value, -1, today), newer = shiftRange(value, 1, today);
 
@@ -61,12 +61,12 @@ export function PeriodPicker({ value, today, onChange }: { value: Range; today: 
           aria-label={fwd ? `الفترة اللي بعدها: ${describeRange(newer, today).title}` : 'مفيش أيام بعد النهارده'} title={fwd ? describeRange(newer, today).title : undefined}><ChevronLeft className="size-4" /></button>
       </div>
       {fwd && <button type="button" className="h-10 rounded-xl px-3 text-sm font-medium text-accent transition hover:bg-lav" onClick={() => onChange(presets(today)[0].range)}>النهارده</button>}
-      {open && at && createPortal(<div ref={panel} dir="rtl" className="fixed z-50" style={at}><Panel value={value} today={today} onPick={pick} /></div>, document.body)}
+      {open && at && createPortal(<div ref={panel} dir="rtl" className="fixed z-50" style={at}><Panel value={value} today={today} first={first} onPick={pick} /></div>, document.body)}
     </div>
   );
 }
 
-function Panel({ value, today, onPick, onAll, all }: { value: Range; today: string; onPick: (r: Range) => void; /** a filter may also be «كل التواريخ» (no limit) */ onAll?: () => void; all?: boolean }) {
+function Panel({ value, today, first, onPick, onAll, all }: { value: Range; today: string; first?: string; onPick: (r: Range) => void; /** a filter may also be «كل التواريخ» (no limit) */ onAll?: () => void; all?: boolean }) {
   const [month, setMonth] = useState(value.to);
   const [anchor, setAnchor] = useState<string | null>(null);   // the first day tapped, waiting for the last
   const [hover, setHover] = useState<string | null>(null);
@@ -84,7 +84,7 @@ function Panel({ value, today, onPick, onAll, all }: { value: Range; today: stri
     <div role="dialog" aria-label="اختيار الفترة" className="grid max-h-[calc(100vh-120px)] overflow-y-auto rounded-2xl border border-line bg-surface shadow-pop sm:grid-cols-[168px_1fr]">
       <ul className="grid content-start gap-0.5 border-line p-2 max-sm:grid-cols-2 max-sm:border-b sm:border-e">
         {onAll && <li><button type="button" aria-pressed={!!all} onClick={onAll} className={cn('w-full rounded-lg px-3 py-2 text-start text-sm transition', all ? 'bg-accent text-on-accent' : 'text-ink hover:bg-lav')}>كل التواريخ</button></li>}
-        {presets(today).map((p) => {
+        {presets(today, first).map((p) => {
           const on = !all && sameRange(p.range, value);
           return <li key={p.id}><button type="button" aria-pressed={on} onClick={() => onPick(p.range)}
             className={cn('w-full rounded-lg px-3 py-2 text-start text-sm transition', on ? 'bg-accent text-on-accent' : 'text-ink hover:bg-lav')}>{p.label}</button></li>;

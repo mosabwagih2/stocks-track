@@ -76,12 +76,12 @@ final class Activity
         $b = (new \DateTimeImmutable("$to 00:00", $tz))->modify('+1 day')->setTimezone($utc)->format('Y-m-d H:i:s');
         $args = [$a, $b];
         $sql = 'SELECT s.sid, s.user_id, u.name, s.started_at, s.last_at, s.active_sec, s.device, s.ip, s.events FROM activity_sessions s JOIN users u ON u.id = s.user_id
-                WHERE s.started_at >= ? AND s.started_at < ?';
+                WHERE s.last_at >= ? AND s.started_at < ?';   // every session that was in use in the period (also one opened the day before)
         if ($userId !== '') {
             $sql .= ' AND s.user_id = ?';
             $args[] = $userId;
         }
-        $rows = Database::all($sql . ' ORDER BY s.started_at DESC LIMIT 1000', $args);
+        $rows = Database::all($sql . ' ORDER BY s.last_at DESC LIMIT 1000', $args);
         return array_map(static function ($r) {
             $ev = json_decode((string)$r['events'], true) ?: [];
             return [
@@ -90,6 +90,17 @@ final class Activity
                 'active' => (int)$r['active_sec'], 'n' => count($ev), 'events' => $ev,
             ];
         }, $rows);
+    }
+
+    /** Who has the app open right now: a signed-in browser that talked to the server in the last 3 minutes. */
+    public static function online(): array
+    {
+        try {
+            return Database::all("SELECT d.user_id AS user, u.name, d.device, MAX(d.last_seen) AS seen FROM login_devices d JOIN users u ON u.id = d.user_id
+                WHERE d.ended_at IS NULL AND d.last_seen > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 3 MINUTE) GROUP BY d.user_id, u.name, d.device ORDER BY seen DESC");
+        } catch (\PDOException) {
+            return [];
+        }
     }
 
     /** Kept one year. */

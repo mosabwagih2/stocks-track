@@ -199,7 +199,7 @@ final class OpsController
                 unset($s['events']);
             }
         }
-        Response::json(['ok' => true, 'sessions' => $list, 'users' => Database::all('SELECT id, name FROM users WHERE arch = 0 ORDER BY name')]);
+        Response::json(['ok' => true, 'sessions' => $list, 'online' => Activity::online(), 'users' => Database::all('SELECT id, name FROM users WHERE arch = 0 ORDER BY name')]);
     }
 
     // ------------------------------------------------------------------ tickets

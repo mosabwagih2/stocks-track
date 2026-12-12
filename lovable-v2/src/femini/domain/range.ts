@@ -46,7 +46,8 @@ export function shiftRange(r: Range, dir: 1 | -1, today: string): Range {
 export const canStepForward = (r: Range, today: string) => r.to < today;
 
 export interface Preset { id: string; label: string; range: Range }
-export function presets(today: string): Preset[] {
+/** `first`: the first day there is anything to show; with it the list has «كل المدة» (from that day to today). */
+export function presets(today: string, first?: string): Preset[] {
   const last = (n: number): Range => ({ from: addDays(today, -(n - 1)), to: today });
   const prevMonth = addMonths(today, -1);
   return [
@@ -57,15 +58,16 @@ export function presets(today: string): Preset[] {
     { id: '30', label: 'آخر 30 يوم', range: last(30) },
     { id: 'month', label: 'الشهر ده', range: { from: monthStart(today), to: today } },
     { id: 'lastMonth', label: 'الشهر اللي فات', range: { from: prevMonth, to: monthEnd(prevMonth) } },
+    ...(first && first < today ? [{ id: 'all', label: 'كل المدة', range: { from: first, to: today } }] : []),
   ];
 }
 
 export const sameRange = (a: Range, b: Range) => a.from === b.from && a.to === b.to;
 
 /** A short name for the window («آخر 7 أيام», «أكتوبر 2026», «31 أكتوبر – 5 نوفمبر») and how many days it has. */
-export function describeRange(r: Range, today: string): { title: string; days: string } {
+export function describeRange(r: Range, today: string, first?: string): { title: string; days: string } {
   const n = rangeLen(r); const days = daysAr(n);
-  const p = presets(today).find((x) => sameRange(x.range, r) && x.id !== 'lastMonth');
+  const p = presets(today, first).find((x) => sameRange(x.range, r) && x.id !== 'lastMonth');
   if (p) return { title: p.label, days };
   const year = (day: string) => (day.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' as const });
   if (n === 1) return { title: fmt(r.from, { weekday: 'long', day: 'numeric', month: 'long', ...year(r.from) }), days };
