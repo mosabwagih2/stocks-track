@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { itemMapper, resolveModel } from './pickup';
+import { itemMapper, parsePickupRows, resolveModel } from './pickup';
 import { skuPrefix } from './constants';
 import type { Sku } from './types';
 
@@ -31,5 +31,21 @@ describe('which catalog model a pickup code stands for', () => {
     expect(skuPrefix('PAN6 Bundle')).toBe('PAN6_Bundle');
     expect(skuPrefix('FC-PAN6-Bundle')).toBe('FC-PAN6-Bundle');
     expect(/^[A-Za-z0-9_.-]{1,40}$/.test(`${skuPrefix('PAN6 Bundle')}-X1-L`)).toBe(true);
+  });
+});
+
+describe('the pickup sheet, read whatever way it is written', () => {
+  const skus = [{ id: 'BR2-BLK-L', model: 'BR2', color: 'اسود', size: 'L', minAlert: 0 }, { id: 'BR2-RED-M', model: 'BR2', color: 'احمر', size: 'M', minAlert: 0 }] as never;
+  const head = ['كود الاوردر العشوائي', 'بوليصة الشحن', 'حالة الاوردر الجزئية', 'المحافظة', 'المبلغ توتال بالشحن للاوردر', 'المنتجات المطلوبة في الاوردر'];
+  it('a title row above the header, header written with hamza and spaces', () => {
+    const h2 = ['كود الأوردر العشوائي ', 'بوليصة  الشحن', 'حالة الأوردر الجزئية', 'المحافظة', 'المبلغ توتال بالشحن للأوردر', ' المنتجات المطلوبة في الأوردر'];
+    const r = parsePickupRows([['بيك أب 12'], [], h2, ['o1', 55, 'جديد', 'الجيزة', '١٬٢٠٠', 'FC-BR2 ( برا )-L-اسود-2']], skus, new Set());
+    expect(r.orders).toEqual([expect.objectContaining({ ref: 'o1', waybill: '55', gov: 'الجيزة', total: 1200, lines: ['BR2-BLK-L', 'BR2-BLK-L'], unmapped: [] })]);
+  });
+  it('items split by a new line, an Arabic comma or a bare comma, with or without spaces', () => {
+    const items = 'FC-BR2 ( برا )-L-اسود-1\nFC-BR2 (برا)-M-احمر-1،FC-BR2 ( برا ) - L - اسود - 1,FC-BR2 ( برا )-M-احمر-2';
+    const r = parsePickupRows([head, ['o1', 1, '', '', 0, items]], skus, new Set());
+    expect(r.orders[0].lines).toEqual(['BR2-BLK-L', 'BR2-RED-M', 'BR2-BLK-L', 'BR2-RED-M', 'BR2-RED-M']);
+    expect(r.orders[0].unmapped).toEqual([]);
   });
 });
