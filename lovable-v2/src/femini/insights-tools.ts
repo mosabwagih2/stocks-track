@@ -1,4 +1,4 @@
-import { addDays } from '@/femini/domain/dates';
+import { addDays, cairoDay } from '@/femini/domain/dates';
 import { locTotal, qty } from '@/femini/domain/ledger';
 import { dailyUse, supplyBalance, supplyStatus } from '@/femini/domain/supplies';
 import { skuLabel } from '@/femini/domain/orders';
@@ -7,7 +7,6 @@ import type { Derived, Taken } from '@/femini/hooks/data';
 export const PERIODS = [7, 14, 30] as const;
 export type Period = (typeof PERIODS)[number];
 
-const cairoDay = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date(iso));
 
 export interface Window { from: string; to: string; orders: number; pieces: number; shipped: number; shippedPcs: number; cancelled: number; rate: number }
 export interface DayRow { day: string; req: number; pcs: number; ship: number; shipPcs: number }

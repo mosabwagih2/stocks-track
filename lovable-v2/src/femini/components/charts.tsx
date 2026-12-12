@@ -5,7 +5,7 @@ import { Button } from './ui';
 import { LocDetail } from './LocDetail';
 import { LOCS, LOC_AR, LOC_HINT } from '@/femini/domain/constants';
 import { locTotal } from '@/femini/domain/ledger';
-import { addDays } from '@/femini/domain/dates';
+import { addDays, cairoDay } from '@/femini/domain/dates';
 import { paretoRows } from '@/femini/domain/pareto';
 import { cn, fmt, pct } from '@/femini/cn';
 import type { Derived } from '@/femini/hooks/data';
@@ -62,7 +62,7 @@ export function useDaily(d: Derived | null, days = 14) {
       if (o.status === 'cancelled') continue;
       const pd = d.pickupDate.get(o.pickupId); if (pd && rows[pd]) { rows[pd].req++; rows[pd].pcs += o.lines.length; }
       if (o.status === 'shipped' && o.shippedAt) {
-        const sd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date(o.shippedAt));
+        const sd = cairoDay(o.shippedAt);
         if (rows[sd]) { rows[sd].ship++; rows[sd].shipPcs += o.lines.length; }
       }
     }

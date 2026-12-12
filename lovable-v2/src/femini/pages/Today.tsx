@@ -4,6 +4,7 @@ import { dayClosed } from '@/femini/domain/reports';
 import { useMemo, useState } from 'react';
 import { MarketWaiting } from '@/femini/components/Market';
 import { useMarketData } from '@/femini/hooks/market';
+import { storeDaily } from '@/femini/domain/shop';
 import { marketDaily, marketDayFlow, MK_NAME, type Channel, type Recipe } from '@/femini/domain/market';
 import { useNavigate } from '@/femini/router';
 import { AlertTriangle, Info, Upload, ArrowDownToLine, Shuffle, ChevronRight, ChevronLeft, LockKeyhole, XCircle } from 'lucide-react';
@@ -33,9 +34,9 @@ import { DayCloseReport } from '@/femini/components/DayCloseReport';
 import { Deferred } from '@/femini/components/Deferred';
 
 type FlowKey = 'all' | 'done' | 'wait' | 'blocked' | 'older';
-type ChanPick = 'ALL' | 'VENDOOR' | 'AMAZON' | 'NOON';
-const CHANS: [ChanPick, string][] = [['ALL', 'الكل'], ['VENDOOR', 'فيندور'], ['AMAZON', 'أمازون'], ['NOON', 'نون']];
-const CHAN_NAMES: Record<ChanPick, [string, string]> = { ALL: ['المطلوب (كل القنوات)', 'خرج (كل القنوات)'], VENDOOR: ['المطلوب (بيك أب)', 'تم الشحن (الإسكان)'], AMAZON: ['طلبات أمازون', 'خرج لأمازون'], NOON: ['طلبات نون', 'خرج لنون'] };
+type ChanPick = 'ALL' | 'VENDOOR' | 'STORE' | 'AMAZON' | 'NOON';
+const CHANS: [ChanPick, string][] = [['ALL', 'الكل'], ['VENDOOR', 'فيندور'], ['STORE', 'المحل'], ['AMAZON', 'أمازون'], ['NOON', 'نون']];
+const CHAN_NAMES: Record<ChanPick, [string, string]> = { ALL: ['المطلوب (كل القنوات)', 'خرج (كل القنوات)'], VENDOOR: ['المطلوب (بيك أب)', 'تم الشحن (الإسكان)'], STORE: ['توريدات المحل', 'خرج للمحل'], AMAZON: ['طلبات أمازون', 'خرج لأمازون'], NOON: ['طلبات نون', 'خرج لنون'] };
 
 function FlowSheet({ d, w, orders, onClose, onOrder }: { d: Derived; w: FlowKey; orders: Order[]; onClose: () => void; onOrder: (ref: string) => void }) {
   const nav = useNavigate();
@@ -95,12 +96,15 @@ export default function Today() {
   const setChan = (v: ChanPick) => { setChanState(v); try { localStorage.setItem('femini-today-chan', v); } catch { /* private mode */ } };
   const recipes = useMemo(() => new Map<string, Recipe>((d?.snap.recipes ?? []).map((r) => [r.id, r])), [d]);
   const mkDaily = useMemo(() => (d && mk.data ? marketDaily(mk.data.lines, recipes, addDays(d.today, -(range - 1)), range) : null), [d, mk.data, recipes, range]);
+  // the shop's (المحل) supplies: a document is asked and leaves the same day
+  const stDaily = useMemo(() => (d ? storeDaily(d.storePieces, addDays(d.today, -(range - 1)), range) : null), [d, range]);
+  const c = mkDaily || chan === 'ALL' || chan === 'VENDOOR' || chan === 'STORE' ? chan : 'ALL';   // without the sheet, Amazon / noon cannot be picked
   const chart = useMemo(() => daily.map((r, i) => {
     const m = mkDaily?.[i]; const mm = (k: 'req' | 'pcs' | 'ship' | 'shipPcs', ch: Channel) => (m ? m[k][ch] : 0);
-    const c = mkDaily ? chan : 'VENDOOR';   // without the sheet, only the shop's orders
-    const pick = (k: 'req' | 'pcs' | 'ship' | 'shipPcs') => (c === 'VENDOOR' ? r[k] : c === 'AMAZON' || c === 'NOON' ? mm(k, c) : r[k] + mm(k, 'AMAZON') + mm(k, 'NOON'));
-    return { day: r.day, req: pick('req'), pcs: pick('pcs'), ship: pick('ship'), shipPcs: pick('shipPcs'), v: r, m };
-  }), [daily, mkDaily, chan]);
+    const y = stDaily?.[i]; const sv = (k: 'req' | 'pcs' | 'ship' | 'shipPcs') => (y ? (k === 'req' || k === 'ship' ? y.req : y.pcs) : 0);
+    const pick = (k: 'req' | 'pcs' | 'ship' | 'shipPcs') => (c === 'VENDOOR' ? r[k] : c === 'STORE' ? sv(k) : c === 'AMAZON' || c === 'NOON' ? mm(k, c) : r[k] + sv(k) + mm(k, 'AMAZON') + mm(k, 'NOON'));
+    return { day: r.day, req: pick('req'), pcs: pick('pcs'), ship: pick('ship'), shipPcs: pick('shipPcs'), v: r, m, s: y };
+  }), [daily, mkDaily, stDaily, c]);
   const mkFlow = useMemo(() => (d && mk.data ? marketDayFlow(mk.data.lines, recipes, date || d.today) : null), [d, mk.data, recipes, date]);
   const [stockRange, setStockRangeState] = useState<number>(() => { try { return Number(localStorage.getItem('femini-stock-range')) || 14; } catch { return 14; } });
   const setStockRange = (v: string) => { setStockRangeState(Number(v)); try { localStorage.setItem('femini-stock-range', v); } catch { /* private mode */ } };
@@ -210,12 +214,13 @@ export default function Today() {
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           <div className="grid content-start gap-4">
           <Deferred minHeight={400}>
-          <Card title="حركة الأوردرات والشحن" hint={chan === 'VENDOOR' ? undefined : 'أمازون ونون بيوم الطلب؛ الخروج: نون بيوم الشحن، وأمازون بيوم الطلب (الشيت مفيهوش يوم الشحن). القطع من التركيبات المتأكدة بس.'} action={<div className="flex flex-wrap gap-2"><Seg label="القناة" value={chan} onChange={setChan} options={mk.data ? CHANS : CHANS.slice(0, 2)} /><Seg value={metric} onChange={setMetric} options={[['orders', 'أوردرات'], ['pieces', 'قطع']]} /><Seg label="الفترة" value={String(range)} onChange={setRange} options={DAYS} /></div>}>
-            <FlowArea data={chart} metric={metric} names={CHAN_NAMES[mk.data ? chan : 'VENDOOR']} extra={chan === 'ALL' && mk.data ? (row) => {
+          <Card title="حركة الأوردرات والشحن" hint={c === 'VENDOOR' ? undefined : c === 'STORE' ? 'المحل: كل مستند توريد = طلب وخرج في نفس يومه.' : `${c === 'ALL' ? 'المحل بيوم مستند التوريد. ' : ''}${mk.data ? 'أمازون ونون بيوم الطلب؛ الخروج: نون بيوم الشحن، وأمازون بيوم الطلب (الشيت مفيهوش يوم الشحن). القطع من التركيبات المتأكدة بس.' : ''}`} action={<div className="flex flex-wrap gap-2"><Seg label="القناة" value={c} onChange={setChan} options={mk.data ? CHANS : CHANS.slice(0, 3)} /><Seg value={metric} onChange={setMetric} options={[['orders', 'أوردرات'], ['pieces', 'قطع']]} /><Seg label="الفترة" value={String(range)} onChange={setRange} options={DAYS} /></div>}>
+            <FlowArea data={chart} metric={metric} names={CHAN_NAMES[c]} extra={c === 'ALL' ? (row) => {
               const k = metric === 'orders' ? 'req' : 'pcs';
               const v = row ? row.v[k] : chart.reduce((a, r) => a + r.v[k], 0);
               const m = (ch: Channel) => (row ? (row.m ? row.m[k][ch] : 0) : chart.reduce((a, r) => a + (r.m ? r.m[k][ch] : 0), 0));
-              return [{ name: 'فيندور', value: v, color: C.muted }, { name: 'أمازون', value: m('AMAZON'), color: C.dirty }, { name: 'نون', value: m('NOON'), color: C.factory }];
+              const sk = metric === 'orders' ? 'req' : 'pcs'; const sh = row ? (row.s ? row.s[sk] : 0) : chart.reduce((a, r) => a + (r.s ? r.s[sk] : 0), 0);
+              return [{ name: 'فيندور', value: v, color: C.muted }, { name: 'المحل', value: sh, color: C.ready }, ...(mk.data ? [{ name: 'أمازون', value: m('AMAZON'), color: C.dirty }, { name: 'نون', value: m('NOON'), color: C.factory }] : [])];
             } : undefined} />
           </Card>
           </Deferred>

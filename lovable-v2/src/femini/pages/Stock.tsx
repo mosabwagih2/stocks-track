@@ -5,7 +5,8 @@ import { useSearchParams } from '@/femini/router';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { useDerived, useAct, VELOCITY_DAYS } from '@/femini/hooks/data';
 import { PageHead } from '@/femini/components/PageHead';
-import { Button, Card, Chip, Dot, Empty, Field, Kpi, Pill, Seg, Sheet, TableWrap, th, td } from '@/femini/components/ui';
+import { Button, Card, Chip, Dot, Empty, Field, Kpi, Pill, Seg, Sheet, TableWrap, Tip, th, td } from '@/femini/components/ui';
+import { perDay, RateCell, RATE_HOW, coverTip } from '@/femini/components/RateTip';
 import { ErrorBox } from '@/femini/components/shared';
 import { ModelImageSheet, Thumb } from '@/femini/components/Thumb';
 import { ArchivedList, EditCatalogSheet, NewModelSheet } from '@/femini/components/CatalogSheets';
@@ -69,7 +70,7 @@ function Matrix({ d, model, loc, onCell }: { d: Derived; model: string; loc: Loc
                   return (
                     <td key={z}>
                       <button type="button" onClick={() => onCell(s)} aria-label={`${skuLabel(d.skuMap, s.id)}: ${v}`}
-                        title={`${cover ? `يكفي ${cover.replace('~', 'تقريبًا ')} (سحب ${info.velocity.toFixed(1)} قطعة في اليوم)\n` : ''}${LOCS.filter((l) => qty(d.snap.balances, s.id, l)).map((l) => `${LOC_AR[l]} ${qty(d.snap.balances, s.id, l)}`).join(' · ') || 'لا يوجد رصيد'}${info.demand ? `\nطلب مفتوح ${info.demand}` : ''}`}
+                        title={`${cover ? `يكفي ${cover.replace('~', 'تقريبًا ')} (سحب ${perDay(info.velocity)} قطعة في اليوم)\n` : ''}${LOCS.filter((l) => qty(d.snap.balances, s.id, l)).map((l) => `${LOC_AR[l]} ${qty(d.snap.balances, s.id, l)}`).join(' · ') || 'لا يوجد رصيد'}${info.demand ? `\nطلب مفتوح ${info.demand}` : ''}`}
                         className={cn('relative flex min-w-16 flex-col items-center justify-center rounded-[10px]', loc === 'READY' ? 'h-16 gap-0.5 px-2' : 'h-11', ' border border-transparent font-mono text-[15px] font-medium hover:border-accent',
                           tone)}>
                         {/* the number first, then the open demand, then how many days it lasts */}
@@ -105,7 +106,7 @@ function SkuSheet({ d, sku, start, onClose }: { d: Derived; sku: Sku; start: Loc
       <div className="flex items-center gap-3"><Thumb model={d.modelMap.get(sku.model)} size={104} /><div><b>{sku.model} · {d.modelMap.get(sku.model)?.name}</b><div className="text-muted"><Swatch c={sku.color} /> {sku.color} · مقاس {sku.size}</div></div></div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Kpi label="جاهز للبيع" value={fmt(info.ready)} tone={info.ready < 0 ? 'crit' : undefined} /><Kpi label="مطلوب (مفتوح)" value={fmt(info.demand)} tone={info.demand > info.ready ? 'crit' : undefined} />
-        <Kpi label="سرعة السحب" value={info.velocity ? info.velocity.toFixed(1) : '—'} sub="قطعة / يوم" /><Kpi label="يغطّي" value={info.cover != null ? Math.floor(info.cover) : '—'} sub="يوم" />
+        <Kpi label="سرعة السحب" value={<RateCell t={d.taken} sku={sku.id} rate={info.velocity} />} sub={<Tip tip={RATE_HOW}>قطعة / يوم</Tip>} /><Kpi label="يغطّي" value={info.cover != null ? <Tip tip={coverTip(info.ready, info.velocity)}>{Math.floor(info.cover)}</Tip> : '—'} sub="يوم" />
       </div>
       <TableWrap><table className="text-sm"><tbody>
         {LOCS.map((l) => <tr key={l}><td className={td}><Dot className={LOC_COLOR[l]} /> {LOC_AR[l]} <span className="text-xs text-muted">{LOC_HINT[l]}</span></td><td className={td + ' font-mono'}>{fmt(qty(b, sku.id, l))}</td></tr>)}

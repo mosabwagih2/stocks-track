@@ -3,7 +3,7 @@
  *
  * - What to make (planMfg), the rule of Settings › «النواقص والتصنيع»: an item is short when what is left for it (ready − open
  *   orders + what the factory still owes on earlier production orders) covers fewer than `cover` days at its draw rate
- *   (Vendoor + Amazon + noon); then make enough for `target` days plus the open orders. Without enough history (fewer than
+ *   (Vendoor + the shop + Amazon + noon); then make enough for `target` days plus the open orders. Without enough history (fewer than
  *   3 pickup days) the item's minimum alert stands in for the draw rate.
  * - What the factory still owes is netted, so the same shortage is never ordered twice on two days.
  * - Progress is never typed in: the factory receipts (RCV, المصنع → جاهز) are given to the production orders oldest first
@@ -133,3 +133,25 @@ export const canRemake = (o: MfgOrder, today: string, gotPieces: number) => o.da
 
 /** Days since an order was made (0 = today). */
 export const mfgAge = (o: Pick<MfgOrder, 'day'>, today: string) => Math.max(0, Math.round((Date.parse(today) - Date.parse(o.day)) / 864e5));
+
+/**
+ * The sum behind one line of a saved order, from what the line kept (ready, open, rate, owed when it was made) and the order's
+ * days: what was left, the line under which an item is short, and the amount. When the rate does not give the amount (fewer
+ * than 3 pickup days then), the item's minimum alert stood in for it. Lines of Arabic text, for a hover. Pure.
+ */
+export function mfgExplain(l: MfgLine, cover: number, target: number): string[] {
+  const r2 = (n: number) => String(Math.round(n * 100) / 100);
+  const left = l.ready - l.open + l.owed;
+  const byRate = l.rate > 0 && Math.abs(Math.ceil(l.rate * target - left - 1e-9) - l.qty) <= 1;
+  const out = [
+    `وقت الحساب: جاهز ${l.ready} − على أوردرات ${l.open}${l.owed ? ` + لسه عند المصنع من أوردرات قبله ${l.owed}` : ''} = فاضل ${left}`,
+  ];
+  if (byRate) {
+    out.push(`بيتسحب ${r2(l.rate)} في اليوم ← الحد ${r2(l.rate)} × ${cover} يوم = ${r2(l.rate * cover)}: ${left < 0 ? 'الفاضل بالسالب' : `${left} أقل منه`}، فالصنف ناقص`);
+    out.push(`الكمية = ${r2(l.rate)} × ${target} يوم − الفاضل ${left} = ${r2(l.rate * target - left)} ← مقرّبة لفوق ${l.qty}`);
+  } else {
+    out.push(`مفيش تاريخ سحب كفاية (أقل من 3 أيام بيك أب) أو مفيش سحب: حد التنبيه بتاع الصنف اتحسب بداله`);
+    out.push(`الكمية = حد التنبيه − الفاضل ${left} = ${l.qty}`);
+  }
+  return out;
+}
