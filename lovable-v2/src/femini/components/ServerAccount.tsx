@@ -16,6 +16,8 @@ const PERMS: [string, string][] = [
   ['catalog', 'تعديل الأصناف والموديلات'], ['supplies', 'المستلزمات'], ['close', 'قفل اليوم وفتحه'], ['settings', 'الإعدادات'], ['users', 'المستخدمين والصلاحيات'],
   ['tickets', 'متابعة كل تذاكر الأوردرات'], ['team', 'الحضور وسجل النشاط'], ['mfg', 'أوردرات التصنيع (المصنع)'],
 ];
+/** the admin's alone (collections, the day close): listed for the admin only, never given to a role */
+const ADMIN_ONLY: [string, string][] = [['collect', 'التحصيل وتقفيل اليوم (للأدمن بس)']];
 const ROLE_AR: Record<string, string> = { admin: 'أدمن', manager: 'مدير', sup: 'مشرف مخزن', pack: 'موظف شحن', view: 'مراجعة (قراءة فقط)', factory: 'المصنع' };
 interface User { id: string; username: string; name: string; role: string; active: boolean; arch: boolean; hasPassword: boolean }
 type Roles = Record<string, { name: string; perms: string[] }>;
@@ -133,8 +135,10 @@ export function UsersCard({ isAdmin }: { isAdmin: boolean }) {
         </div>)}
       <h3 className="mb-2 mt-5 text-sm font-semibold">صلاحيات الأدوار</h3>
       <TableWrap><table className="text-xs"><thead><tr><th className={th}>الصلاحية</th>{Object.keys(roles).map((r) => <th key={r} className={th}>{ROLE_AR[r] ?? roles[r].name}</th>)}</tr></thead>
+        {/* only the admin sees who may do what; to anyone else every role reads as allowed everything (nothing shows as closed) */}
         <tbody>{PERMS.map(([p, label]) => (
-          <tr key={p}><td className={td}>{label}</td>{Object.keys(roles).map((r) => { const all = roles[r].perms.includes('*'); return <td key={r} className={td}><input type="checkbox" aria-label={`${label} · ${r}`} checked={all || roles[r].perms.includes(p)} disabled={!isAdmin || r === 'admin' || all} onChange={(e) => togglePerm(r, p, e.target.checked)} /></td>; })}</tr>))}</tbody></table></TableWrap>
+          <tr key={p}><td className={td}>{label}</td>{Object.keys(roles).map((r) => { const all = roles[r].perms.includes('*'); return <td key={r} className={td}><input type="checkbox" aria-label={`${label} · ${r}`} checked={!isAdmin || all || roles[r].perms.includes(p)} disabled={!isAdmin || r === 'admin' || all} onChange={(e) => togglePerm(r, p, e.target.checked)} /></td>; })}</tr>))}
+          {isAdmin && ADMIN_ONLY.map(([p, label]) => <tr key={p}><td className={td}>{label}</td>{Object.keys(roles).map((r) => <td key={r} className={td}><input type="checkbox" aria-label={`${label} · ${r}`} checked={r === 'admin'} disabled /></td>)}</tr>)}</tbody></table></TableWrap>
     </Card>
   );
 }
