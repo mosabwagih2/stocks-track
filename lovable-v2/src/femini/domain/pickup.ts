@@ -6,7 +6,13 @@ export interface ParsedOrder {
 }
 const COLS = { ref: 'كود الاوردر العشوائي', wb: 'بوليصة الشحن', ty: 'حالة الاوردر الجزئية', gov: 'المحافظة', total: 'المبلغ توتال بالشحن للاوردر', items: 'المنتجات المطلوبة في الاوردر' };
 // code ( name )-size-colour-qty. The size never has a hyphen, the colour may ("اوف-وايت"), so the size is the first part only.
-const LINE_RE = /^(.*?) \( (.*?) \)-([^-]*)-(.*)-(\d+)$/;
+// Spaces around the brackets and the dashes are optional: the sheet is not always written the same way.
+const LINE_RE = /^(.*?)\s*\(\s*(.*?)\s*\)\s*-\s*([^-]*?)\s*-\s*(.*?)\s*-\s*(\d+)$/;
+/** Items are separated by ", " (as always), a new line, an Arabic comma, or a bare comma right after a quantity ("…-2,…"). */
+const ITEM_SPLIT = /(?<=-\s*\d+)\s*[,،]\s*|\s*\n\s*|,\s+|،\s*/;
+/** A header cell, compared without spaces, tatweel, or the hamza forms of alef / taa marbuta / yaa that sheets mix up. */
+const norm = (x: unknown) => String(x ?? '').replace(/[\s\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+const toNum = (x: unknown) => Number(String(x ?? '').replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[^\d.-]/g, '')) || 0;
 
 /** Vendoor product code -> catalog variant. Vendoor writes the model as "BR2", "FC-BR2" or "Women A6"; the prefix is dropped
  * only when what is left is a model of the catalog, so nothing is ever guessed. */
@@ -43,20 +49,24 @@ export function itemMapper(skus: Sku[], alias: Record<string, string> = {}) {
 
 /** Vendoor pickup sheet -> orders. Item format: "FC-BR2 ( name )-L-احمر-2". Customer data is never read. */
 export function parsePickupRows(rows: unknown[][], skus: Sku[], existing: Set<string>, alias: Record<string, string> = {}): { orders: ParsedOrder[]; duplicates: string[]; unknownModels: string[] } {
-  const head = (rows[0] ?? []).map((x) => String(x).trim());
-  const ix = { ref: head.indexOf(COLS.ref), wb: head.indexOf(COLS.wb), ty: head.indexOf(COLS.ty), gov: head.indexOf(COLS.gov), total: head.indexOf(COLS.total), items: head.indexOf(COLS.items) };
-  if (ix.ref < 0 || ix.items < 0) throw new Error('الأعمدة المطلوبة غير موجودة (كود الاوردر / المنتجات). يجب أن يكون الملف بتنسيق فيندور.');
+  // the header row is the first of the first rows that has the order code and the items (a title row above it is skipped)
+  const at = (h: string[], c: string) => h.indexOf(norm(c));
+  const hr = rows.slice(0, 10).findIndex((r) => { const h = (r ?? []).map(norm); return at(h, COLS.ref) >= 0 && at(h, COLS.items) >= 0; });
+  const head = (rows[Math.max(hr, 0)] ?? []).map(norm);
+  const ix = { ref: at(head, COLS.ref), wb: at(head, COLS.wb), ty: at(head, COLS.ty), gov: at(head, COLS.gov), total: at(head, COLS.total), items: at(head, COLS.items) };
+  if (hr < 0 || ix.ref < 0 || ix.items < 0) throw new Error('الأعمدة المطلوبة غير موجودة (كود الاوردر / المنتجات). يجب أن يكون الملف بتنسيق فيندور.');
   const map = itemMapper(skus, alias);
   const orders: ParsedOrder[] = []; const duplicates: string[] = []; const unknown = new Set<string>(); const seen = new Set(existing);
-  for (const r of rows.slice(1)) {
+  for (const r of rows.slice(hr + 1)) {
     const ref = String(r[ix.ref] ?? '').trim();
     if (!ref) continue;
     if (seen.has(ref)) { duplicates.push(ref); continue; }
     seen.add(ref);
-    const o: ParsedOrder = { ref, waybill: String(r[ix.wb] ?? ''), type: String(r[ix.ty] ?? '').includes('استبدال') ? 'exchange' : 'new', gov: String(r[ix.gov] ?? ''), total: Number(r[ix.total]) || 0, lines: [], unmapped: [] };
-    for (const it of String(r[ix.items] ?? '').split(', ')) {
+    const o: ParsedOrder = { ref, waybill: ix.wb < 0 ? '' : String(r[ix.wb] ?? '').trim(), type: ix.ty >= 0 && String(r[ix.ty] ?? '').includes('استبدال') ? 'exchange' : 'new', gov: ix.gov < 0 ? '' : String(r[ix.gov] ?? '').trim(), total: ix.total < 0 ? 0 : toNum(r[ix.total]), lines: [], unmapped: [] };
+    for (const it of String(r[ix.items] ?? '').trim().split(ITEM_SPLIT)) {
+      if (!it.trim()) continue;
       const m = LINE_RE.exec(it.trim());
-      if (!m) { o.unmapped.push([it]); continue; }
+      if (!m) { o.unmapped.push([it.trim()]); continue; }
       const [, code, , size, color, q] = m;
       const { model, id } = map(code, size, color);
       if (id) for (let i = 0; i < +q; i++) o.lines.push(id); else { o.unmapped.push([code, size.trim(), color.trim(), +q]); if (!model) unknown.add(code); }
