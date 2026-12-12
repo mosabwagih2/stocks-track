@@ -25,8 +25,9 @@ export function PlanCard({ mfg = false }: { /** on the production page: worded f
   const why = c === null || t === null ? 'اكتب عدد أيام صحيح في الخانتين (أرقام 1، 2، 3…).' : c > 180 ? 'الحد الأدنى أقصاه 180 يوم.' : t < c ? `حد الاستكفاء (${t}) لازم يبقى أكبر من الحد الأدنى (${c}) أو قده.` : '';
   const bad = !!why;
   const save = () => act(() => repo.setPlan(c!, t!), mfg ? 'اتحفظت أيام التصنيع' : 'اتحفظت أيام النواقص');
-  // the worked example: 4 a day, and what is left lasts one day under the minimum, so it is ordered
-  const ex = c !== null && t !== null && !bad ? { left: 4 * (c - 1), qty: 4 * t - 4 * (c - 1) } : null;
+  // the worked example: 4 a day, and what is left lasts the minimum (or a day under it), so it is ordered
+  const exDays = c !== null && t !== null && t > c ? c : Math.max(0, (c ?? 1) - 1);   // right at the minimum, unless that leaves nothing to order
+  const ex = c !== null && t !== null && !bad ? { left: 4 * exDays, qty: 4 * t - 4 * exDays } : null;
   return (
     <Card title={mfg ? 'أيام أوردر التصنيع' : 'النواقص والتصنيع'} hint="بيتحسب بسحب فيندور والمحل وأمازون ونون مع بعض">
       <div className={mfg ? 'flex flex-wrap items-end gap-3' : 'grid gap-3 sm:grid-cols-2'}>
@@ -36,9 +37,9 @@ export function PlanCard({ mfg = false }: { /** on the production page: worded f
       </div>
       {bad ? <p className="mt-2 text-xs text-crit">{why}</p> : same ? <p className="mt-2 text-xs text-muted">المحفوظ دلوقتي: الحد الأدنى {d.snap.plan.cover} يوم، وحد الاستكفاء {d.snap.plan.target} يوم.</p> : <p className="mt-2 text-xs text-warn">لسه ما اتحفظش: اضغط «حفظ».</p>}
       <div className="mt-3 grid gap-1.5 rounded-xl bg-lav p-3 text-sm leading-relaxed text-ink">
-        <span>• <b>الحد الأدنى</b>: لو القطعة فاضل منها أقل من {c ?? '…'} يوم سحب، {mfg ? 'تتطلب من المصنع' : 'تبقى ناقصة وتتطلب من المصنع'}.</span>
+        <span>• <b>الحد الأدنى</b>: لو القطعة فاضل منها {c ?? '…'} يوم سحب أو أقل، {mfg ? 'تتطلب من المصنع' : 'تبقى ناقصة وتتطلب من المصنع'}.</span>
         <span>• <b>حد الاستكفاء</b>: لما تتطلب، نطلب منها لحد ما تكفي {t ?? '…'} يوم.</span>
-        {ex && <span className="text-xs text-muted">مثال: قطعة بيتسحب منها 4 في اليوم وفاضل منها {ex.left} (تكفي {c! - 1} يوم، أقل من {c}) ← نطلب <b className="num text-ink">{ex.qty}</b> قطعة، فيبقى عندها {4 * t!} تكفي {t} يوم.</span>}
+        {ex && <span className="text-xs text-muted">مثال: قطعة بيتسحب منها 4 في اليوم وفاضل منها {ex.left} (تكفي {exDays} يوم، يعني {c} أو أقل) ← نطلب <b className="num text-ink">{ex.qty}</b> قطعة، فيبقى عندها {4 * t!} تكفي {t} يوم.</span>}
       </div>
       <p className="mt-2 text-xs text-muted">{mfg
         ? 'لو غيّرتهم، أوردر النهارده بيتحسب تاني لوحده لحد ما المصنع يبدأ.'

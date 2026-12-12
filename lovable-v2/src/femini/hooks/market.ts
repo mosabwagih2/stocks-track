@@ -71,7 +71,7 @@ function computeView(d: Derived, data: MarketData) {
     const returns = expectedReturns(data.lines, data.refunds, posts);
     // a line still waiting to leave for days: the sheet was probably not refreshed (it left, or was cancelled)
     const stale = data.lines.filter((l) => l.state === 'pending' && l.date < staleFrom);
-    return { posts, ship, returns, stale, recipes, waiting, pieces: ex.pieces, unmatched: ex.waiting, noSize: ex.noSize, missing: ex.missing, dm, rows, short: rows.filter((r) => r.cover !== null && r.cover < planCover), planCover, planTarget, counts, other: (ch: 'AMAZON' | 'NOON', family: string) => recipes.get(recipeId(ch === 'AMAZON' ? 'NOON' : 'AMAZON', family)) };
+    return { posts, ship, returns, stale, recipes, waiting, pieces: ex.pieces, unmatched: ex.waiting, noSize: ex.noSize, missing: ex.missing, dm, rows, short: rows.filter((r) => r.cover !== null && r.cover <= planCover), planCover, planTarget, counts, other: (ch: 'AMAZON' | 'NOON', family: string) => recipes.get(recipeId(ch === 'AMAZON' ? 'NOON' : 'AMAZON', family)) };
   }
 }
 

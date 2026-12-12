@@ -29,3 +29,13 @@ describe('mfgExplain', () => {
     expect(mfgExplain({ sku: 'A', qty: 5, ready: 0, open: 0, rate: 0, owed: 0 }, 14, 30).join('\n')).toContain('حد التنبيه');
   });
 });
+
+import { planMfg as planAt } from './mfg';
+describe('the minimum days count the item that lasts exactly that long', () => {
+  it('orders what lasts exactly the minimum, not what lasts longer', () => {
+    const sku = (id: string) => ({ id, model: 'M', color: 'C', size: 'S', minAlert: 0 }) as never;
+    const base = { skus: [sku('A'), sku('B')], open: {}, rate: { A: 4, B: 4 }, rateOK: true, cover: 1, target: 3, owed: {} };
+    const lines = planAt({ ...base, balances: { A: { READY: 4 }, B: { READY: 5 } } as never });
+    expect(lines.map((l) => [l.sku, l.qty])).toEqual([['A', 8]]);
+  });
+});

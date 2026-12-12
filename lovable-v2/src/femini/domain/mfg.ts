@@ -121,7 +121,7 @@ export function planMfg(i: PlanInput): MfgLine[] {
     const left = ready - open + owed;   // what this item has once the open orders are served and the factory delivers
     const low = i.rateOK ? rate * i.cover : s.minAlert;
     const want = i.rateOK ? rate * i.target : s.minAlert;
-    if (!(left < 0 || (low > 0 && left < low))) continue;
+    if (!(left < 0 || (low > 0 && left <= low))) continue;   // at the minimum counts: «1 day» orders what lasts 1 day or less
     const n = Math.ceil(want - left - 1e-9);
     if (n > 0) out.push({ sku: s.id, qty: n, ready, open, rate: Math.round(rate * 100) / 100, owed });
   }
@@ -152,7 +152,7 @@ export function mfgExplain(l: MfgLine, cover: number, target: number): string[] 
     `وقت الحساب: جاهز ${l.ready} − على أوردرات ${l.open}${l.owed ? ` + لسه عند المصنع من أوردرات قبله ${l.owed}` : ''} = فاضل ${left}`,
   ];
   if (byRate) {
-    out.push(`بيتسحب ${r2(l.rate)} في اليوم ← الحد ${r2(l.rate)} × ${cover} يوم = ${r2(l.rate * cover)}: ${left < 0 ? 'الفاضل بالسالب' : `${left} أقل منه`}، فالصنف ناقص`);
+    out.push(`بيتسحب ${r2(l.rate)} في اليوم ← الحد ${r2(l.rate)} × ${cover} يوم = ${r2(l.rate * cover)}: ${left < 0 ? 'الفاضل بالسالب' : `${left} مش أكتر منه`}، فالصنف ناقص`);
     out.push(`الكمية = ${r2(l.rate)} × ${target} يوم − الفاضل ${left} = ${r2(l.rate * target - left)} ← مقرّبة لفوق ${l.qty}`);
   } else {
     out.push(`مفيش تاريخ سحب كفاية (أقل من 3 أيام بيك أب) أو مفيش سحب: حد التنبيه بتاع الصنف اتحسب بداله`);
