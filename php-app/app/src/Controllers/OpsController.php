@@ -33,7 +33,7 @@ final class OpsController
     private static function admin(array $user): void
     {
         if (!Permissions::isAdmin($user)) {
-            throw new HttpError(403, 'forbidden', 'للمدير بس.');
+            throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بالإجراء ده.');
         }
     }
 

@@ -40,7 +40,7 @@ final class FilesController
         // the full backup needs every file, also originals replaced by a newer one on the same sheet (admin only)
         if (!empty($req->query['all'])) {
             if (!Permissions::isAdmin($user)) {
-                throw new HttpError(403, 'forbidden', 'للمدير بس.');
+                throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بالإجراء ده.');
             }
             Response::json(['ok' => true, 'files' => array_map([FileStore::class, 'present'], \Femini\Database::all('SELECT * FROM files ORDER BY id'))]);
         }

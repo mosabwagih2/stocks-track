@@ -15,7 +15,7 @@ const PERMS: [string, string][] = [
   ['catalog', 'تعديل الأصناف والموديلات'], ['supplies', 'المستلزمات'], ['close', 'قفل اليوم وفتحه'], ['settings', 'الإعدادات'], ['users', 'المستخدمين والصلاحيات'],
   ['tickets', 'متابعة كل تذاكر الأوردرات'], ['team', 'الحضور وسجل النشاط'], ['mfg', 'أوردرات التصنيع (المصنع)'],
 ];
-const ROLE_AR: Record<string, string> = { admin: 'مدير', sup: 'مشرف مخزن', pack: 'موظف شحن', view: 'مراجعة (قراءة فقط)', factory: 'المصنع' };
+const ROLE_AR: Record<string, string> = { admin: 'أدمن', manager: 'مدير', sup: 'مشرف مخزن', pack: 'موظف شحن', view: 'مراجعة (قراءة فقط)', factory: 'المصنع' };
 interface User { id: string; username: string; name: string; role: string; active: boolean; arch: boolean; hasPassword: boolean }
 type Roles = Record<string, { name: string; perms: string[] }>;
 
@@ -96,7 +96,7 @@ export function UsersCard({ isAdmin }: { isAdmin: boolean }) {
             <Button onClick={() => { setAdding(false); setNu({ username: '', name: '', role: 'pack', password: '' }); }}>إلغاء</Button>
           </div>
         </div>)}
-      <h3 className="mb-2 mt-5 text-sm font-semibold">صلاحيات الأدوار {isAdmin ? '' : '(المدير بس بيعدّلها)'}</h3>
+      <h3 className="mb-2 mt-5 text-sm font-semibold">صلاحيات الأدوار</h3>
       <TableWrap><table className="text-xs"><thead><tr><th className={th}>الصلاحية</th>{Object.keys(roles).map((r) => <th key={r} className={th}>{ROLE_AR[r] ?? roles[r].name}</th>)}</tr></thead>
         <tbody>{PERMS.map(([p, label]) => (
           <tr key={p}><td className={td}>{label}</td>{Object.keys(roles).map((r) => { const all = roles[r].perms.includes('*'); return <td key={r} className={td}><input type="checkbox" aria-label={`${label} · ${r}`} checked={all || roles[r].perms.includes(p)} disabled={!isAdmin || r === 'admin' || all} onChange={(e) => togglePerm(r, p, e.target.checked)} /></td>; })}</tr>))}</tbody></table></TableWrap>

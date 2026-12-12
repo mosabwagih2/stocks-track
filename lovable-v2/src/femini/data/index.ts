@@ -13,6 +13,8 @@ export const boot: Boot | null = typeof window !== 'undefined' ? ((window as unk
 export const serverEdition = !!boot?.state;
 /** admin of the server edition (the browser edition has one user, who owns everything) */
 export const isAdmin = (): boolean => !serverEdition || boot?.user?.role === 'admin';
+/** the admin or a manager: management actions on the warehouse (never the collections, see access.ts) */
+export const isManager = (): boolean => isAdmin() || boot?.user?.role === 'manager';
 let backend: Backend | undefined;
 export const server = (): Backend | undefined => (serverEdition ? (backend ??= createServerBackend(boot!)) : undefined);
 

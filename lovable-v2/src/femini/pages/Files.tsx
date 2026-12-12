@@ -16,7 +16,7 @@ import { ErrorBox, Photo } from '@/femini/components/shared';
 import { OrderSheet } from '@/femini/components/OrderSheets';
 import { Spinner } from '@/femini/components/Spinner';
 import { CHANNELS, channelName, TYPE_AR } from '@/femini/domain/constants';
-import { isAdmin, repo } from '@/femini/data';
+import { isManager, repo } from '@/femini/data';
 import { dayClosed } from '@/femini/domain/reports';
 import { fmt } from '@/femini/cn';
 import type { Derived } from '@/femini/hooks/data';
@@ -24,7 +24,7 @@ import type { Doc, OriginalFile, Pickup } from '@/femini/domain/types';
 import { skuLabel } from '@/femini/domain/orders';
 
 function PickupSheet({ d, p, onClose }: { d: Derived; p: Pickup; onClose: () => void }) {
-  const act = useAct(); const nav = useNavigate(); const admin = isAdmin();
+  const act = useAct(); const nav = useNavigate(); const admin = isManager();
   const [label, setLabel] = useState(p.label); const [date, setDate] = useState(p.date); const [channel, setChannel] = useState(p.channel); const [del, setDel] = useState(false);
   const os = d.snap.orders.filter((o) => o.pickupId === p.id); const shipped = os.filter((o) => o.status === 'shipped').length;
   return (
@@ -48,7 +48,7 @@ function PickupSheet({ d, p, onClose }: { d: Derived; p: Pickup; onClose: () => 
 }
 
 function ShipmentSheet({ d, doc, onClose }: { d: Derived; doc: Doc; onClose: () => void }) {
-  const act = useAct(); const [emp, setEmp] = useState(String(doc.hdr.employee ?? doc.by)); const admin = isAdmin();
+  const act = useAct(); const [emp, setEmp] = useState(String(doc.hdr.employee ?? doc.by)); const admin = isManager();
   const refs = d.snap.orders.filter((o) => o.shipDoc === doc.no); const done = doc.status === 'done';
   // pieces of the sheet from the ledger (older sheets did not store the count)
   const pieces = d.snap.moves.filter((m) => m.doc === doc.no).reduce((a, m) => a + m.qty, 0);

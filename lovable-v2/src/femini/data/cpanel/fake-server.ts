@@ -83,7 +83,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
       for (const m of (body.moves ?? []) as Row[]) {
         const type = String(m.type ?? '');
         if (!MOVE_TYPES.includes(type)) throw new HttpError(422, 'bad_move', `نوع حركة غير معروف: ${type}`);
-        if (type === 'OPN') { if (user.role !== 'admin') throw new HttpError(403, 'forbidden', 'OPN admin'); } else need(DOC_PERM[type]);
+        if (type === 'OPN') { if (user.role !== 'admin' && user.role !== 'manager') throw new HttpError(403, 'forbidden', 'OPN admin'); } else need(DOC_PERM[type]);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(String(m.date))) throw new HttpError(422, 'bad_move', 'تاريخ الحركة غلط.');
         if (type !== 'OPN') openDay(m.date);
         for (const f of ['from', 'to']) if (!LOCATIONS.includes(m[f])) throw new HttpError(422, 'bad_move', `مكان الحركة غلط: ${m[f]}`);
@@ -205,7 +205,7 @@ function checkDoc(doc: Row, existing: Row | null, x: { need: (p: string) => void
   if (!perm) throw new HttpError(422, 'bad_doc', `نوع مستند غير معروف: ${type}`);
   const oldLog = new Set(((existing?.log ?? []) as unknown[]).map(encode));
   for (const e of (doc.log ?? []) as Row[]) if (!oldLog.has(encode(e))) x.actorField(e.by, null);
-  const status = String(doc.status ?? ''); const isAdmin = x.user.role === 'admin';
+  const status = String(doc.status ?? ''); const isAdmin = x.user.role === 'admin' || x.user.role === 'manager';   // Permissions::isManager
   const allowed = isAdmin || (existing?.status === 'done' && x.can(perm)) ? ['draft', 'done', 'reversed'] : ['draft', 'done'];
   if (!allowed.includes(status)) throw new HttpError(422, 'bad_doc', 'حالة المستند غير مسموحة.');
   if (!existing) { x.need(perm); if (doc.by !== x.user.name) throw new HttpError(403, 'forged_actor', 'اسم منفّذ المستند لازم يكون اسمك.'); if (status === 'done') x.openDay(String(doc.date ?? '')); return; }
@@ -222,7 +222,7 @@ function checkRows(coll: string, row: Row, old: Row | null, x: { need: (p: strin
   else if (coll === 'shops') x.need('ship');
   else if (coll === 'archPk') x.need('pickup');
   else if (coll === 'holds') x.need('internal');
-  else if (coll === 'settles') { if (!x.can('*')) throw new HttpError(403, 'forbidden', 'شيتات التحصيل للمدير بس.'); }   // the admin's alone (Rules.php)
+  else if (coll === 'settles') { if (!x.can('*')) throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بالإجراء ده.'); }   // the admin's alone (Rules.php)
   // production orders: the system makes them from the browser of whoever runs the day (pickup); the factory (mfg) only moves the
   // state and adds notes. A new order, or new lines, needs pickup (Rules::checkMfg)
   else if (coll === 'mfg') {

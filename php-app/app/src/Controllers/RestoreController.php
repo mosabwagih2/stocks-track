@@ -89,7 +89,7 @@ final class RestoreController
     {
         $user = Auth::requireUser();
         if (!Permissions::isAdmin($user)) {
-            throw new HttpError(403, 'forbidden', 'الاسترجاع للمدير بس.');
+            throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بالإجراء ده.');
         }
         return $user;
     }

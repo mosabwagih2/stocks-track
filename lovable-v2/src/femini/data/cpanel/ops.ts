@@ -33,6 +33,8 @@ export async function uploadTicketFile(file: File, draft: string): Promise<numbe
 export const me = () => boot?.user;
 export const can = (perm: string) => boot?.user?.role === 'admin' || (boot?.user?.perms ?? []).includes('*') || (boot?.user?.perms ?? []).includes(perm);
 export const isAdminUser = () => boot?.user?.role === 'admin' || (boot?.user?.perms ?? []).includes('*');
+/** the admin or a manager (role «مدير»): the warehouse's management actions, as Permissions::isManager */
+export const isManagerUser = () => isAdminUser() || boot?.user?.role === 'manager';
 
 // ---------------------------------------------------------------- types (as the server sends them)
 

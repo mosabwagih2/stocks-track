@@ -15,8 +15,14 @@ final class UsersController
 {
     public static function index(Request $req): never
     {
-        Auth::requirePermission(Auth::requireUser(), 'users');
-        Response::json(['ok' => true, 'users' => UserRepository::all(), 'roles' => UserRepository::roles()]);
+        $me = Auth::requireUser();
+        Auth::requirePermission($me, 'users');
+        $users = UserRepository::all(); $roles = UserRepository::roles();
+        if (!Permissions::isAdmin($me)) {   // the admin's role and accounts do not exist for anyone else
+            $users = array_values(array_filter($users, static fn(array $u) => !UserRepository::isAdminRole($u['role'])));
+            $roles = array_filter($roles, static fn(array $r) => !in_array('*', $r['perms'], true));
+        }
+        Response::json(['ok' => true, 'users' => $users, 'roles' => $roles]);
     }
 
     /** Managing the admin role, or an admin account, is for admins only (the "users" permission is not enough). */
@@ -26,7 +32,7 @@ final class UsersController
             return;
         }
         if (($newRole !== null && UserRepository::isAdminRole($newRole)) || ($targetUserId !== null && UserRepository::isAdminUser($targetUserId))) {
-            throw new HttpError(403, 'admin_only', 'ده للمدير بس.');
+            throw new HttpError(403, 'admin_only', 'دورك مش بيسمح بالإجراء ده.');
         }
     }
 
@@ -79,7 +85,7 @@ final class UsersController
     {
         $me = Auth::requireUser();
         if (!Permissions::isAdmin($me)) {      // changing what a role may do is an admin decision
-            throw new HttpError(403, 'admin_only', 'تعديل صلاحيات الأدوار للمدير بس.');
+            throw new HttpError(403, 'admin_only', 'دورك مش بيسمح بتعديل صلاحيات الأدوار.');
         }
         UserRepository::setRolePerms($p['id'], (array)($req->json()['perms'] ?? []));
         Response::json(['ok' => true]);

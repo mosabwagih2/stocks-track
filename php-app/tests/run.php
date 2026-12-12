@@ -637,5 +637,30 @@ foreach (['supervisor' => $sup, 'packer' => $packer, 'factory' => $factory] as $
 [$s] = $admin->call('GET', "/api/files/$stlFile");
 ok('the admin downloads it', $s === 200);
 
+// ================= the manager («مدير»): everything but the admin's own (collections, the sheets, the admin's role and accounts)
+UserRepository::create('boss', 'مدير التشغيل', 'manager', 'Mg3-Coral-Ridge-48');
+$mgr = new Client($port);
+ok('the manager logs in', $mgr->login('boss', 'Mg3-Coral-Ridge-48') === 200);
+[$s, $jR] = $admin->call('GET', '/api/users');
+ok('the admin sees both roles: أدمن and مدير', ($jR['roles']['admin']['name'] ?? '') === 'أدمن' && ($jR['roles']['manager']['name'] ?? '') === 'مدير' && !in_array('*', $jR['roles']['manager']['perms'], true), $jR['roles']);
+[$s, $jU] = $mgr->call('GET', '/api/users');
+ok('the manager manages users, but the admin\'s accounts and role are not there', $s === 200 && !isset($jU['roles']['admin']) && !in_array('admin', array_column($jU['users'], 'username'), true) && in_array('boss', array_column($jU['users'], 'username'), true), $jU);
+[$s, $jP] = $mgr->call('GET', '/api/sync/pull?since=0');
+$roleOf = array_column($jP['users'], 'role', 'name');
+ok('in the app the admin is a manager to them, and the admin role is not listed', ($roleOf['المدير'] ?? '') === 'manager' && !isset($jP['roles']['admin']) && isset($jP['roles']['manager']), [$roleOf, array_keys($jP['roles'])]);
+ok('no collection sheets for the manager', $jP['coll']['settles'] === []);
+[$s, $j] = $mgr->call('POST', '/api/users', ['username' => 'boss2', 'name' => 'x', 'role' => 'admin', 'password' => 'Zz8-Quiet-Harbor-11']);
+ok('the manager cannot make an admin (403), and the answer does not say why', $s === 403 && !str_contains((string)($j['message'] ?? ''), 'مدير'), $j);
+$adminId = (string)Database::value("SELECT id FROM users WHERE username = 'admin'");
+[$s] = $mgr->call('PATCH', "/api/users/$adminId", ['active' => false]);
+ok('nor touch the admin\'s account (403)', $s === 403);
+[$s] = $mgr->call('PUT', '/api/roles/manager', ['perms' => ['scan']]);
+ok('nor change what a role may do (403)', $s === 403);
+[$s, $j] = $mgr->call('POST', '/api/users', ['username' => 'sup2', 'name' => 'مشرف تاني', 'role' => 'sup', 'password' => 'Wd5-Maple-Stone-73']);
+ok('but makes the other accounts', $s === 201, $j);
+$nextId = (int)Database::value('SELECT COALESCE(MAX(id), 0) + 1 FROM moves');
+[$s, $j] = $mgr->call('POST', '/api/sync/push', ['since' => $revNow(), 'moves' => [mv($nextId, 'OPN', 'BR2-RED-L', 3, 'EXT_OPEN', 'READY')]]);
+ok('and enters an opening balance, like the admin', $s === 200, $j);
+
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);

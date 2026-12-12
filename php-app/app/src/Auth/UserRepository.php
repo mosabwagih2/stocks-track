@@ -17,6 +17,8 @@ final class UserRepository
                 [$id, $r['name'], json_encode($r['perms'])]
             );
         }
+        // the owner's role was called «مدير» before the manager role existed
+        Database::run("UPDATE roles SET name = 'أدمن' WHERE id = 'admin' AND name = 'مدير'");
     }
 
     /** Whether a user currently holds the all-powerful role. */

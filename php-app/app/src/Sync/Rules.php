@@ -41,8 +41,8 @@ final class Rules
             throw new HttpError(422, 'bad_move', "نوع حركة غير معروف: $type");
         }
         if ($type === 'OPN') {
-            if (!Permissions::isAdmin($this->user)) {
-                throw new HttpError(403, 'forbidden', 'الرصيد الافتتاحي للمدير بس.', ['needs' => 'admin']);
+            if (!Permissions::isManager($this->user)) {
+                throw new HttpError(403, 'forbidden', 'الرصيد الافتتاحي للمدير بس.', ['needs' => 'manager']);
             }
         } else {
             $this->need(Permissions::DOC[$type]);
@@ -112,7 +112,7 @@ final class Rules
         }
         $this->checkDocLog($doc, $existing);
         $status = (string)($doc['status'] ?? '');
-        $allowed = (Permissions::isAdmin($this->user) || (($existing['status'] ?? '') === 'done' && Permissions::can($this->user, $perm))) ? ['draft', 'done', 'reversed'] : ['draft', 'done'];   // 'reversed' only exists in imported legacy data
+        $allowed = (Permissions::isManager($this->user) || (($existing['status'] ?? '') === 'done' && Permissions::can($this->user, $perm))) ? ['draft', 'done', 'reversed'] : ['draft', 'done'];   // 'reversed' only exists in imported legacy data
         if (!in_array($status, $allowed, true)) {
             throw new HttpError(422, 'bad_doc', 'حالة المستند غير مسموحة.');
         }
@@ -129,7 +129,7 @@ final class Rules
         }
         // An admin may reverse (cancel) a confirmed document: only its status flips to 'reversed', nothing else changes.
         // The counter-moves are checked separately (filed under "<no> (عكس)" in the same push).
-        if (($existing['status'] ?? '') === 'done' && $status === 'reversed' && (Permissions::isAdmin($this->user) || Permissions::can($this->user, $perm))) {
+        if (($existing['status'] ?? '') === 'done' && $status === 'reversed' && (Permissions::isManager($this->user) || Permissions::can($this->user, $perm))) {
             $was = $existing;
             $was['status'] = 'reversed';
             if (self::core($was) === self::core($doc)) {
@@ -227,7 +227,7 @@ final class Rules
             case 'settles':
                 // collections and the day close are the admin's alone (mirrored in fake-server.ts)
                 if (!Permissions::isAdmin($this->user)) {
-                    throw new HttpError(403, 'forbidden', 'شيتات التحصيل للمدير بس.', ['needs' => 'admin']);
+                    throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بالإجراء ده.');
                 }
                 break;
             case 'mfg':

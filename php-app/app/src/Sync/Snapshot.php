@@ -56,7 +56,7 @@ final class Snapshot
             'mkpost'   => $live($data['coll']['mkpost']),
             'mfg'      => $live($data['coll']['mfg'] ?? []),
             'audit'    => array_slice($data['audit'], -300),
-            'roles'    => self::rolesForApp(),
+            'roles'    => self::rolesForApp($user),
             'users'    => self::usersForApp($user),
             'cur'      => $user['id'],
             'actor'    => $user['name'],
@@ -78,16 +78,21 @@ final class Snapshot
     public static function usersForApp(array $viewer): array
     {
         $showLogin = Permissions::can($viewer, 'users');   // login names are only needed on the users screen
+        $admin = Permissions::isAdmin($viewer);
         return array_map(static fn(array $u) => [
-            'id' => $u['id'], 'name' => $u['name'], 'role' => $u['role'], 'pin' => null,
+            // for anyone but the admin, the admin's accounts are managers: nothing tells them the admin sees more
+            'id' => $u['id'], 'name' => $u['name'], 'role' => !$admin && UserRepository::isAdminRole($u['role']) ? 'manager' : $u['role'], 'pin' => null,
             'on' => $u['active'] && !$u['arch'], 'arch' => $u['arch'],
         ] + ($showLogin ? ['username' => $u['username']] : []), UserRepository::all());
     }
 
-    public static function rolesForApp(): array
+    public static function rolesForApp(array $viewer): array
     {
         $out = [];
         foreach (UserRepository::roles() as $id => $r) {
+            if (in_array('*', $r['perms'], true) && !Permissions::isAdmin($viewer)) {
+                continue;   // the admin's role does not exist for anyone else
+            }
             $perms = in_array('*', $r['perms'], true) ? array_keys(Permissions::ALL) : $r['perms'];
             $out[$id] = ['name' => $r['name'], 'perms' => $perms];
         }
