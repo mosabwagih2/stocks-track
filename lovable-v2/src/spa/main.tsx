@@ -32,7 +32,7 @@ function NotFound() {
 }
 function Failed({ error }: { error: unknown }) {
   console.error(error);
-  return <div className="grid min-h-[50vh] place-items-center text-center"><div><h1 className="text-xl font-semibold">الصفحة ما اتفتحتش</h1><p className="mt-2 text-sm text-muted">{String((error as Error)?.message ?? error)}</p><button className="mt-4 rounded-lg border px-4 py-2" onClick={() => location.reload()}>حدّث الصفحة</button></div></div>;
+  return <div className="grid min-h-[50vh] place-items-center text-center"><div><h1 className="text-xl font-semibold">الصفحة ما اتفتحتش</h1><p className="mt-2 text-sm text-muted">{String((error as Error)?.message ?? error)}</p>{(error as Error)?.stack ? <details className="mx-auto mt-3 max-w-2xl text-start text-xs text-muted"><summary className="cursor-pointer">التفاصيل (ابعتها للدعم)</summary><pre dir="ltr" className="mt-2 overflow-auto whitespace-pre-wrap rounded-lg border p-2 select-all">{location.pathname}{'\n'}{String((error as Error).stack).split('\n').slice(0, 12).join('\n')}</pre></details> : null}<button className="mt-4 rounded-lg border px-4 py-2" onClick={() => location.reload()}>حدّث الصفحة</button></div></div>;
 }
 
 const root = createRootRoute({
