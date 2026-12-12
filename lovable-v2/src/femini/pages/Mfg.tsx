@@ -26,7 +26,7 @@ const whyTip = (l: MfgLine | undefined, plan: Plan | null) => (l && plan ? <Line
 const H = {
   stock: 'رصيد «جاهز» دلوقتي من سجل الحركات (لو بالسالب بيظهر 0). بيتحدّث لحظة بلحظة، فممكن يختلف عن الجاهز وقت حساب الأوردر.',
   open: 'قطع على أوردرات لسه ما خرجتش دلوقتي من كل القنوات: أوردرات فيندور المفتوحة، وأمازون ونون اللي لسه ماخرجتش.',
-  asked: 'الكمية اللي الأوردر طلبها: لو الفاضل (جاهز − أوردرات + اللي لسه عند المصنع) يكفي أقل من أيام «ناقص لو يكفي أقل من»، بيتطلب اللي يكفّي أيام «يكفّي كام يوم». قف على أي رقم تشوف حسبته.',
+  asked: 'الكمية اللي الأوردر طلبها: لو الفاضل (جاهز − أوردرات + اللي لسه عند المصنع) يكفي أقل من «الحد الأدنى»، بيتطلب منه لحد ما يكفي «حد الاستكفاء». قف على أي رقم تشوف حسبته.',
   got: 'اللي اتسلّم من المصنع (استلام: المصنع ← جاهز) على الأوردر ده. الاستلامات بتتوزع على أوردرات التصنيع من الأقدم للأحدث، وكل استلام بس على أوردرات يومه أو قبله.',
   left: 'يتصنع − اتسلّم. بيتخصم لوحده مع كل استلام.',
   owed: 'اللي لسه ما اتسلّمش من كل أوردرات التصنيع المفتوحة (المقفولة مش محسوبة).',
@@ -200,7 +200,7 @@ export default function Mfg() {
         <Kpi label="أوردر النهارده" value={today ? <Tip tip="مجموع قطع أوردر تصنيع النهارده. بيتحسب تاني لوحده مع كل بيك أب أو إلغاء لحد ما المصنع يبدأ أو يوصل منه حاجة.">{fmt(p.sum[today.id]?.asked ?? 0)}</Tip> : '—'} sub={today ? `${fmt(today.lines.length)} صنف · ${MFG_STATUS_AR[today.status]}` : d.snap.pickups.some((x) => x.date === d.today) ? 'مفيش حاجة محتاجة تتصنع' : 'بيتعمل بعد بيك أب النهارده'} onClick={today ? () => { setTab('day'); setSel(today.id); } : undefined} />
         <Kpi label="فاضل عند المصنع" value={<Tip tip={H.owed}>{fmt(owedPcs)}</Tip>} sub={`قطعة في ${fmt(openOrders.length)} أوردر`} tone={owedPcs ? 'warn' : 'good'} onClick={() => setTab('owed')} />
         <Kpi label="اتسلّم من المصنع" value={<Tip tip={H.got}>{fmt(Object.values(p.sum).reduce((a, s) => a + s.got, 0))}</Tip>} sub="على أوردرات التصنيع كلها" />
-        {maker ? <Kpi label="الأيام" value={<Tip tip={`${d.snap.plan.cover}: الصنف يبقى ناقص لو الفاضل منه يكفي أقل من كده بسرعة السحب. ${d.snap.plan.target}: الكمية اللي بتتطلب تكفّي كام يوم. بيتغيّروا من الإعدادات ‹ النواقص والتصنيع.`}>{`${d.snap.plan.cover} / ${d.snap.plan.target}`}</Tip>} sub="ناقص لو يكفي أقل من · يكفّي كام يوم (الإعدادات)" />
+        {maker ? <Kpi label="الأيام" value={<Tip tip={`الحد الأدنى ${d.snap.plan.cover} يوم: القطعة اللي فاضل منها أقل من كده بتتطلب. حد الاستكفاء ${d.snap.plan.target} يوم: بنطلب منها لحد ما تكفي كده. بيتغيّروا من كارت «أيام أوردر التصنيع».`}>{`${d.snap.plan.cover} / ${d.snap.plan.target}`}</Tip>} sub="الحد الأدنى / حد الاستكفاء (يوم)" />
           : <Kpi label="أوردرات مفتوحة" value={fmt(openOrders.length)} sub="لسه فيها قطع ما اتسلّمتش" />}
       </div>
 
@@ -261,9 +261,9 @@ function OrderView({ d, o, p, n, why, setWhy, maker, factory, note, setNote, rem
           <Kpi label="اتسلّم" value={<Tip tip={H.got}>{fmt(s.got)}</Tip>} sub={s.asked ? `${Math.round((s.got / s.asked) * 100)}%` : undefined} tone={s.got >= s.asked ? 'good' : undefined} />
           <Kpi label="فاضل" value={<Tip tip={o.status === 'closed' ? 'الأوردر اتقفل: الباقي مش محسوب على المصنع.' : `${fmt(s.asked)} − ${fmt(s.got)}`}>{fmt(o.status === 'closed' ? 0 : s.asked - s.got)}</Tip>} sub={o.status === 'closed' ? 'الأوردر اتقفل' : 'بيتخصم مع كل استلام'} tone={o.status !== 'closed' && s.asked - s.got > 0 ? 'warn' : 'good'} />
         </div>
-        {why && maker && <p className="mt-3 text-xs text-muted print:hidden">تحت كل رقم: الجاهز وقت الحساب، والقطع اللي على أوردرات مفتوحة، وكام قطعة بتتسحب في اليوم (فيندور والمحل وأمازون ونون)، واللي كان لسه عند المصنع من أوردرات قبله. قف بالماوس على أي رقم تشوف الحسبة كاملة. القطعة بتتطلب لو اللي فاضل منها يكفي أقل من {o.cover} يوم، والكمية تكفّي {o.target} يوم.</p>}
+        {why && maker && <p className="mt-3 text-xs text-muted print:hidden">تحت كل رقم: الجاهز وقت الحساب، والقطع اللي على أوردرات مفتوحة، وكام قطعة بتتسحب في اليوم (فيندور والمحل وأمازون ونون)، واللي كان لسه عند المصنع من أوردرات قبله. قف بالماوس على أي رقم تشوف الحسبة كاملة. الحد الأدنى {o.cover} يوم، وحد الاستكفاء {o.target} يوم.</p>}
         {(o.cover !== d.snap.plan.cover || o.target !== d.snap.plan.target) && o.status !== 'closed' && <p className="mt-3 rounded-xl bg-warn/10 p-3 text-xs leading-relaxed text-ink print:hidden">
-          الأوردر ده اتحسب على أيام قديمة: يكفي {o.target} يوم، واطلب لو تكفي أقل من {o.cover} يوم. المحفوظ دلوقتي: يكفي {d.snap.plan.target}، واطلب لو أقل من {d.snap.plan.cover}.{' '}
+          الأوردر ده اتحسب على أيام قديمة: الحد الأدنى {o.cover} يوم وحد الاستكفاء {o.target} يوم. المحفوظ دلوقتي: الحد الأدنى {d.snap.plan.cover} وحد الاستكفاء {d.snap.plan.target}.{' '}
           {o.day !== d.today ? 'ده أوردر يوم فات؛ أوردر النهارده هو اللي بياخد الأيام الجديدة.'
             : canRemake(o, d.today, s.got) ? (remade ? <>بيتحسب تاني لوحده في ثواني، أو دوس «احسب أوردر النهارده تاني» فوق.</> : <>بالأيام الجديدة مفيش صنف ناقص، فمفيش أوردر جديد يتحسب. لو مش محتاجه دوس «اقفل الباقي».</>)
             : 'المصنع بدأ فيه أو وصل منه حاجة، فمش هيتحسب تاني؛ أوردر بكرة هياخد الأيام الجديدة.'}
