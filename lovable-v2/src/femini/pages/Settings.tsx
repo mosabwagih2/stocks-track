@@ -17,7 +17,7 @@ import { friendlyError } from '@/femini/data/errors';
 // the cloud sign-in is only for the browser edition: loaded on demand, never in the server edition
 const AccountPanel = lazy(() => import('@/femini/components/AccountPanel').then((m) => ({ default: m.AccountPanel })));
 import { AccountCard, BackupCard, UsersCard, canManageUsers } from '@/femini/components/ServerAccount';
-import { RestoreCard } from '@/femini/components/RestoreCard';
+import { FreshStartCard, RestoreCard } from '@/femini/components/RestoreCard';
 import { Tabs } from '@/femini/components/ui';
 import { useSearchParams } from '@/femini/router';
 import { isAdminUser } from '@/femini/data/cpanel/ops';
@@ -43,7 +43,7 @@ function ServerSettings() {
       {tab === 'me' && <div className="grid items-start gap-4 lg:grid-cols-2"><AccountCard /><div className="grid gap-4"><InstallCard /><TelegramCard admin={admin} /><PushCard /></div></div>}
       {tab === 'users' && <UsersCard isAdmin={admin} />}
       {tab === 'prices' && <div className="grid items-start gap-4"><PlanCard />{seesMoney() && <ModelCosts />}</div>}
-      {tab === 'data' && <div className="grid items-start gap-4 lg:grid-cols-2"><BackupCard canUsers={users} />{admin && <ServerCard />}{admin && <div className="lg:col-span-2"><RestoreCard /></div>}</div>}
+      {tab === 'data' && <div className="grid items-start gap-4 lg:grid-cols-2"><BackupCard canUsers={users} />{admin && <ServerCard />}{admin && <div className="lg:col-span-2"><RestoreCard /></div>}{admin && <div className="lg:col-span-2"><FreshStartCard /></div>}</div>}
       {tab === 'ai' && <div className="max-w-2xl"><AiCard /></div>}
     </>
   );
