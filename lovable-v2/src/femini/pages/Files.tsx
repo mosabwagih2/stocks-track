@@ -137,7 +137,7 @@ export default function Files() {
   const pickups = [...d.snap.pickups].reverse().filter((p) => inR(p.date));
   // customer returns with the sheets they were made from (kept as originals, like the pickup and shipping files), and the photos of holds
   const rets = d.snap.docs.filter((x) => x.type === 'RTN' && inR(x.date)).slice().reverse();
-  const retFiles = (x: Doc): OriginalFile[] => { const own = d.snap.files.filter((f) => f.owner === x.no && (f.kind === 'sheet' || f.kind === 'doc_file')); const was = String(x.hdr.editOf ?? ''); return own.length || !was ? own : d.snap.files.filter((f) => f.owner === was && (f.kind === 'sheet' || f.kind === 'doc_file')); };
+  const retFiles = (x: Doc): OriginalFile[] => { const own = d.snap.files.filter((f) => f.owner === x.no && (f.kind === 'sheet' || f.kind === 'doc_file')); const was = String(x.hdr.fromDraft ?? x.hdr.editOf ?? ''); return own.length || !was ? own : d.snap.files.filter((f) => f.owner === was && (f.kind === 'sheet' || f.kind === 'doc_file')); };   // an approved return keeps its sheets under the draft it was sent as
   const retNames = (x: Doc): string[] => { const h = x.hdr.sheets as string[] | undefined; return h?.length ? h : retFiles(x).map((f) => f.name); };
   const holds = (d.snap.holds ?? []).filter((h) => inR(h.date)).slice().reverse();
   const settles = (d.snap.settles ?? []).filter((x) => inR(x.date)).slice().sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));

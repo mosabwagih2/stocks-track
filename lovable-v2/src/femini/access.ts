@@ -14,3 +14,6 @@ export const seesCollections = () => !serverEdition || isAdminUser();
  * app shows them pieces only, with no empty money figure left behind. The manager role has no «money».
  */
 export const seesMoney = () => !serverEdition || can('money');
+
+/** A customer return moves stock only once approved (Rules.php: RTN needs «retok»); the warehouse sorts it and sends it. */
+export const approvesReturns = () => !serverEdition || can('retok');

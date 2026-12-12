@@ -29,6 +29,7 @@ export interface OpHdr {
   from?: Loc; to?: Loc; reason?: string; // CLN
   kind?: 'wash' | 'scrap'; // FSD
   refs?: string[]; counted?: boolean; marks?: ReturnMarks; extras?: ReturnExtras; sheets?: string[]; editOf?: string; // RTN (editOf: the confirmed return this one corrects) (sheets: the names of the returns sheets it was made from)
+  fromDraft?: string; sortedBy?: string; sortedOn?: string; approvedBy?: string; reviewNotes?: import('./types').ReturnReview['notes']; // RTN approved: the draft it came from, who sorted it (and when), who approved it, and the notes between them
   state?: Loc; cnt?: Record<string, number>; snap?: Record<string, number>; reveal?: boolean; ack?: boolean; // CNT
 }
 export interface OpMove { sku: string; qty: number; from: AnyLoc; to: AnyLoc; note: string }

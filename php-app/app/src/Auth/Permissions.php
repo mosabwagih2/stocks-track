@@ -10,7 +10,7 @@ final class Permissions
     public const ALL = [
         'money' => 'يشوف الفلوس والتكلفة',
         'scan' => 'شحن بالإسكان',
-        'returns' => 'استلام المرتجع',
+        'returns' => 'فرز المرتجع وإرساله',
         'receive' => 'استلام من المصنع',
         'internal' => 'هالك / غسيل / مفقود',
         'ship' => 'توريد للمحل',
@@ -25,6 +25,7 @@ final class Permissions
         'tickets' => 'متابعة كل تذاكر الأوردرات',
         'team' => 'الحضور وسجل النشاط',
         'mfg' => 'أوردرات التصنيع (المصنع)',
+        'retok' => 'موافقة المرتجعات',
     ];
 
     /** Document / move type => permission needed to post it. */
@@ -40,7 +41,7 @@ final class Permissions
         // the owner: everything, and alone sees collections, the day close and the settlement sheets
         'admin' => ['name' => 'أدمن', 'perms' => ['*']],
         // runs everything else but money: every permission of the list except «money» (the admin may change it in the roles table)
-        'manager' => ['name' => 'مدير', 'perms' => ['scan', 'returns', 'receive', 'internal', 'ship', 'count', 'pickup', 'cancel', 'catalog', 'supplies', 'close', 'settings', 'users', 'tickets', 'team', 'mfg']],
+        'manager' => ['name' => 'مدير', 'perms' => ['scan', 'returns', 'receive', 'internal', 'ship', 'count', 'pickup', 'cancel', 'catalog', 'supplies', 'close', 'settings', 'users', 'tickets', 'team', 'mfg', 'retok']],
         'sup'   => ['name' => 'مشرف مخزن', 'perms' => ['scan', 'returns', 'receive', 'internal', 'ship', 'count', 'pickup', 'cancel', 'catalog', 'supplies', 'close']],
         'pack'  => ['name' => 'موظف شحن', 'perms' => ['scan', 'returns']],
         'view'  => ['name' => 'مراجعة (قراءة فقط)', 'perms' => ['money']],

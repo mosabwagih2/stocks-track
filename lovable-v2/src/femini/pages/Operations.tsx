@@ -28,7 +28,8 @@ import { useNavigate, useSearchParams } from '@/femini/router';
 import { cn, fmt } from '@/femini/cn';
 import { repo } from '@/femini/data';
 import type { Derived } from '@/femini/hooks/data';
-import type { Doc, Loc, OpDraft } from '@/femini/domain/types';
+import type { Doc, Loc, OpDraft, ReturnReview } from '@/femini/domain/types';
+import { approvesReturns } from '@/femini/access';
 
 const ICON: Record<string, typeof Truck> = { RCV: ArrowDownToLine, RTN: RotateCcw, SRT: Undo2, SHP: Store, CLN: Shuffle, FSD: Factory, FRC: Recycle, CNT: ClipboardCheck, LOS: Search, SWP: ArrowLeftRight, SCN: ScanLine };
 const GROUP_TONE: Record<OpGroup, string> = { in: 'text-good bg-good/10', out: 'text-info bg-info/10', internal: 'text-warn bg-warn/10', control: 'text-accent bg-accent/10' };
@@ -55,7 +56,7 @@ function Launcher({ d, onPick, onDraft, onHold }: { d: Derived; onPick: (t: OpTy
             return (
               <div key={x.id} className="flex items-center gap-3 rounded-xl border border-warn/40 bg-warn/5 p-3">
                 <I className="size-5 text-warn" />
-                <button className="min-w-0 flex-1 text-start" onClick={() => onDraft(x)}><b className="block">{TYPE_AR[x.type]}</b><span className="text-xs text-muted">{x.lines.length} صنف · {x.updatedAt.slice(0, 16).replace('T', ' ')}</span></button>
+                <button className="min-w-0 flex-1 text-start" onClick={() => onDraft(x)}><b className="flex flex-wrap items-center gap-1.5">{TYPE_AR[x.type]}{(x.hdr.review as ReturnReview | undefined)?.state === 'pending' ? <Pill tone="warn">مستني موافقة</Pill> : (x.hdr.review as ReturnReview | undefined)?.state === 'rejected' ? <Pill tone="crit">رجع للتعديل</Pill> : null}</b><span className="text-xs text-muted">{x.lines.length} صنف · {x.updatedAt.slice(0, 16).replace('T', ' ')}{(x.hdr.review as ReturnReview | undefined)?.by ? ` · فرزه ${(x.hdr.review as ReturnReview).by}` : ''}</span></button>
                 <Button size="sm" variant="ghost" aria-label="أرشفة المسودة" onClick={() => act(() => repo.deleteDraft(x.id), 'تمت أرشفة المسودة؛ يمكن استرجاعها من السجل')}><Trash2 className="size-4" /></Button>
               </div>);
           })}</div>
@@ -366,6 +367,24 @@ function prefillLines(d: Derived, type: OpType, skus: string[]): OpLine[] {
   return skus.map((sku) => ({ sku, q: qty(d.snap.balances, sku, loc), ...(type === 'LOS' ? { res: 'FOUND' as const } : {}) })).filter((l) => l.q > 0);
 }
 
+const REVIEW_KIND: Record<ReturnReview['notes'][number]['kind'], string> = { send: 'بعته للموافقة', ok: 'وافق', reject: 'رجّعه للتعديل', note: 'ملاحظة' };
+
+/** Where a customer return stands in its approval, the notes both ways, and a box to write one. */
+function ReturnReviewBox({ review, approver, note, setNote, onNote }: { review?: ReturnReview; approver: boolean; note: string; setNote: (v: string) => void; onNote?: () => void }) {
+  return (
+    <div className="mt-3 grid gap-2 rounded-xl border border-line p-3 text-sm">
+      {!review ? <p className="text-xs text-muted">{approver ? 'انت عندك موافقة المرتجعات: التأكيد بيرجّع القطع للمخزن على طول.' : 'القطع مش هترجع المخزن غير لما مدير المخزن يوافق. افرز المرتجع وابعته.'}</p>
+        : <div className="flex flex-wrap items-center gap-2">{review.state === 'pending' ? <Pill tone="warn">مستني موافقة</Pill> : <Pill tone="crit">رجع للتعديل</Pill>}<span className="text-xs text-muted">فرزه {review.by}</span></div>}
+      {review && review.notes.some((n) => n.text || n.kind !== 'send') && <ul className="grid max-h-48 gap-1.5 overflow-auto">{review.notes.map((n, i) => (
+        <li key={i} className={cn('rounded-lg p-2 text-xs', n.kind === 'reject' ? 'bg-crit/10' : n.kind === 'ok' ? 'bg-good/10' : 'bg-lav')}>
+          <b>{n.by}</b> · {REVIEW_KIND[n.kind]} · <span className="num text-muted">{n.at.slice(0, 16).replace('T', ' ')}</span>{n.text && <p className="mt-0.5 whitespace-pre-wrap">{n.text}</p>}
+        </li>))}</ul>}
+      <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={approver && review ? 'ملاحظة للمخزن (لازم لو هترجّعه)' : 'ملاحظة لمدير المخزن (اختياري)'} className="w-full rounded-lg border border-line p-2 text-sm" />
+      {onNote && <Button size="sm" disabled={!note.trim()} onClick={onNote}>اكتب الملاحظة بس</Button>}
+    </div>
+  );
+}
+
 function OpForm({ d, type, draft, prefill, onDone, onBack, onOpen }: { d: Derived; type: OpType; draft?: OpDraft | null; /** items an alert sent, see prefillLines */ prefill?: string[]; onDone: (doc: string) => void; onBack: () => void; onOpen: (no: string) => void }) {
   const act = useAct(); const nav = useNavigate(); const meta = OPS.find((o) => o.type === type)!; const I = ICON[type];
   const [hdr, setHdr] = useState<OpHdr>((draft?.hdr as OpHdr) ?? defaults(type));
@@ -385,7 +404,30 @@ function OpForm({ d, type, draft, prefill, onDone, onBack, onOpen }: { d: Derive
     if (res && draftId) await repo.deleteDraft(draftId);
     setBusy(false); if (res) onDone(res.doc);
   };
-  const saveDraft = async () => { const id = await act(() => repo.saveDraft({ id: draftId, type, date, hdr: hdr as Record<string, unknown>, lines: lines as unknown as Record<string, unknown>[] }), 'اتحفظت المسودة'); if (id) setDraftId(id); };
+  // a customer return: the warehouse sorts it and sends it; stock moves only once someone who approves returns confirms it
+  const isRtn = type === 'RTN'; const approver = approvesReturns();
+  const review = isRtn && draftId ? ((d.snap.drafts ?? []).find((x) => x.id === draftId)?.hdr.review as ReturnReview | undefined) : undefined;
+  const [rnote, setRnote] = useState('');
+  const send = async () => {
+    setBusy(true);
+    const id = await act(() => repo.submitReturn({ id: draftId, date, hdr, lines, sheets: sheetFiles, note: rnote }), 'اتبعت المرتجع لمدير المخزن يوافق عليه');
+    setBusy(false); if (id) { setRnote(''); onBack(); }
+  };
+  const approve = async () => {
+    setBusy(true);
+    // what the approver sees is what is confirmed: their own corrections first, then the approval (dated today)
+    const saved = await act(() => repo.saveDraft({ id: draftId, type, date, hdr: { ...hdr, review } as Record<string, unknown>, lines: lines as unknown as Record<string, unknown>[] }), 'اتحفظ');
+    const res = saved ? await act(() => repo.reviewReturn({ id: draftId!, ok: true, note: rnote }), (x) => (x ? `اتوافق على المرتجع واتأكد ${x.doc} (${fmt(x.pieces)} قطعة)` : '')) : undefined;
+    setBusy(false); if (res) onDone(res.doc);
+  };
+  const reject = async () => {
+    if (!rnote.trim()) { alert('اكتب سبب الرجوع في خانة الملاحظة عشان المخزن يعرف يعدّل إيه.'); return; }
+    setBusy(true);
+    const res = await act(() => repo.reviewReturn({ id: draftId!, ok: false, note: rnote }), 'المرتجع رجع للمخزن يعدّله');
+    setBusy(false); if (res !== undefined) { setRnote(''); onBack(); }
+  };
+  const addNote = async () => { if (await act(() => repo.noteReturn(draftId!, rnote), 'اتكتبت الملاحظة') !== undefined) setRnote(''); };
+  const saveDraft = async () => { const id = await act(() => repo.saveDraft({ id: draftId, type, date, hdr: (review ? { ...hdr, review } : hdr) as Record<string, unknown>, lines: lines as unknown as Record<string, unknown>[] }), 'اتحفظت المسودة'); if (id) setDraftId(id); };
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -440,7 +482,13 @@ function OpForm({ d, type, draft, prefill, onDone, onBack, onOpen }: { d: Derive
             <div className="grid gap-1.5 text-sm">{r.checks.map((c) => <div key={c.t} className="flex items-start gap-2"><span className={c.ok ? 'text-good' : 'text-crit'}>{c.ok ? '✓' : '●'}</span><span>{c.t}</span></div>)}</div>
             {r.err.map((e) => <Alert key={e} tone="crit" className="mt-2">{e}</Alert>)}
             {r.warn.map((w) => <Alert key={w} tone="warn" className="mt-2">{w}</Alert>)}
-            <Button variant="primary" className="mt-4 w-full" disabled={!r.ok || busy || dayClosed(d.snap, date)} onClick={confirm}>تأكيد وتسجيل {fmt(total)} قطعة</Button>
+            {isRtn && <ReturnReviewBox review={review} approver={approver} note={rnote} setNote={setRnote} onNote={draftId && review ? addNote : undefined} />}
+            {!isRtn || (approver && !review) ? <Button variant="primary" className="mt-4 w-full" disabled={!r.ok || busy || dayClosed(d.snap, date)} onClick={confirm}>تأكيد وتسجيل {fmt(total)} قطعة</Button>
+              : approver ? <div className="mt-4 grid gap-2">
+                <Button variant="primary" className="w-full" disabled={!r.ok || busy || dayClosed(d.snap, d.today)} onClick={approve}>وافق وأكّد {fmt(total)} قطعة</Button>
+                <Button variant="danger" className="w-full" disabled={busy} onClick={reject}>رجّعه للمخزن يعدّل</Button>
+              </div>
+              : <Button variant="primary" className="mt-4 w-full" disabled={!r.ok || busy || dayClosed(d.snap, date)} onClick={send}>{review ? 'ابعته تاني للموافقة' : 'ابعت لمدير المخزن يوافق'} ({fmt(total)} قطعة)</Button>}
             <Button className="mt-2 w-full" onClick={saveDraft} disabled={busy}><Save className="size-4" /> حفظ كمسودة</Button>
           </Card>
         </div>
@@ -472,7 +520,7 @@ function ShopActions({ d, doc }: { d: Derived; doc: Doc }) {
 /** A confirmed customer return can be opened again to correct it (a wrong mark, an exchange, an extra piece): it is undone and comes back as a draft. */
 function ReturnActions({ d, doc, onEdit }: { d: Derived; doc: Doc; onEdit: (draftId: string) => void }) {
   const act = useAct(); const [ask, setAsk] = useState(false); const [busy, setBusy] = useState(false);
-  if (doc.status !== 'done') return null;
+  if (doc.status !== 'done' || !approvesReturns()) return null;   // undoing a confirmed return moves stock: the approver's
   const closed = dayClosed(d.snap, doc.date);
   return (
     <div className="grid gap-3 rounded-xl border border-line bg-lav p-3">
