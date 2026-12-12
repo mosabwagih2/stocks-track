@@ -171,4 +171,5 @@ export async function pushOnThisDevice(): Promise<boolean> {
 
 export const fmtTime = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' }) : '—';
 export const fmtDateTime = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' }) : '—';
-export const fmtDur = (sec: number) => { const m = Math.round(sec / 60); return m < 60 ? `${m} د` : `${Math.floor(m / 60)} س ${m % 60} د`; };
+/** «2 س 32 د», kept right to left (an isolate) even inside a left-to-right number box, so the hours always come first */
+export const fmtDur = (sec: number) => { const m = Math.round(sec / 60); return `\u2067${m < 60 ? `${m} د` : `${Math.floor(m / 60)} س ${m % 60} د`}\u2069`; };
