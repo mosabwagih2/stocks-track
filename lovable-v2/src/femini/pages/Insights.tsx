@@ -177,6 +177,9 @@ export default function Insights() {
   const setParam = (k: string, v: string | null) => { const p = new URLSearchParams(sp); if (v === null) p.delete(k); else p.set(k, v); setSp(p, { replace: true }); };
   // which channels the summary counts (remembered in this browser); Amazon / noon only once the sales sheet answered
   const mk = useMarketData(); const mv = useMarketView(d, mk.data);
+  // the first day with anything to show (moves, pickups, Amazon / noon orders): «كل المدة» starts there
+  const first = useMemo(() => { if (!d) return undefined; let f = d.today; const see = (x?: string) => { if (x && x < f) f = x; };
+    for (const m of d.snap.moves) see(m.date); for (const p of d.snap.pickups) see(p.date); for (const l of mk.data?.lines ?? []) see(l.date); return f; }, [d, mk.data]);
   const [chanPick, setChanState] = useState<ChanPick>(() => { try { const v = localStorage.getItem('femini-insights-chan'); return (CHANS.some(([k]) => k === v) ? v : 'ALL') as ChanPick; } catch { return 'ALL'; } });
   const setChan = (v: ChanPick) => { setChanState(v); try { localStorage.setItem('femini-insights-chan', v); } catch { /* private mode */ } };
   // without the sales sheet Amazon / noon cannot be picked: the shop's channels stay
@@ -236,7 +239,7 @@ export default function Insights() {
           </Button>
         ))}
       </nav>
-      {range && <div className="ms-auto flex shrink-0 items-center max-sm:w-full max-sm:justify-center"><PeriodPicker value={range} today={d.today} onChange={setRange} /></div>}
+      {range && <div className="ms-auto flex shrink-0 items-center max-sm:w-full max-sm:justify-center"><PeriodPicker value={range} today={d.today} first={first} onChange={setRange} /></div>}
       </div>
 
       {sec === 'summary' && (
