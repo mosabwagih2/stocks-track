@@ -196,6 +196,9 @@
     -webkit-font-smoothing: antialiased;
   }
   h1, h2, h3 { text-wrap: balance; }
+  /* the page itself never scrolls sideways (only a wide table inside its own box does): a box that outgrows the screen is
+     cut at the edge instead of dragging the whole page with it. clip, not hidden: sticky headers keep working */
+  html, body { overflow-x: clip; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
   input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea {
     background: var(--surface);
