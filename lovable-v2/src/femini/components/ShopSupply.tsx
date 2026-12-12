@@ -49,7 +49,7 @@ export function ShopSupplyView({ d, from, to }: { d: Derived; from: string; to: 
       </div>
       {showMoney && noCost > 0 && <Alert tone="warn">{fmt(noCost)} قطعة من موديلات مالهاش سعر توريد متسجّل: محسوبة في القطع، ومش في الفلوس. سجّل سعر التوريد من الإعدادات ← «سعر التوريد».</Alert>}
 
-      <Card title="التوريد والمرتجع كل يوم" hint={`${unit === 'value' ? 'جنيه بسعر التوريد' : 'قطع'} · بتاريخ الورقة · اضغط على أي يوم لتفاصيله`} action={showMoney ? <span className="print:hidden"><Seg value={unit} onChange={setUnit} options={[['value', 'جنيه'], ['pieces', 'قطع']]} /></span> : undefined}>
+      <Card title="التوريد والمرتجع كل يوم" hint={`${unit === 'value' ? 'جنيه بسعر التوريد' : 'قطع'} · بتاريخ الورقة`} action={showMoney ? <span className="print:hidden"><Seg value={unit} onChange={setUnit} options={[['value', 'جنيه'], ['pieces', 'قطع']]} /></span> : undefined}>
         <TrendArea bars money={unit === 'value'} onPick={(k) => { const xs = r.docs.filter((x) => x.doc.date === k); if (xs.length === 1) setOpen(xs[0].doc.no); else setDay(k); }} data={r.days} series={unit === 'value'
           ? [{ key: 'outValue', name: 'توريد', color: C.accent }, { key: 'backValue', name: 'مرتجع', color: C.scrap }]
           : [{ key: 'out', name: 'توريد', color: C.accent }, { key: 'back', name: 'مرتجع', color: C.scrap }]} />
@@ -57,7 +57,7 @@ export function ShopSupplyView({ d, from, to }: { d: Derived; from: string; to: 
 
       <Deferred minHeight={900}><ShopMix d={d} from={from} to={to} onDocs={r.docs} onDoc={setOpen} /></Deferred>
 
-      <Card title={`التوريدات والمرتجعات (${fmt(list.length)})`} hint="الأحدث أول · اضغط على أي واحدة لتفاصيلها"
+      <Card title={`التوريدات والمرتجعات (${fmt(list.length)})`} hint="الأحدث أول"
         action={<span className="print:hidden"><Seg value={f} onChange={setF} options={[['all', 'الكل'], ['out', `توريد ${r.out.n}`], ['back', `مرتجع ${r.back.n}`]]} /></span>}>
         {!list.length ? <Empty>مفيش {f === 'back' ? 'مرتجع' : f === 'out' ? 'توريد' : 'توريد ولا مرتجع'} في الفترة دي.</Empty> : (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -167,8 +167,8 @@ function ShopMix({ d, from, to, onDocs, onDoc }: { d: Derived; from: string; to:
         </Card>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="باريتو: الموديلات الأكثر توريدًا" hint="قطع اتورّدت للمحل · اضغط على موديل لتفاصيله">{Object.keys(outBy).length ? <Pareto pull={outBy} onPick={(m) => openModel(m)} maxRows={5} /> : <Empty>مفيش توريد في الفترة دي.</Empty>}</Card>
-        <Card title="الأصناف الأكثر توريدًا" hint="مع المرتجع منها واللي جاهز دلوقتي في المخزن · اضغط على صنف لتفاصيله">
+        <Card title="باريتو: الموديلات الأكثر توريدًا" hint="قطع اتورّدت للمحل">{Object.keys(outBy).length ? <Pareto pull={outBy} onPick={(m) => openModel(m)} maxRows={5} /> : <Empty>مفيش توريد في الفترة دي.</Empty>}</Card>
+        <Card title="الأصناف الأكثر توريدًا" hint="مع المرتجع منها واللي جاهز دلوقتي في المخزن">
           <div className="overflow-auto rounded-xl border border-line bg-surface" style={{ maxHeight: '23rem' }}><table className="text-sm"><thead><tr>{['', 'الصنف', 'اتورّد', 'مرتجع', 'نسبة المرتجع', 'جاهز دلوقتي'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
             <tbody>{top.map((x, i) => { const rate = Math.round((x.back / x.out) * 100); return (
               <tr key={x.sku} className="cursor-pointer hover:bg-lav" onClick={() => setItem(x.sku)}><td className={td + ' w-10 font-mono text-muted'}>{i + 1}</td>
@@ -188,9 +188,9 @@ function ShopMix({ d, from, to, onDocs, onDoc }: { d: Derived; from: string; to:
         <p className="text-sm text-muted">المرتجعات اللي رجع منها قطع في الحالة دي. اضغط على أي واحدة لتفاصيلها.</p>
         <div className="grid gap-3 sm:grid-cols-2">{backDocs.map((x) => <DocCard key={x.doc.no} x={x} onOpen={() => onDoc(x.doc.no)} />)}</div>
       </Sheet>}
-      {grp && <ItemsDetail d={d} title={grp.title} hint="الأصناف في الفترة: اتورّد ومرتجع والجاهز دلوقتي. اضغط على صنف لتفاصيله." head={['اتورّد', 'مرتجع', 'نسبة المرتجع', 'جاهز دلوقتي']} rows={itemRows(grp.skus)} onItem={setItem} onClose={() => setGrp(null)} />}
+      {grp && <ItemsDetail d={d} title={grp.title} hint="الأصناف في الفترة: اتورّد ومرتجع والجاهز دلوقتي" head={['اتورّد', 'مرتجع', 'نسبة المرتجع', 'جاهز دلوقتي']} rows={itemRows(grp.skus)} onItem={setItem} onClose={() => setGrp(null)} />}
       {item && <ItemCard d={d} sku={item} onClose={() => setItem(null)} />}
-      {models.length > 0 && <Card title="خريطة التوريد: الموديل × المقاس" hint="قطع اتورّدت · قف على أي مربع تشوف ألوانه · اضغط عليه لتفاصيله"><Heatmap models={models} sizes={sizes} onPick={(m, z) => openModel(m, z)} value={(x, z) => cell[x][z] ?? 0} total={(x) => outBy[x] ?? 0} breakdown={(x, z) => Object.entries(byColor[`${x}|${z}`] ?? {}).sort((a, b) => b[1] - a[1]).map(([label, n]) => ({ label, n }))} /></Card>}
+      {models.length > 0 && <Card title="خريطة التوريد: الموديل × المقاس" hint="قطع اتورّدت · قف على مربع تشوف ألوانه"><Heatmap models={models} sizes={sizes} onPick={(m, z) => openModel(m, z)} value={(x, z) => cell[x][z] ?? 0} total={(x) => outBy[x] ?? 0} breakdown={(x, z) => Object.entries(byColor[`${x}|${z}`] ?? {}).sort((a, b) => b[1] - a[1]).map(([label, n]) => ({ label, n }))} /></Card>}
     </div>
   );
 }

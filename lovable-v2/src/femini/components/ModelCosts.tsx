@@ -18,7 +18,7 @@ export function ModelCosts() {
   const rows = Object.entries(d.snap.costs).sort((a, b) => a[0].localeCompare(b[0]));
   const ok = !!model && price !== '' && Number.isFinite(Number(price)) && Number(price) >= 0;
   return (
-    <Card title="سعر التوريد" hint="سعر القطعة لكل موديل · كل حساب بالفلوس من عدد القطع بيتعمل بيه">
+    <Card title="سعر التوريد" hint="سعر القطعة لكل موديل">
       {conflicts.length > 0 && <Alert tone="warn">الموديلات دي كان ليها رقمين مختلفين (تكلفة وسعر بيع)، والمستخدم دلوقتي هو التكلفة: {conflicts.map((c) => `${c.model}: تكلفة ${fmt(c.cost)}، بيع ${fmt(c.price)}`).join(' · ')}. لو عايز الرقم التاني، اختار الموديل واحفظه.</Alert>}
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="الموديل">

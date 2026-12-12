@@ -112,7 +112,7 @@ function SkuSheet({ d, sku, start, onClose }: { d: Derived; sku: Sku; start: Loc
         {LOCS.map((l) => <tr key={l}><td className={td}><Dot className={LOC_COLOR[l]} /> {LOC_AR[l]} <span className="text-xs text-muted">{LOC_HINT[l]}</span></td><td className={td + ' font-mono'}>{fmt(qty(b, sku.id, l))}</td></tr>)}
         <tr><td className={td}><b>إجمالي الكمية المملوكة</b></td><td className={td + ' font-mono font-semibold'}>{fmt(totalOwned(b, sku.id))}</td></tr>
       </tbody></table></TableWrap>
-      <Card title="النقل بين الحالات" hint="كل خطوة بتتسجل بعمليتها (تصنيف، إرسال للمصنع، استلام من المصنع، المفقود)">
+      <Card title="النقل بين الحالات" hint="كل خطوة بتتسجل بعمليتها">
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <Field label="من"><select value={from} onChange={(e) => setFrom(e.target.value as Loc)}>{LOCS.map((l) => <option key={l} value={l}>{LOC_AR[l]}</option>)}</select></Field>
           <Field label="إلى"><select value={stepI} onChange={(e) => setStepI(+e.target.value)}>{NEXT[from].map((x, i) => <option key={i} value={i}>{x.label}</option>)}</select></Field>
@@ -159,7 +159,7 @@ export default function Stock() {
   );
   return (
     <>
-      <PageHead title="المخزون" sub="متابعة الموديلات والأصناف ومستلزمات التغليف في مكان واحد." actionsClassName="flex w-full min-w-0 items-center gap-2">
+      <PageHead title="المخزون" sub="الموديلات والأصناف والمستلزمات." actionsClassName="flex w-full min-w-0 items-center gap-2">
         <div className="min-w-0 overflow-x-auto [&>div]:w-max [&_button]:whitespace-nowrap">
           <Seg value={view} onChange={setView} options={[['all', 'كل الموديلات'], ['supplies', 'المستلزمات'], ['map', 'خريطة المخزون']]} label="العرض" />
         </div>

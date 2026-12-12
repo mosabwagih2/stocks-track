@@ -212,7 +212,7 @@ export default function Insights() {
     .then(() => toast('تم تصدير ملف Excel'), () => toast('تعذّر التصدير', { tone: 'err' }));
   return (
     <>
-      <PageHead title="التحليلات" sub="قرارات مبنية على الطلب الفعلي وسجل الحركات — في مكان واحد.">
+      <PageHead title="التحليلات" sub="إيه اللي بيتباع، وإيه اللي هيخلص، وإيه اللي محتاج قرار.">
         {!d.velocityOK && <Pill tone="warn">بيانات {d.days} يوم فقط · السرعة تقديرية</Pill>}
         <div className="flex flex-wrap items-center gap-2 print:hidden">
           <Button onClick={doExcel}><FileSpreadsheet className="size-4" /> Excel</Button>
@@ -251,7 +251,7 @@ export default function Insights() {
           </div>
           {serverEdition && <OpsSummary />}
           <Trend cmp={trend ?? cmp} period={days} />
-          {d.open.some((o) => d.blocked.has(o.ref)) && <Block id="blocked" n={2} title="الأوردرات المتوقفة" hint="ناقص فيها صنف · اضغط على أي حاجة تفتح تفاصيلها"><Deferred minHeight={320}><Blocked d={d} /></Deferred></Block>}
+          {d.open.some((o) => d.blocked.has(o.ref)) && <Block id="blocked" n={2} title="الأوردرات المتوقفة" hint="ناقص فيها صنف"><Deferred minHeight={320}><Blocked d={d} /></Deferred></Block>}
           <Block id="demand" n={3} title="الطلب" hint={rangeLabel}><Deferred minHeight={600}><Demand d={d} st={st} /></Deferred></Block>
           <Block id="stock" n={4} title="المخزون" hint="الوضع دلوقتي"><Deferred minHeight={520}><StockPart d={d} st={st} /></Deferred></Block>
           <Block id="team" n={5} title="الفريق" hint="الشحن المسجّل لكل موظف"><Deferred minHeight={420}><Team d={d} st={st} range={range} /></Deferred></Block>
@@ -337,7 +337,7 @@ function InsightSheet({ d, st, kind, range, rates = shopRates(d), onClose }: { d
   }
   if (kind === 'low') {
     const xs = d.snap.skus.map((s) => { const r = qty(d.snap.balances, s.id, 'READY'); const v = rates.rate[s.id] ?? 0; return { s, r, v, c: v > 0 ? r / v : Infinity }; }).filter((x) => x.r > 0 && x.v > 0 && x.c < 3).sort((a, b) => a.c - b.c);
-    return <ItemsDetail d={d} title="أصناف تكفي أقل من 3 أيام" hint={`بسرعة السحب الحالية من كل القنوات${d.velocityOK ? '' : ' (تقديرية)'}، الأقل أول. قف بالماوس على أي رقم أو عنوان عشان تشوف اتحسب إزاي.`} head={[{ label: 'الجاهز', tip: READY_HOW }, { label: 'سحب في اليوم', tip: RATE_HOW }, { label: 'يكفي', tip: COVER_HOW }]} empty="مفيش أصناف قربت تخلص."
+    return <ItemsDetail d={d} title="أصناف تكفي أقل من 3 أيام" hint={`بسرعة السحب الحالية من كل القنوات${d.velocityOK ? '' : ' (تقديرية)'}، الأقل أول.`} head={[{ label: 'الجاهز', tip: READY_HOW }, { label: 'سحب في اليوم', tip: RATE_HOW }, { label: 'يكفي', tip: COVER_HOW }]} empty="مفيش أصناف قربت تخلص."
       rows={xs.map((x) => ({ sku: x.s.id, cells: [fmt(x.r), <RateCell key="v" t={rates.taken} sku={x.s.id} rate={x.v} />, <Tip key="c" tip={coverTip(x.r, x.v)}><Pill tone={x.c < 1 ? 'crit' : 'warn'}>{x.c < 1 ? 'أقل من يوم' : `${Math.floor(x.c)} يوم`}</Pill></Tip>] }))} onClose={onClose} />;
   }
   // team: every shipped order with who scanned it
@@ -376,8 +376,8 @@ function Blocked({ d }: { d: Derived }) {
   const ks = Object.entries(bv).sort((a, b) => b[1] - a[1]);
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-      <Card title={`الأوردرات المتوقفة (${fmt(bl.length)})`} hint="اضغط على أي أوردر يفتح"><TableWrap maxHeight="17rem"><table className="text-sm"><thead><tr>{['البوليصة', 'تاريخ البيك أب', 'قطع', 'الناقص فيه'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>{bl.map((o) => <tr key={o.ref} className="cursor-pointer hover:bg-lav" onClick={() => setOpenRef(o.ref)}><td className={td + ' font-mono text-accent'}>{o.ref}</td><td className={td + ' font-mono text-muted'}>{dmy(d.pickupDate.get(o.pickupId)) || '—'}</td><td className={td + ' font-mono'}>{o.lines.length}</td><td className={td}>{(d.blocked.get(o.ref) ?? []).map((x) => <span key={x.sku} className="m-0.5 inline-block"><Pill tone="crit">{skuLabel(d.skuMap, x.sku)} ×{x.short}</Pill></span>)}</td></tr>)}</tbody></table></TableWrap></Card>
-      <Card title="الأصناف اللي موقفاهم" hint="توفيرها يحرّك أوردرات أكتر · اضغط على صنف"><HBars maxRows={5} rows={ks.map(([s, n]) => ({ label: skuLabel(d.skuMap, s), value: n }))} color={C.scrap} unit="أوردر متوقف" onPick={(i) => setItem(ks[i][0])} /></Card>
+      <Card title={`الأوردرات المتوقفة (${fmt(bl.length)})`}><TableWrap maxHeight="17rem"><table className="text-sm"><thead><tr>{['البوليصة', 'تاريخ البيك أب', 'قطع', 'الناقص فيه'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>{bl.map((o) => <tr key={o.ref} className="cursor-pointer hover:bg-lav" onClick={() => setOpenRef(o.ref)}><td className={td + ' font-mono text-accent'}>{o.ref}</td><td className={td + ' font-mono text-muted'}>{dmy(d.pickupDate.get(o.pickupId)) || '—'}</td><td className={td + ' font-mono'}>{o.lines.length}</td><td className={td}>{(d.blocked.get(o.ref) ?? []).map((x) => <span key={x.sku} className="m-0.5 inline-block"><Pill tone="crit">{skuLabel(d.skuMap, x.sku)} ×{x.short}</Pill></span>)}</td></tr>)}</tbody></table></TableWrap></Card>
+      <Card title="الأصناف اللي موقفاهم" hint="توفيرها يحرّك أوردرات أكتر"><HBars maxRows={5} rows={ks.map(([s, n]) => ({ label: skuLabel(d.skuMap, s), value: n }))} color={C.scrap} unit="أوردر متوقف" onPick={(i) => setItem(ks[i][0])} /></Card>
       {openRef && <OrderSheet d={d} orderRef={openRef} onClose={() => setOpenRef(null)} onCancel={(c) => { setOpenRef(null); setCancelRef(c); }} />}
       {cancelRef && <CancelSheet d={d} initial={cancelRef} onClose={() => setCancelRef(null)} />}
       {item && <ItemCard d={d} sku={item} onClose={() => setItem(null)} />}
@@ -411,10 +411,10 @@ function Demand({ d, st }: { d: Derived; st: Stats }) {
   return (
     <div className="grid gap-4">
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <Card title="باريتو 80/20: الموديلات الأكثر طلبًا" hint={`${st.n80} موديل = 80% من الطلب · اضغط على موديل`}><Pareto pull={st.pull} limit={200} maxRows={5} onPick={setModel} /></Card>
+        <Card title="باريتو 80/20: الموديلات الأكثر طلبًا" hint={`${st.n80} موديل = 80% من الطلب`}><Pareto pull={st.pull} limit={200} maxRows={5} onPick={setModel} /></Card>
         <LineCard d={d} st={st} />
       </div>
-      <Card title="الأصناف الأكثر طلبًا" hint="مع الرصيد الجاهز ويكفي كام يوم · اضغط على صنف">
+      <Card title="الأصناف الأكثر طلبًا" hint="مع الرصيد الجاهز ويكفي كام يوم">
         <TableWrap maxHeight="19rem"><table className="text-sm"><thead><tr>{['', 'الصنف', 'مطلوب', 'طلب مفتوح', 'جاهز', 'يكفي'].map((h) => <th key={h} className={th}>{h === 'جاهز' ? <Tip tip={READY_HOW}>{h}</Tip> : h === 'يكفي' ? <Tip tip={COVER_HOW}>{h}</Tip> : h === 'مطلوب' ? <Tip tip="القطع اللي اتطلبت في الفترة المختارة من القنوات المختارة (فيندور بتاريخ البيك أب، المحل بتاريخ التوريد، أمازون ونون بيوم الطلب).">{h}</Tip> : h === 'طلب مفتوح' ? <Tip tip="قطع على أوردرات لسه ما اتشحنتش: أوردرات فيندور المفتوحة، وأمازون ونون اللي لسه ماخرجتش.">{h}</Tip> : h}</th>)}</tr></thead>
           <tbody>{st.hot.map((r, i) => { const k = d.skuMap.get(r.id); return (
             <tr key={r.id} className="cursor-pointer hover:bg-lav" onClick={() => setItem(r.id)}><td className={td + ' w-10 font-mono text-muted'}>{i + 1}</td>
@@ -422,7 +422,7 @@ function Demand({ d, st }: { d: Derived; st: Stats }) {
               <td className={td + ' font-mono font-semibold'}>{fmt(r.n)}</td><td className={td + ' font-mono'}>{fmt(r.open)}</td><td className={td + ' font-mono'}>{fmt(r.ready)}</td>
               <td className={td}>{r.cover === null ? <span className="text-muted">—</span> : <Tip tip={coverTip(r.ready, st.rate[r.id] ?? 0)}><Pill tone={r.cover < 7 ? 'crit' : r.cover < 14 ? 'warn' : 'good'}>{Math.floor(r.cover)} يوم</Pill></Tip>}</td></tr>); })}</tbody></table></TableWrap>
       </Card>
-      <Card title="خريطة الطلب: الموديل × المقاس" hint="أعلى 14 موديل · قف على أي مربع تشوف ألوانه"><Heatmap models={models} sizes={sizes} value={(x, z) => m[x][z] ?? 0} total={(x) => st.pull[x] ?? 0} breakdown={(x, z) => Object.entries(byColor[`${x}|${z}`] ?? {}).sort((p, q) => q[1] - p[1]).map(([label, n]) => ({ label, n }))} /></Card>
+      <Card title="خريطة الطلب: الموديل × المقاس" hint="أعلى 14 موديل"><Heatmap models={models} sizes={sizes} value={(x, z) => m[x][z] ?? 0} total={(x) => st.pull[x] ?? 0} breakdown={(x, z) => Object.entries(byColor[`${x}|${z}`] ?? {}).sort((p, q) => q[1] - p[1]).map(([label, n]) => ({ label, n }))} /></Card>
       {model && <ModelDetail d={d} st={st} model={model} view="demand" onClose={() => setModel(null)} />}
       {item && <ItemCard d={d} sku={item} onClose={() => setItem(null)} />}
     </div>
@@ -442,7 +442,7 @@ function StockPart({ d, st }: { d: Derived; st: Stats }) {
         <Card title="المخزون حسب الحالة"><StateDonut d={d} compact /></Card>
         <Card title="الأصناف حسب أيام التغطية" hint={d.velocityOK ? 'الجاهز يكفي كام يوم بسرعة السحب · اضغط على مجموعة' : 'تقديري'}><HBars rows={Object.entries(buckets).map(([k, v], i) => ({ label: k, value: v, color: tones[i] }))} unit="صنف" onPick={(i) => setBucket(Object.keys(buckets)[i])} /></Card>
       </div>
-      <Card title="أكبر الأصناف الراكدة" hint={`رصيد جاهز ما اتطلبش من ${STAGNANT_DAYS} يوم أو أكتر · ${fmt(st.dead.length)} صنف · اضغط على صنف`}>{st.dead.length ? <TableWrap maxHeight="19rem"><table className="text-sm"><thead><tr><th className={th}>الصنف</th><th className={th}>جاهز</th><th className={th}>آخر طلب</th></tr></thead><tbody>{st.dead.map((s) => <tr key={s.sku} className="cursor-pointer hover:bg-lav" onClick={() => setItem(s.sku)}><td className={td}>{skuLabel(d.skuMap, s.sku)}</td><td className={td + ' font-mono'}>{fmt(s.ready)}</td><td className={td + ' font-mono text-muted'}>{s.last || 'لم يُطلب'}</td></tr>)}</tbody></table></TableWrap> : <Empty>مفيش أصناف راكدة.</Empty>}</Card>
+      <Card title="أكبر الأصناف الراكدة" hint={`رصيد جاهز ما اتطلبش من ${STAGNANT_DAYS} يوم أو أكتر · ${fmt(st.dead.length)} صنف`}>{st.dead.length ? <TableWrap maxHeight="19rem"><table className="text-sm"><thead><tr><th className={th}>الصنف</th><th className={th}>جاهز</th><th className={th}>آخر طلب</th></tr></thead><tbody>{st.dead.map((s) => <tr key={s.sku} className="cursor-pointer hover:bg-lav" onClick={() => setItem(s.sku)}><td className={td}>{skuLabel(d.skuMap, s.sku)}</td><td className={td + ' font-mono'}>{fmt(s.ready)}</td><td className={td + ' font-mono text-muted'}>{s.last || 'لم يُطلب'}</td></tr>)}</tbody></table></TableWrap> : <Empty>مفيش أصناف راكدة.</Empty>}</Card>
       {bucket && <ItemsDetail d={d} title={`أصناف ${bucket === 'بدون طلب' ? 'بدون طلب' : `تكفي ${bucket}${/^\d/.test(bucket) ? ' يوم' : ''}`}`} hint="الجاهز يكفي كام يوم بسرعة السحب. الأقل أول." head={[{ label: 'الجاهز', tip: READY_HOW }, { label: 'سحب في اليوم', tip: RATE_HOW }, { label: 'يكفي', tip: COVER_HOW }]}
         rows={(members[bucket] ?? []).map((id) => { const r = qty(d.snap.balances, id, 'READY'); const v = st.rate[id] ?? 0; return { id, r, v, c: v ? r / v : Infinity }; }).sort((a, b) => a.c - b.c || b.r - a.r).map((x) => ({ sku: x.id, cells: [fmt(x.r), x.v ? <RateCell key="v" t={st.taken} sku={x.id} rate={x.v} /> : '—', Number.isFinite(x.c) ? <Tip key="c" tip={coverTip(x.r, x.v)}>{`${Math.floor(x.c)} يوم`}</Tip> : '—'] }))}
         onItem={setItem} onClose={() => setBucket(null)} />}

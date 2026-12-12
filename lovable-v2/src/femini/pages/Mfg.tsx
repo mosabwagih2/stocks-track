@@ -191,7 +191,7 @@ export default function Mfg() {
 
   return (
     <>
-      <PageHead title="التصنيع" sub="كل يوم بعد البيك أب السيستم بيعمل أوردر تصنيع لوحده ويحدّثه مع كل بيك أب أو إلغاء لحد ما المصنع يبدأ. اللي بيتسلّم من المصنع بيتخصم تلقائي، والمخزن بيتحدّث لحظة بلحظة.">
+      <PageHead title="التصنيع" sub="أوردر تصنيع بيتعمل لوحده كل يوم بعد البيك أب، ويتحدّث لحد ما المصنع يبدأ. اللي بيتسلّم بيتخصم منه لوحده.">
         {maker && preview && preview.lines.length > 0 && <Button variant="primary" onClick={make}>{today ? <><RefreshCw className="size-4" /> احسب أوردر النهارده تاني</> : <><Factory className="size-4" /> اعمل أوردر النهارده</>}</Button>}
         <Button onClick={() => window.print()} disabled={!orders.length}><Printer className="size-4" /> طباعة</Button>
       </PageHead>
@@ -200,7 +200,7 @@ export default function Mfg() {
         <Kpi label="أوردر النهارده" value={today ? <Tip tip="مجموع قطع أوردر تصنيع النهارده. بيتحسب تاني لوحده مع كل بيك أب أو إلغاء لحد ما المصنع يبدأ أو يوصل منه حاجة.">{fmt(p.sum[today.id]?.asked ?? 0)}</Tip> : '—'} sub={today ? `${fmt(today.lines.length)} صنف · ${MFG_STATUS_AR[today.status]}` : d.snap.pickups.some((x) => x.date === d.today) ? 'مفيش حاجة محتاجة تتصنع' : 'بيتعمل بعد بيك أب النهارده'} onClick={today ? () => { setTab('day'); setSel(today.id); } : undefined} />
         <Kpi label="فاضل عند المصنع" value={<Tip tip={H.owed}>{fmt(owedPcs)}</Tip>} sub={`قطعة في ${fmt(openOrders.length)} أوردر`} tone={owedPcs ? 'warn' : 'good'} onClick={() => setTab('owed')} />
         <Kpi label="اتسلّم من المصنع" value={<Tip tip={H.got}>{fmt(Object.values(p.sum).reduce((a, s) => a + s.got, 0))}</Tip>} sub="على أوردرات التصنيع كلها" />
-        {maker ? <Kpi label="الأيام" value={<Tip tip={`الحد الأدنى ${d.snap.plan.cover} يوم: القطعة اللي فاضل منها كده أو أقل بتتطلب. حد الاستكفاء ${d.snap.plan.target} يوم: بنطلب منها لحد ما تكفي كده. بيتغيّروا من كارت «أيام أوردر التصنيع».`}>{`${d.snap.plan.cover} / ${d.snap.plan.target}`}</Tip>} sub="الحد الأدنى / حد الاستكفاء (يوم)" />
+        {maker ? <Kpi label="الأيام" value={<Tip tip={`الحد الأدنى ${d.snap.plan.cover} يوم: القطعة اللي فاضل منها كده أو أقل بتتطلب. حد الاستكفاء ${d.snap.plan.target} يوم: بنطلب منها لحد ما تكفي كده. بيتغيّروا من كارت «أيام أوردر التصنيع».`}><span dir="rtl">{d.snap.plan.cover}<span className="text-muted"> / </span>{d.snap.plan.target}</span></Tip>} sub="الحد الأدنى / حد الاستكفاء (يوم)" />
           : <Kpi label="أوردرات مفتوحة" value={fmt(openOrders.length)} sub="لسه فيها قطع ما اتسلّمتش" />}
       </div>
 

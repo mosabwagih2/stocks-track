@@ -29,21 +29,21 @@ export function PlanCard({ mfg = false }: { /** on the production page: worded f
   const exDays = c !== null && t !== null && t > c ? c : Math.max(0, (c ?? 1) - 1);   // right at the minimum, unless that leaves nothing to order
   const ex = c !== null && t !== null && !bad ? { left: 4 * exDays, qty: 4 * t - 4 * exDays } : null;
   return (
-    <Card title={mfg ? 'أيام أوردر التصنيع' : 'النواقص والتصنيع'} hint="بيتحسب بسحب فيندور والمحل وأمازون ونون مع بعض">
+    <Card title={mfg ? 'أيام أوردر التصنيع' : 'النواقص والتصنيع'} hint="السحب = فيندور + المحل + أمازون ونون">
       <div className={mfg ? 'flex flex-wrap items-end gap-3' : 'grid gap-3 sm:grid-cols-2'}>
         <Field label="الحد الأدنى للقطعة (بالأيام)"><input type="text" inputMode="numeric" dir="ltr" value={cover} onChange={(e) => setCover(e.target.value)} /></Field>
         <Field label="حد الاستكفاء للقطعة (بالأيام)"><input type="text" inputMode="numeric" dir="ltr" value={target} onChange={(e) => setTarget(e.target.value)} /></Field>
         {mfg && <Button variant="primary" disabled={same || bad} onClick={save}>حفظ</Button>}
       </div>
-      {bad ? <p className="mt-2 text-xs text-crit">{why}</p> : same ? <p className="mt-2 text-xs text-muted">المحفوظ دلوقتي: الحد الأدنى {d.snap.plan.cover} يوم، وحد الاستكفاء {d.snap.plan.target} يوم.</p> : <p className="mt-2 text-xs text-warn">لسه ما اتحفظش: اضغط «حفظ».</p>}
+      {bad ? <p className="mt-2 text-xs text-crit">{why}</p> : !same ? <p className="mt-2 text-xs text-warn">لسه ما اتحفظش: اضغط «حفظ».</p> : null}
       <div className="mt-3 grid gap-1.5 rounded-xl bg-lav p-3 text-sm leading-relaxed text-ink">
         <span>• <b>الحد الأدنى</b>: لو القطعة فاضل منها {c ?? '…'} يوم سحب أو أقل، {mfg ? 'تتطلب من المصنع' : 'تبقى ناقصة وتتطلب من المصنع'}.</span>
         <span>• <b>حد الاستكفاء</b>: لما تتطلب، نطلب منها لحد ما تكفي {t ?? '…'} يوم.</span>
-        {ex && <span className="text-xs text-muted">مثال: قطعة بيتسحب منها 4 في اليوم وفاضل منها {ex.left} (تكفي {exDays} يوم، يعني {c} أو أقل) ← نطلب <b className="num text-ink">{ex.qty}</b> قطعة، فيبقى عندها {4 * t!} تكفي {t} يوم.</span>}
+        {ex && <span className="text-xs text-muted">مثال: بيتسحب منها 4 في اليوم وفاضل {ex.left} (تكفي {exDays} يوم) ← نطلب <b className="num text-ink">{ex.qty}</b> عشان تكفي {t} يوم.</span>}
       </div>
       <p className="mt-2 text-xs text-muted">{mfg
-        ? 'لو غيّرتهم، أوردر النهارده بيتحسب تاني لوحده لحد ما المصنع يبدأ.'
-        : 'الحد الأدنى بيأثر كمان على ألوان المخزون، و«على وشك النفاد» في صفحة اليوم، و«القطع اللي هتنقص» في أمازون ونون.'}</p>
+        ? 'التغيير بيعيد حساب أوردر النهارده لو المصنع لسه ما بدأش.'
+        : 'الحد الأدنى بيحدد كمان ألوان المخزون و«على وشك النفاد».'}</p>
       {!mfg && <Button className="mt-3" variant="primary" disabled={same || bad} onClick={save}>حفظ</Button>}
     </Card>
   );

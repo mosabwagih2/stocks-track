@@ -31,7 +31,7 @@ export default function Deliveries() {
   const shown = filter === 'all' ? all : all.filter((x) => x.status === filter);
   return (
     <div className="grid gap-4">
-      <PageHead title="توريدات المصنع" sub="المصنع بيكتب هو بعت إيه، والمخزن بيرد: استلم كله، جزء، أو ما استلمش. القطع بتدخل المخزن بس باللي اتستلم فعلاً.">
+      <PageHead title="توريدات المصنع" sub="المصنع بيكتب اللي بعته، والمخزن بيستلم. اللي اتستلم بس هو اللي بيدخل المخزون.">
         {canSend() && <Button onClick={() => setNewOpen(true)}><Plus className="size-4" /> توريد جديد</Button>}
       </PageHead>
       {!canSend() && canReceive() && <Alert tone="info">التوريد بيكتبه المصنع. إنت بتستلمه بس: اختار «استلمت كله» أو «جزئي» أو «ما استلمتش»، واكتب ملاحظة لو في حاجة.</Alert>}
