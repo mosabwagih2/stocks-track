@@ -9,7 +9,7 @@ import { VariantPicker } from '@/femini/components/VariantPicker';
 import { FileDrop } from '@/femini/components/FileDrop';
 import { DayLock } from '@/femini/components/DayLock';
 import { Spinner } from '@/femini/components/Spinner';
-import { LOCS, LOC_AR, TYPE_AR } from '@/femini/domain/constants';
+import { LOCS, LOC_AR, TYPE_AR, sortColors } from '@/femini/domain/constants';
 import { qty } from '@/femini/domain/ledger';
 import { findByCode, skuLabel } from '@/femini/domain/orders';
 import { addDays, dmy } from '@/femini/domain/dates';
@@ -134,7 +134,7 @@ function SwapLines({ d, lines, set }: { d: Derived; lines: OpLine[]; set: SetLin
   const models = useMemo(() => { const has = new Set(d.snap.skus.map((s) => s.model)); return d.modelOrder.filter((m) => has.has(m)); }, [d]);
   const [m, setM] = useState(models[0] ?? ''); const [c, setC] = useState(''); const [a, setA] = useState(''); const [b, setB] = useState(''); const [q, setQ] = useState(1);
   const ms = d.snap.skus.filter((s) => s.model === m);
-  const colors = [...new Set(ms.map((s) => s.color))]; const color = colors.includes(c) ? c : colors[0] ?? '';
+  const colors = sortColors([...new Set(ms.map((s) => s.color))]); const color = colors.includes(c) ? c : colors[0] ?? '';
   const sizes = ms.filter((s) => s.color === color).map((s) => s.size);
   const from = sizes.includes(a) ? a : sizes[0] ?? ''; const toSizes = sizes.filter((z) => z !== from); const to = toSizes.includes(b) ? b : toSizes[0] ?? '';
   const id = (z: string) => ms.find((s) => s.color === color && s.size === z)?.id;
