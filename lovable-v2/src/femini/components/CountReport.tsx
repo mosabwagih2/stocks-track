@@ -56,7 +56,7 @@ export function CountReport({ d }: { d: Derived }) {
           <Kpi label="عجز" value={showMoney ? <Egp v={r.less.value} /> : `${fmt(r.less.pieces)} قطعة`} sub={showMoney ? `${fmt(r.less.pieces)} قطعة في ${fmt(r.less.items)} صنف · الصافي ${net >= 0 ? '+' : '−'}${money(Math.abs(net))} جنيه` : `في ${fmt(r.less.items)} صنف`} tone={r.less.pieces ? 'crit' : 'good'} />
         </div>
 
-        <Card title={`كل مرة جرد (${fmt(r.counts.length)})`} hint="الأحدث أول · اضغط على أي جرد لتفاصيله صنف صنف">
+        <Card title={`كل مرة جرد (${fmt(r.counts.length)})`} hint="الأحدث أول">
           <TableWrap><table className="text-sm"><thead><tr>{['الرقم', 'التاريخ', 'سجّلها', 'الحالة', 'اتعدّ', 'مطابق', 'زيادة', 'عجز', ...(showMoney ? ['الصافي'] : [])].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
             <tbody>{r.counts.map((c) => (
               <tr key={c.doc.no} className="cursor-pointer hover:bg-lav" onClick={() => setOpen(c.doc.no)}>

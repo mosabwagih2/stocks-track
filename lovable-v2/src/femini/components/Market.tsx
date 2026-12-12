@@ -157,7 +157,7 @@ export function MarketView({ d, from, to }: { d: Derived; from: string; to: stri
         {v.noSize.length > 0 && <Alert className="mt-3">{v.noSize.length} سطر الكود بتاعه من غير مقاس (زي <span dir="ltr" className="font-mono">{v.noSize[0].sku}</span>)، مش داخلين في الحساب.</Alert>}
       </Card>
 
-      <Card title={`التركيبات المتأكدة (${fmt(recipes.length)})`} hint="اضغط على كود عشان تعدّله · ⚠ اتأكدت بعكس اسم المنتج على المنصة">
+      <Card title={`التركيبات المتأكدة (${fmt(recipes.length)})`} hint="⚠ = اتأكدت بعكس اسم المنتج على المنصة">
         {recipes.length ? <TableWrap maxHeight="22rem"><table className="text-sm"><thead><tr>{['الكود', 'القناة', 'القطع', 'أكدها', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>
           {recipes.map((r) => { const cur = r.versions.at(-1)!; return <tr key={r.id} className="cursor-pointer hover:bg-lav" onClick={() => setOpen({ ch: r.ch, family: r.family })}>
             <td className={td}><span dir="ltr" className="whitespace-nowrap font-mono">{r.family}</span> {cur.againstTitle && <span title="اتأكدت بعكس اسم المنتج"><Pill tone="warn">⚠</Pill></span>}</td>
@@ -225,7 +225,7 @@ function ReturnsCard({ d, returns }: { d: Derived; returns: ExpectedReturn[] }) 
   const [close, setClose] = useState<ExpectedReturn | null>(null);
   const [ch, setCh] = useState<Channel | 'ALL'>('ALL');
   const list = returns.filter((r) => ch === 'ALL' || r.ch === ch);
-  return <Card title={`مرتجعات متوقعة (${fmt(returns.length)})`} hint="بتتسجل بإيدك لما القطع توصل فعلًا · اضغط على المرتجع"
+  return <Card title={`مرتجعات متوقعة (${fmt(returns.length)})`} hint="بتتسجل بإيدك لما القطع توصل فعلًا"
     action={<div className="flex gap-1">{(['ALL', 'AMAZON', 'NOON'] as const).map((x) => <Button key={x} size="sm" variant={ch === x ? 'primary' : 'ghost'} onClick={() => setCh(x)}>{x === 'ALL' ? 'الكل' : MK_NAME[x]}</Button>)}</div>}>
     {list.length ? <TableWrap maxHeight="24rem"><table className="text-sm"><thead><tr>{['القناة', 'الأوردر', 'الكود', 'النوع', 'راجع', 'الحالة', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>
       {list.map((r) => <tr key={r.id} className="cursor-pointer hover:bg-lav" onClick={() => setOpen(r)}>

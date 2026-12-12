@@ -72,7 +72,7 @@ export default function Late() {
 
   return (
     <>
-      <PageHead title="أوردرات متأخرة" sub="أوردرات من بيك أب أيام فاتت ولسه ما اتشحنتش، الأقدم الأول. اضغط على أي أوردر تشوف تفاصيله.">
+      <PageHead title="أوردرات متأخرة" sub="أوردرات من أيام فاتت لسه ما اتشحنتش، الأقدم الأول.">
         <Button onClick={copy} disabled={!list.length}><Copy className="size-4" /> نسخ البوالص</Button>
         <Button onClick={() => window.print()} disabled={!list.length}><Printer className="size-4" /> طباعة</Button>
       </PageHead>
@@ -127,7 +127,7 @@ export default function Late() {
         </TableWrap></div>
         {list.length > n && <div className="mt-3 text-center print:hidden"><Button onClick={() => setN((x) => x + PAGE)}>عرض المزيد ({fmt(list.length - n)} متبقي)</Button></div>}
       </>}
-      {short && <ItemsDetail d={d} title="الأصناف الناقصة في الأوردرات المتأخرة" hint="دي اللي موقّفة الأوردرات المتأخرة. اضغط على صنف يفتح أوردراته." head={['جاهز', 'ناقص', 'أوردرات']} empty="مفيش أصناف ناقصة."
+      {short && <ItemsDetail d={d} title="الأصناف الناقصة في الأوردرات المتأخرة" hint="دي اللي موقّفة الأوردرات المتأخرة" head={['جاهز', 'ناقص', 'أوردرات']} empty="مفيش أصناف ناقصة."
         rows={shortRows.map(([s, e]) => ({ sku: s, cells: [fmt(qty(d.snap.balances, s, 'READY')), <b key="s" className="text-crit">{fmt(e.q)}</b>, fmt(e.n)] }))} onItem={setSkuOrd} onClose={() => setShort(false)} />}
       {skuOrd && <SkuOrders d={d} sku={skuOrd} onClose={() => setSkuOrd(null)} />}
       {orderRef && <OrderSheet d={d} orderRef={orderRef} onClose={() => setOrderRef(null)} onCancel={(c) => { setOrderRef(null); setCancel(c); }} />}

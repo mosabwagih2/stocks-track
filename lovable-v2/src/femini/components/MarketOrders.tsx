@@ -39,7 +39,7 @@ export function MarketOrdersCard({ d, recipes }: { d: Derived; recipes: Map<stri
   const list = useQuery({ queryKey: ['mk-orders', q.trim(), ch], queryFn: () => get<{ orders: Row[] }>(`/api/market/orders?limit=300&q=${encodeURIComponent(q.trim())}${ch === 'all' ? '' : `&ch=${ch}`}`), staleTime: 60_000 });
   const rows = list.data?.orders ?? [];
   return (
-    <Card title="كل أوردرات أمازون ونون" hint="متسجلة على السيرفر للأبد، حتى لو اختفت من الشيت · كل تغيير بيتسجل بوقته (كل 10 دقايق) · اضغط على أوردر تشوف قصته">
+    <Card title="كل أوردرات أمازون ونون" hint="كل أوردر بقصته، حتى لو اختفى من الشيت">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <span className="relative min-w-0 flex-1"><Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="رقم الأوردر أو الكود…" className="w-full ps-8" /></span>
         <Seg value={ch} onChange={setCh} label="القناة" options={[['all', 'الكل'], ['AMAZON', 'أمازون'], ['NOON', 'نون']]} />

@@ -52,7 +52,7 @@ export default function Ledger({ embedded = false }: { embedded?: boolean } = {}
   const types = [...new Set(d.snap.moves.map((m) => m.type))];
   return (
     <>
-      {embedded ? <p className="mb-3 text-sm text-muted">الأحداث وتتبّع الأصناف والأرشيف؛ الحركات المؤكدة ثابتة.</p> : <PageHead title="السجل" sub="الأحداث وتتبّع الأصناف والأرشيف؛ الحركات المؤكدة ثابتة." />}
+      {embedded ? <p className="mb-3 text-sm text-muted">كل اللي حصل في المخزن، وتتبّع أي صنف، والأرشيف.</p> : <PageHead title="السجل" sub="كل اللي حصل في المخزن، وتتبّع أي صنف، والأرشيف." />}
       <Tabs value={tab} onChange={setTab} tabs={[['events','اللي حصل'],['sku','تتبّع صنف'],['archive','المؤرشف']]} />
       {tab === 'archive' ? <div className="grid gap-3">
         {archivedPickups.map((x) => <ArchivedPickup key={x.pickup.id} x={x} d={d} who={who} dup={dupOf(x)} returned={x.orders.filter((o) => retRefs.has(o.ref)).length} onRestore={() => setRestore({ label: x.pickup.label, run: () => repo.restoreArchive('pickup', x.pickup.id) })} />)}

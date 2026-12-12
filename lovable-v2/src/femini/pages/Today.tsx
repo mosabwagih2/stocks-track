@@ -179,7 +179,7 @@ export default function Today() {
         {backupDue(d.snap.lastBackup) && <Alert tone="warn" className="flex flex-wrap items-center justify-between gap-2"><span>{d.snap.lastBackup ? 'مرّ أكثر من أسبوع على آخر نسخة احتياطية؛ حان وقت نسخة حديثة.' : 'لم تؤخذ نسخة احتياطية بعد؛ احمِ شغلك بنسخة الآن.'}</span><Button size="sm" onClick={()=>nav('/settings')}>النسخ الاحتياطي</Button></Alert>}
         {!historical && <MarketWaiting d={d} onOpen={() => nav('/insights?tab=market')} />}
         {dayClosed(d.snap,selected) && <Alert>اليوم مقفول؛ لا يمكن تسجيل عمليات بتاريخ هذا اليوم قبل فتحه من التقرير.</Alert>}
-        <Card title="تدفق اليوم" hint="فيندور: البيك أب هو الطلب والخصم بالإسكان. أمازون ونون: من شيت المبيعات، والخصم لما الشيت يقول إن الأوردر خرج.">
+        <Card title="تدفق اليوم" hint="فيندور بيتخصم بالإسكان، وأمازون ونون لما الشيت يقول إن الأوردر خرج.">
           {/* always there, also on a new day with no pickup yet: what is still waiting from earlier days */}
           <div className={cn('grid gap-3', total ? 'mb-4 grid-cols-2 md:grid-cols-5' : 'mb-2 grid-cols-1 sm:grid-cols-2 md:grid-cols-5')}>
             <Kpi label="متأخر من أيام سابقة" value={fmt(x.older.length)} sub={x.older.length ? `${fmt(x.pcs(x.older))} قطعة · من ${dmy(x.oldDay)}${x.olderBlk.length ? ` · ${x.olderBlk.length} متوقف` : ''}` : 'مفيش حاجة متأخرة'} tone={x.olderBlk.length ? 'crit' : x.older.length ? 'warn' : 'good'} onClick={x.older.length ? () => setFlow('older') : undefined}>{x.olderDays.length > 1 && <Sparkline data={x.olderDays.map((k) => x.olderBy[k])} labels={x.olderDays} color={C.scrap} />}</Kpi>

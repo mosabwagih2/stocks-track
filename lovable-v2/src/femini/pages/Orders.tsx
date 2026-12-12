@@ -87,7 +87,7 @@ export default function Orders() {
 
   return (
     <>
-      <PageHead title="الأوردرات" sub="البيك أب = الطلب. الشحن (بالإسكان) = ما خرج فعلًا. الفرق بينهما هو الأوردرات المتوقفة.">
+      <PageHead title="الأوردرات" sub="اللي اتطلب في البيك أب، واللي اتشحن فعلاً، واللي لسه واقف.">
         <Button variant="danger" onClick={() => setCancel('')}><XCircle className="size-4" /> إلغاء أوردر</Button>
         {seesCollections() && <Button onClick={() => setSettle(true)}><Upload className="size-4" /> رفع شيت التحصيل</Button>}
         <Button variant="primary" onClick={() => setUpload('pickup')}><Upload className="size-4" /> رفع بيك أب</Button>
@@ -170,9 +170,9 @@ export default function Orders() {
           {list.length > n && <div className="mt-3 text-center"><Button onClick={() => setN((x) => x + PAGE)}>عرض المزيد ({fmt(list.length - n)} متبقي)</Button></div>}
         </>
       )}
-      {card === 'items' && <ItemsDetail d={d} title="الأصناف المطلوبة" hint="كل الأصناف في الأوردرات المفتوحة. اضغط على صنف يفتح أوردراته." head={['مطلوب', 'جاهز', 'الفرق']}
+      {card === 'items' && <ItemsDetail d={d} title="الأصناف المطلوبة" hint="كل الأصناف في الأوردرات المفتوحة" head={['مطلوب', 'جاهز', 'الفرق']}
         rows={pick.slice().sort((x, y) => y.need - x.need).map((x) => ({ sku: x.sku, cells: [fmt(x.need), fmt(x.ready), x.ready >= x.need ? `متبقي ${fmt(x.ready - x.need)}` : <b key="s" className="text-crit">ناقص {fmt(x.need - x.ready)}</b>] }))} onItem={setSkuOrd} onClose={() => setCard(null)} />}
-      {card === 'short' && <ItemsDetail d={d} title="الأصناف الناقصة" hint="الجاهز أقل من المطلوب: دي اللي بتوقّف أوردرات. اضغط على صنف يفتح الأوردرات المتوقفة بسببه." head={['مطلوب', 'جاهز', 'ناقص']} empty="مفيش أصناف ناقصة."
+      {card === 'short' && <ItemsDetail d={d} title="الأصناف الناقصة" hint="الجاهز أقل من المطلوب، فبتوقّف أوردرات." head={['مطلوب', 'جاهز', 'ناقص']} empty="مفيش أصناف ناقصة."
         rows={pick.filter((x) => x.ready < x.need).sort((x, y) => (y.need - y.ready) - (x.need - x.ready)).map((x) => ({ sku: x.sku, cells: [fmt(x.need), fmt(x.ready), <b key="s" className="text-crit">{fmt(x.need - x.ready)}</b>] }))} onItem={setSkuOrd} onClose={() => setCard(null)} />}
       {card === 'pieces' && <OrdersDetail d={d} title="القطع المطلوبة (لم تُشحن)" hint="كل الأوردرات المفتوحة: المتوقفة والمستنية الشحن." orders={d.open} startTab="items" onClose={() => setCard(null)}
         chips={[{ id: 'wait', label: 'بانتظار الشحن', test: (o) => !d.blocked.has(o.ref) }, { id: 'blocked', label: 'متوقف', test: (o) => d.blocked.has(o.ref) }]}

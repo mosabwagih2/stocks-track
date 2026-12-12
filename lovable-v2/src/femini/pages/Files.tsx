@@ -145,7 +145,7 @@ export default function Files() {
   const piecesOf = (no: string) => d.snap.moves.filter((m) => m.doc === no).reduce((a, m) => a + m.qty, 0);
   return (
     <>
-      <PageHead title="الملفات" sub="اختار نوع الملفات. تعديل أي ملف وتنزيل الأصلي من نفس السطر، والكارت بيفتح التفاصيل." />
+      <PageHead title="الملفات" sub="كل الشيتات والصور اللي اترفعت." />
       {<div className="mb-3 flex flex-wrap items-center gap-2"><DateFilter value={range} today={d.today} onChange={setRange} />{range && <span className="text-xs text-muted">بتعرض الملفات اللي تاريخها في الفترة دي.</span>}</div>}
       <Tabs value={tab} onChange={setTab} tabs={[['pk', `ملفات البيك أب (${d.snap.pickups.length})`], ['sc', `ملفات الشحن (${ships.length})`], ...(settles.length ? [['st', `شيتات التسوية (${settles.length})`] as [FileTab, string]] : []), ['rt', `شيتات المرتجعات (${rets.length})`], ['ph', `صور المستندات (${rcv.length})`], ['hd', `صور الهولد (${holds.length})`], ['cx', `الإلغاءات (${cx.length})`]]} />
       {tab === 'st' && settles.length > 0 && <ul className="grid gap-2 sm:hidden">{settles.map((x) => { const f = d.snap.files.filter((y) => y.owner === x.id).at(-1); return <FileCard key={x.id} title={<span className="font-mono">{x.id}</span>} sub={x.source} meta={<><span>{dmy(x.date)}</span><span>{fmt(x.rows.length)} أوردر</span><span>توريد {fmt(x.totals.due)}</span><span>{x.by}</span></>} actions={f ? <Button size="sm" aria-label="تنزيل الأصلي" onClick={() => download(f)}><Download className="size-4" /></Button> : null} />; })}</ul>}
