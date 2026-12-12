@@ -1,3 +1,4 @@
+import { colorCmp, sortColors } from '@/femini/domain/constants';
 import type { Derived } from '@/femini/hooks/data';
 import type { Sku } from '@/femini/domain/types';
 import { qty } from '@/femini/domain/ledger';
@@ -18,7 +19,7 @@ export function stockRows(d: Derived): StockRow[] {
     ready: qty(b, s.id, 'READY'), lost: qty(b, s.id, 'LOST'), open: d.openAll[s.id] ?? 0 });
   const rows = [...d.snap.skus.map(row), ...d.snap.archivedSkus.map(row).filter((r) => r.ready || r.lost)];
   const rank = new Map(d.modelOrder.map((m, i) => [m, i]));
-  return rows.sort((a, b) => (rank.get(a.model) ?? 1e9) - (rank.get(b.model) ?? 1e9) || a.model.localeCompare(b.model) || a.color.localeCompare(b.color, 'ar') || sizeCmp(a.size, b.size));
+  return rows.sort((a, b) => (rank.get(a.model) ?? 1e9) - (rank.get(b.model) ?? 1e9) || a.model.localeCompare(b.model) || (colorCmp(a.color, b.color) || a.color.localeCompare(b.color, 'ar')) || sizeCmp(a.size, b.size));
 }
 
 /**
@@ -58,7 +59,7 @@ export async function stockExcel(d: Derived, at: string) {
   // 3) a line per model
   const models = [...new Set(rows.map((r) => r.model))].map((m) => rows.filter((r) => r.model === m));
   X.utils.book_append_sheet(wb, sheet('الجرد الفعلي · كل موديل', ['الموديل', 'اسم الموديل', 'الألوان', 'المقاسات', 'في المخزن', 'على أوردرات مفتوحة'],
-    models.map((g) => [g[0].model, g[0].name, [...new Set(g.map((r) => r.color))].join('، '), [...new Set(g.map((r) => r.size))].sort(sizeCmp).join(' · '), sum(g, (r) => r.ready), sum(g, (r) => r.open)]),
+    models.map((g) => [g[0].model, g[0].name, sortColors([...new Set(g.map((r) => r.color))]).join('، '), [...new Set(g.map((r) => r.size))].sort(sizeCmp).join(' · '), sum(g, (r) => r.ready), sum(g, (r) => r.open)]),
     ['الإجمالي', '', '', `${models.length} موديل`, sum(rows, (r) => r.ready), sum(rows, (r) => r.open)],
     [14, 18, 30, 30, 11, 16]), 'ملخص الموديلات');
 

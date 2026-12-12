@@ -13,7 +13,7 @@ import { ArchivedList, EditCatalogSheet, NewModelSheet } from '@/femini/componen
 import { Progressive } from '@/femini/components/Deferred';
 import { Heatmap } from '@/femini/components/charts';
 import { Spinner } from '@/femini/components/Spinner';
-import { LOCS, LOC_AR, LOC_COLOR, LOC_HINT } from '@/femini/domain/constants';
+import { LOCS, LOC_AR, LOC_COLOR, LOC_HINT, sortColors } from '@/femini/domain/constants';
 import { locTotal, qty, totalOwned } from '@/femini/domain/ledger';
 import { cellInfo, coverLabel } from '@/femini/domain/stock';
 import { NEXT } from '@/femini/domain/flow';
@@ -51,7 +51,7 @@ function CellLine({ num, word, text }: { num?: string; word?: string; text?: str
 
 function Matrix({ d, model, loc, onCell }: { d: Derived; model: string; loc: Loc; onCell: (s: Sku) => void }) {
   const skus = d.snap.skus.filter((s) => s.model === model);
-  const colors = [...new Set(skus.map((s) => s.color))]; const sizes = d.snap.sizes.filter((z) => skus.some((s) => s.size === z));
+  const colors = sortColors([...new Set(skus.map((s) => s.color))]); const sizes = d.snap.sizes.filter((z) => skus.some((s) => s.size === z));
   const by = new Map(skus.map((s) => [`${s.color}|${s.size}`, s]));
   return (
     <div className="overflow-x-auto rounded-xl border border-line p-2">

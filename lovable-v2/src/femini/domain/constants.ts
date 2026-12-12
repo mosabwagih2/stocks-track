@@ -26,3 +26,15 @@ export const lineBase = (m: string) => m.toUpperCase().replace(/^FC-/, '');
 /** The item-code prefix of a model: its code with anything the server does not allow in an item code (a space, in the old
  * model «PAN6 Bundle») turned into "_": «PAN6 Bundle» sizes are PAN6_Bundle-X1-FREE, PAN6_Bundle-X1-L. */
 export const skuPrefix = (model: string) => model.replace(/[^A-Za-z0-9_.-]/g, '_');
+
+/**
+ * The order colours are shown in (rows of the stock grid, pickers, the production order, the Excel files): black, red, grey,
+ * white, beige, then every other colour in the order it had before (the sort is stable). Display only: it never touches a
+ * code, a variant or what is saved. A colour is matched by its Arabic name (أ/إ/آ, ى and ة spelt either way) or its code.
+ */
+const COLOR_FIRST = [['اسود', 'BLK'], ['احمر', 'RED'], ['رمادي', 'GRY'], ['ابيض', 'WHT'], ['بيج', 'BEG']];
+const normColor = (c: string) => c.trim().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').toUpperCase();
+export const colorRank = (c: string): number => { const n = normColor(c); const i = COLOR_FIRST.findIndex((x) => x.some((y) => normColor(y) === n)); return i < 0 ? COLOR_FIRST.length : i; };
+export const colorCmp = (a: string, b: string): number => colorRank(a) - colorRank(b);
+/** a copy of `colors` in the shown order */
+export const sortColors = (colors: string[]): string[] => [...colors].sort(colorCmp);

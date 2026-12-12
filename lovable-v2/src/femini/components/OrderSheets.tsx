@@ -14,7 +14,7 @@ import { findByCode, need, skuLabel } from '@/femini/domain/orders';
 import { matchScans, parseCsv, parseScan, type ScanMatch, type ScanRow } from '@/femini/domain/scan';
 import { parsePickupRows, resolveModel, type ParsedOrder } from '@/femini/domain/pickup';
 import { qty } from '@/femini/domain/ledger';
-import { CHANNELS, channelName } from '@/femini/domain/constants';
+import { CHANNELS, channelName, sortColors } from '@/femini/domain/constants';
 import { fmt } from '@/femini/cn';
 import { addDays, cairoDay, timeCairo, dmy } from '@/femini/domain/dates';
 import { useAccountName } from '@/femini/data/account';
@@ -247,7 +247,7 @@ function LinkLines({ d, lines }: { d: Derived; lines: unknown[] }) {
     <>
       <ul className="mt-2 grid gap-2 text-sm">
         {[...by.values()].map((g) => {
-          const vs = [...g.variants.values()]; const colors = [...new Set(vs.map((v) => v.color))]; const sizes = [...new Set(vs.map((v) => v.size))];
+          const vs = [...g.variants.values()]; const colors = sortColors([...new Set(vs.map((v) => v.color))]); const sizes = [...new Set(vs.map((v) => v.size))];
           return (
             <li key={g.model ?? g.code} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-line bg-surface px-3 py-2.5">
               <span className="min-w-0 flex-1">

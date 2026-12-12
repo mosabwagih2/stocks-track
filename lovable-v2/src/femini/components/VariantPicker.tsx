@@ -4,7 +4,7 @@ import { Button, Field } from './ui';
 import type { Derived } from '@/femini/hooks/data';
 import type { Loc } from '@/femini/domain/types';
 import { qty } from '@/femini/domain/ledger';
-import { LOC_AR } from '@/femini/domain/constants';
+import { LOC_AR, sortColors } from '@/femini/domain/constants';
 import { Thumb } from './Thumb';
 
 /** model -> color -> size selectors (three separate fields, never a typed code) */
@@ -12,7 +12,7 @@ export function VariantPicker({ d, onAdd, from, pick, addLabel }: { d: Derived; 
   const models = d.modelOrder;
   const [model, setModel] = useState(models[0] ?? ''); const [color, setColor] = useState(''); const [size, setSize] = useState(''); const [q, setQ] = useState(1);
   const ms = useMemo(() => d.snap.skus.filter((s) => s.model === model), [d, model]);
-  const colors = useMemo(() => [...new Set(ms.map((s) => s.color))], [ms]);
+  const colors = useMemo(() => sortColors([...new Set(ms.map((s) => s.color))]), [ms]);
   const sizes = useMemo(() => d.snap.sizes.filter((z) => ms.some((s) => s.size === z)), [d, ms]);
   const c = colors.includes(color) ? color : colors[0] ?? ''; const z = sizes.includes(size) ? size : sizes[0] ?? '';
   const sku = ms.find((s) => s.color === c && s.size === z);

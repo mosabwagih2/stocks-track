@@ -1,3 +1,4 @@
+import { colorCmp, sortColors } from '@/femini/domain/constants';
 import { useMemo, useState } from 'react';
 import { Factory, FileSpreadsheet, LayoutGrid, Play, Printer, RefreshCw, Send, Lock, RotateCcw, Table2 } from 'lucide-react';
 import { useAct, useDerived, type Derived } from '@/femini/hooks/data';
@@ -36,7 +37,7 @@ const ageLabel = (n: number) => (n === 0 ? 'النهارده' : n === 1 ? 'ام�
 function ModelGrid({ d, model, cells, why, plan }: { d: Derived; model: string; cells: { sku: string; asked: number; got: number; why?: MfgOrder['lines'][number] }[]; why: boolean; plan: Plan | null }) {
   const skus = cells.map((c) => ({ ...c, k: d.skuMap.get(c.sku) }));
   const sizes = d.snap.sizes.filter((z) => skus.some((c) => c.k?.size === z)).concat([...new Set(skus.map((c) => c.k?.size ?? '?'))].filter((z) => !d.snap.sizes.includes(z)));
-  const colors = [...new Set(skus.map((c) => c.k?.color ?? '?'))];
+  const colors = sortColors([...new Set(skus.map((c) => c.k?.color ?? '?'))]);
   const colorAr = (c: string) => d.snap.colors.find((x) => x.code === c)?.ar ?? c;
   const at = (c: string, z: string) => skus.find((x) => x.k?.color === c && x.k?.size === z);
   const asked = cells.reduce((a, c) => a + c.asked, 0); const got = cells.reduce((a, c) => a + Math.min(c.asked, c.got), 0);
@@ -93,7 +94,7 @@ function rowsOf(d: Derived, groups: ReturnType<typeof byModel>, owedOnly: boolea
   return groups.flatMap((g) => g.cells.map((c) => {
     const k = d.skuMap.get(c.sku); const got = owedOnly ? 0 : Math.min(c.asked, c.got);
     return { sku: c.sku, model: g.model, color: colorAr(k?.color ?? '?'), size: k?.size ?? '?', stock: Math.max(0, d.snap.balances[c.sku]?.READY ?? 0), open: d.openAll[c.sku] ?? 0, asked: c.asked, got, left: c.asked - got, why: c.why };
-  }).sort((a, b) => a.color.localeCompare(b.color, 'ar') || zi(a.size) - zi(b.size)));
+  }).sort((a, b) => colorCmp(a.color, b.color) || a.color.localeCompare(b.color, 'ar') || zi(a.size) - zi(b.size)));
 }
 
 /** The production table: for each item, what is in stock now and what has to be made. */
