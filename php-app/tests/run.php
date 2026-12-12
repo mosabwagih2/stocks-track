@@ -642,10 +642,13 @@ UserRepository::create('boss', 'مدير التشغيل', 'manager', 'Mg3-Coral-
 $mgr = new Client($port);
 ok('the manager logs in', $mgr->login('boss', 'Mg3-Coral-Ridge-48') === 200);
 [$s, $jR] = $admin->call('GET', '/api/users');
-ok('the admin sees both roles: أدمن and مدير', ($jR['roles']['admin']['name'] ?? '') === 'أدمن' && ($jR['roles']['manager']['name'] ?? '') === 'مدير' && !in_array('*', $jR['roles']['manager']['perms'], true), $jR['roles']);
+ok('the admin sees both roles: أدمن and مدير', ($jR['roles']['admin']['name'] ?? '') === 'أدمن' && ($jR['roles']['manager']['name'] ?? '') === 'مدير' && !in_array('*', $jR['roles']['manager']['perms'], true) && !in_array('money', $jR['roles']['manager']['perms'], true) && in_array('settings', $jR['roles']['manager']['perms'], true), $jR['roles']);
 [$s, $jU] = $mgr->call('GET', '/api/users');
 ok('the manager manages users, but the admin\'s accounts and role are not there', $s === 200 && !isset($jU['roles']['admin']) && !in_array('admin', array_column($jU['users'], 'username'), true) && in_array('boss', array_column($jU['users'], 'username'), true), $jU);
+[$s, $j] = $admin->call('POST', '/api/sync/push', ['since' => $revNow(), 'meta' => ['costs' => ['BR2' => 120]]]);
+ok('the admin sets a supply price', $s === 200, $j);
 [$s, $jP] = $mgr->call('GET', '/api/sync/pull?since=0');
+ok('the manager gets no supply prices, settings or not', !isset($jP['meta']['costs']), array_keys($jP['meta'] ?? []));
 $roleOf = array_column($jP['users'], 'role', 'name');
 ok('in the app the admin is a manager to them, and the admin role is not listed', ($roleOf['المدير'] ?? '') === 'manager' && !isset($jP['roles']['admin']) && isset($jP['roles']['manager']), [$roleOf, array_keys($jP['roles'])]);
 ok('no collection sheets for the manager', $jP['coll']['settles'] === []);
@@ -661,6 +664,10 @@ ok('but makes the other accounts', $s === 201, $j);
 $nextId = (int)Database::value('SELECT COALESCE(MAX(id), 0) + 1 FROM moves');
 [$s, $j] = $mgr->call('POST', '/api/sync/push', ['since' => $revNow(), 'moves' => [mv($nextId, 'OPN', 'BR2-RED-L', 3, 'EXT_OPEN', 'READY')]]);
 ok('and enters an opening balance, like the admin', $s === 200, $j);
+[$s] = $mgr->call('POST', '/api/sync/push', ['since' => $revNow(), 'meta' => ['costs' => ['BR2' => 1]]]);
+ok('but cannot change a supply price (403)', $s === 403, $s);
+[$s, $jA] = $admin->call('GET', '/api/sync/pull?since=0');
+ok('the admin still gets them', ($jA['meta']['costs']['v']['BR2'] ?? $jA['meta']['costs']['BR2'] ?? null) == 120, $jA['meta']['costs'] ?? null);
 
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);

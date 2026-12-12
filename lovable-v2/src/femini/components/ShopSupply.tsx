@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { seesMoney } from '@/femini/access';
 import type { Derived } from '@/femini/hooks/data';
 import { shopFlow, shopMix, type ShopDoc } from '@/femini/domain/shop';
 import { lineOf } from '@/femini/domain/lines';
@@ -20,6 +21,8 @@ import type { ExportSheet } from '@/femini/insights-tools';
 
 const money = (n: number) => new Intl.NumberFormat('ar-EG-u-nu-latn', { maximumFractionDigits: 0 }).format(n);
 /** a money figure as a card value: the number, then «جنيه», in Arabic order */
+/** pieces as a card value, for whoever does not see money */
+const Pcs = ({ v }: { v: number }) => <span dir="rtl" className="inline-flex items-baseline gap-1.5"><span className="num">{fmt(v)}</span><span className="font-sans text-sm font-medium text-muted">قطعة</span></span>;
 const Egp = ({ v }: { v: number }) => <span dir="rtl" className="inline-flex items-baseline gap-1.5"><span className="num">{money(v)}</span><span className="font-sans text-sm font-medium text-muted">جنيه</span></span>;
 
 /**
@@ -31,7 +34,7 @@ export function ShopSupplyView({ d, from, to }: { d: Derived; from: string; to: 
   // the same number of days right before, for the change on the cards (as on the summary)
   const n = dayDiff(from, to) + 1; const pFrom = addDays(from, -n), pTo = addDays(from, -1);
   const p = useMemo(() => shopFlow(d.snap, pFrom, pTo), [d, pFrom, pTo]);
-  const [open, setOpen] = useState<string | null>(null); const [day, setDay] = useState<string | null>(null); const [kpi, setKpi] = useState<'all' | 'out' | 'back' | null>(null); const [f, setF] = useState<'all' | 'out' | 'back'>('all'); const [unit, setUnit] = useState<'value' | 'pieces'>('value');
+  const [open, setOpen] = useState<string | null>(null); const [day, setDay] = useState<string | null>(null); const [kpi, setKpi] = useState<'all' | 'out' | 'back' | null>(null); const [f, setF] = useState<'all' | 'out' | 'back'>('all'); const [unitPick, setUnit] = useState<'value' | 'pieces'>('value'); const showMoney = seesMoney(); const unit = showMoney ? unitPick : 'pieces';
   const openDoc = open ? d.snap.docs.find((x) => x.no === open) : undefined;
   const list = r.docs.filter((x) => f === 'all' || x.kind === f);
   const noCost = r.out.noCost + r.back.noCost;
@@ -40,13 +43,13 @@ export function ShopSupplyView({ d, from, to }: { d: Derived; from: string; to: 
   return (
     <div className="grid gap-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-        <Kpi label="اتورّد للمحل" value={<Egp v={r.out.value} />} sub={`${fmt(r.out.n)} توريدة · ${fmt(r.out.pieces)} قطعة`} onClick={() => setKpi('out')}><Delta cur={r.out.pieces} prev={p.out.pieces} unit="قطعة" /></Kpi>
-        <Kpi label="مرتجع من المحل" value={<Egp v={r.back.value} />} sub={`${fmt(r.back.n)} مرتجع · ${fmt(r.back.pieces)} قطعة${r.out.pieces ? ` · ${Math.round((r.back.pieces / r.out.pieces) * 100)}% من المورّد` : ''}`} tone={r.back.pieces ? 'warn' : undefined} onClick={() => setKpi('back')}><Delta cur={r.back.pieces} prev={p.back.pieces} unit="قطعة" upIsGood={false} /></Kpi>
-        <Kpi label="صافي اللي راح" value={<Egp v={net} />} sub={`${fmt(r.out.pieces - r.back.pieces)} قطعة في الفترة`} tone="good" onClick={() => setKpi('all')} />
+        <Kpi label="اتورّد للمحل" value={showMoney ? <Egp v={r.out.value} /> : <Pcs v={r.out.pieces} />} sub={`${fmt(r.out.n)} توريدة${showMoney ? ` · ${fmt(r.out.pieces)} قطعة` : ''}`} onClick={() => setKpi('out')}><Delta cur={r.out.pieces} prev={p.out.pieces} unit="قطعة" /></Kpi>
+        <Kpi label="مرتجع من المحل" value={showMoney ? <Egp v={r.back.value} /> : <Pcs v={r.back.pieces} />} sub={`${fmt(r.back.n)} مرتجع${showMoney ? ` · ${fmt(r.back.pieces)} قطعة` : ''}${r.out.pieces ? ` · ${Math.round((r.back.pieces / r.out.pieces) * 100)}% من المورّد` : ''}`} tone={r.back.pieces ? 'warn' : undefined} onClick={() => setKpi('back')}><Delta cur={r.back.pieces} prev={p.back.pieces} unit="قطعة" upIsGood={false} /></Kpi>
+        <Kpi label="صافي اللي راح" value={showMoney ? <Egp v={net} /> : <Pcs v={r.out.pieces - r.back.pieces} />} sub={showMoney ? `${fmt(r.out.pieces - r.back.pieces)} قطعة في الفترة` : 'في الفترة'} tone="good" onClick={() => setKpi('all')} />
       </div>
-      {noCost > 0 && <Alert tone="warn">{fmt(noCost)} قطعة من موديلات مالهاش سعر توريد متسجّل: محسوبة في القطع، ومش في الفلوس. سجّل سعر التوريد من الإعدادات ← «سعر التوريد».</Alert>}
+      {showMoney && noCost > 0 && <Alert tone="warn">{fmt(noCost)} قطعة من موديلات مالهاش سعر توريد متسجّل: محسوبة في القطع، ومش في الفلوس. سجّل سعر التوريد من الإعدادات ← «سعر التوريد».</Alert>}
 
-      <Card title="التوريد والمرتجع كل يوم" hint={`${unit === 'value' ? 'جنيه بسعر التوريد' : 'قطع'} · بتاريخ الورقة · اضغط على أي يوم لتفاصيله`} action={<span className="print:hidden"><Seg value={unit} onChange={setUnit} options={[['value', 'جنيه'], ['pieces', 'قطع']]} /></span>}>
+      <Card title="التوريد والمرتجع كل يوم" hint={`${unit === 'value' ? 'جنيه بسعر التوريد' : 'قطع'} · بتاريخ الورقة · اضغط على أي يوم لتفاصيله`} action={showMoney ? <span className="print:hidden"><Seg value={unit} onChange={setUnit} options={[['value', 'جنيه'], ['pieces', 'قطع']]} /></span> : undefined}>
         <TrendArea bars money={unit === 'value'} onPick={(k) => { const xs = r.docs.filter((x) => x.doc.date === k); if (xs.length === 1) setOpen(xs[0].doc.no); else setDay(k); }} data={r.days} series={unit === 'value'
           ? [{ key: 'outValue', name: 'توريد', color: C.accent }, { key: 'backValue', name: 'مرتجع', color: C.scrap }]
           : [{ key: 'out', name: 'توريد', color: C.accent }, { key: 'back', name: 'مرتجع', color: C.scrap }]} />
@@ -64,8 +67,8 @@ export function ShopSupplyView({ d, from, to }: { d: Derived; from: string; to: 
       </Card>
 
       {shops.length > 1 && <Card title="حسب المحل" hint="كل الوقت">
-        <TableWrap><table className="text-sm"><thead><tr>{['المحل', 'اتورّد', 'مرتجع', 'الصافي', 'الصافي بسعر التوريد'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
-          <tbody>{shops.map(([s, v]) => <tr key={s}><td className={td}>{s}</td><td className={td + ' font-mono tabular-nums'}>{fmt(v.out)}</td><td className={td + ' font-mono tabular-nums'}>{fmt(v.back)}</td><td className={td + ' font-mono tabular-nums font-semibold'}>{fmt(v.out - v.back)}</td><td className={td + ' font-mono tabular-nums'}>{money(v.outValue - v.backValue)}</td></tr>)}</tbody></table></TableWrap>
+        <TableWrap><table className="text-sm"><thead><tr>{['المحل', 'اتورّد', 'مرتجع', 'الصافي', ...(showMoney ? ['الصافي بسعر التوريد'] : [])].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+          <tbody>{shops.map(([s, v]) => <tr key={s}><td className={td}>{s}</td><td className={td + ' font-mono tabular-nums'}>{fmt(v.out)}</td><td className={td + ' font-mono tabular-nums'}>{fmt(v.back)}</td><td className={td + ' font-mono tabular-nums font-semibold'}>{fmt(v.out - v.back)}</td>{showMoney && <td className={td + ' font-mono tabular-nums'}>{money(v.outValue - v.backValue)}</td>}</tr>)}</tbody></table></TableWrap>
       </Card>}
 
       {kpi && !openDoc && <Sheet title={kpi === 'out' ? 'التوريدات في الفترة' : kpi === 'back' ? 'المرتجعات في الفترة' : 'التوريد والمرتجع في الفترة'} onClose={() => setKpi(null)} wide>
@@ -90,8 +93,9 @@ function DocCard({ x, onOpen }: { x: ShopDoc; onOpen: () => void }) {
         <b className="font-mono text-xs">{x.doc.no}</b>
         <span className="num ms-auto text-xs text-muted">{dmy(x.doc.date)}</span>
       </span>
-      <span className="flex items-baseline gap-1.5"><b className="num text-2xl leading-none font-semibold">{money(x.value)}</b><span className="text-xs text-muted">جنيه</span></span>
-      <span className="text-xs text-muted"><b className="num text-ink">{fmt(x.pieces)}</b> قطعة · {x.shop}{x.noCost ? ` · ${fmt(x.noCost)} قطعة من غير سعر توريد` : ''}</span>
+      {seesMoney() ? <><span className="flex items-baseline gap-1.5"><b className="num text-2xl leading-none font-semibold">{money(x.value)}</b><span className="text-xs text-muted">جنيه</span></span>
+      <span className="text-xs text-muted"><b className="num text-ink">{fmt(x.pieces)}</b> قطعة · {x.shop}{x.noCost ? ` · ${fmt(x.noCost)} قطعة من غير سعر توريد` : ''}</span></>
+        : <><span className="flex items-baseline gap-1.5"><b className="num text-2xl leading-none font-semibold">{fmt(x.pieces)}</b><span className="text-xs text-muted">قطعة</span></span><span className="text-xs text-muted">{x.shop}</span></>}
       {out
         ? <span className="text-xs">{delivered ? <Pill tone="good">اتسلّم</Pill> : <Pill tone="warn">لسه ما اتسلّمش</Pill>}</span>
         : <span className="flex flex-wrap gap-1.5 text-xs">{Object.entries(x.states).map(([loc, n]) => <span key={loc} className="rounded-full border border-line px-2 py-0.5">{LOC_AR[loc] ?? loc} <b className="num">{fmt(n)}</b></span>)}</span>}
@@ -109,7 +113,7 @@ export function shopSheets(d: Derived, from: string, to: string): ExportSheet[] 
       ['الإجمالي', '', '', '', '', '', '', ''],
       ['توريد', `${r.out.n} توريدة`, '', '', r.out.pieces, Math.round(r.out.value), r.out.noCost, ''],
       ['مرتجع', `${r.back.n} مرتجع`, '', '', r.back.pieces, Math.round(r.back.value), r.back.noCost, '']] },
-  ];
+  ].map((sh) => (seesMoney() || sh.name !== 'توريد المحل' ? sh : { ...sh, rows: sh.rows.map((row) => row.filter((_, i) => i !== 5 && i !== 6)) }));   // no money: pieces only
 }
 
 /** Change against the same number of days before (as on the summary). `upIsGood=false` where growth is bad. */

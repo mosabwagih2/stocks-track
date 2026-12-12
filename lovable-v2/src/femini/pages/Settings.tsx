@@ -1,4 +1,5 @@
 import { lazy, Suspense, useRef, useState } from 'react';
+import { seesMoney } from '@/femini/access';
 import { FileDrop } from '@/femini/components/FileDrop';
 import { Download, Upload } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -32,7 +33,7 @@ type STab = 'me' | 'users' | 'prices' | 'data' | 'ai';
 function ServerSettings() {
   const [sp, setSp] = useSearchParams();
   const admin = isAdminUser(); const users = canManageUsers();
-  const tabs: [STab, string][] = isFactoryOnly() ? [['me', 'حسابي والإشعارات']] : [['me', 'حسابي والإشعارات'], ...(users ? [['users', 'المستخدمين والصلاحيات'] as [STab, string]] : []), ['prices', 'سعر التوريد والنواقص'], ['data', 'النسخ الاحتياطية والسيرفر'], ...(admin ? [['ai', 'الذكاء الاصطناعي'] as [STab, string]] : [])];
+  const tabs: [STab, string][] = isFactoryOnly() ? [['me', 'حسابي والإشعارات']] : [['me', 'حسابي والإشعارات'], ...(users ? [['users', 'المستخدمين والصلاحيات'] as [STab, string]] : []), ['prices', seesMoney() ? 'سعر التوريد والنواقص' : 'النواقص والتصنيع'], ['data', 'النسخ الاحتياطية والسيرفر'], ...(admin ? [['ai', 'الذكاء الاصطناعي'] as [STab, string]] : [])];
   const want = sp.get('tab') as STab | null; const tab = tabs.some(([k]) => k === want) ? want! : 'me';
   const go = (t: STab) => { const p = new URLSearchParams(sp); p.set('tab', t); setSp(p, { replace: true }); };
   return (
@@ -41,7 +42,7 @@ function ServerSettings() {
       <Tabs value={tab} onChange={go} tabs={tabs} />
       {tab === 'me' && <div className="grid items-start gap-4 lg:grid-cols-2"><AccountCard /><div className="grid gap-4"><InstallCard /><TelegramCard admin={admin} /><PushCard /></div></div>}
       {tab === 'users' && <UsersCard isAdmin={admin} />}
-      {tab === 'prices' && <div className="grid items-start gap-4"><PlanCard /><ModelCosts /></div>}
+      {tab === 'prices' && <div className="grid items-start gap-4"><PlanCard />{seesMoney() && <ModelCosts />}</div>}
       {tab === 'data' && <div className="grid items-start gap-4 lg:grid-cols-2"><BackupCard canUsers={users} />{admin && <ServerCard />}{admin && <div className="lg:col-span-2"><RestoreCard /></div>}</div>}
       {tab === 'ai' && <div className="max-w-2xl"><AiCard /></div>}
     </>

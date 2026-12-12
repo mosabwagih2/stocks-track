@@ -1,5 +1,5 @@
 import { addDays, dayDiff, dmy, dmyText, plainText } from '@/femini/domain/dates';
-import { seesCollections } from '@/femini/access';
+import { seesCollections, seesMoney } from '@/femini/access';
 import { lineOf } from '@/femini/domain/lines';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AlertTriangle, CalendarCheck, ShoppingBag, ArrowDownRight, ArrowLeft, ArrowUpRight, BarChart3, Bell, FileDown, FileSpreadsheet, PackageX, Sparkles, Store, Truck, Wallet } from 'lucide-react';
@@ -52,7 +52,7 @@ const SECTIONS: { id: Sec; label: string; icon: typeof BarChart3 }[] = [
   { id: 'finance', label: 'قيمة المخزون', icon: FileSpreadsheet },
 ];
 /** the sections this person sees: collections and the day close are the admin's only */
-const secs = () => SECTIONS.filter((s) => seesCollections() || (s.id !== 'collect' && s.id !== 'whday'));
+const secs = () => SECTIONS.filter((s) => (seesCollections() || (s.id !== 'collect' && s.id !== 'whday')) && (seesMoney() || s.id !== 'finance'));
 /** The parts of the summary, in reading order. Risk, demand and team were tabs of their own: their old links open here. */
 type Part = 'trend' | 'blocked' | 'demand' | 'stock' | 'team';
 const PARTS: { id: Part; label: string }[] = [

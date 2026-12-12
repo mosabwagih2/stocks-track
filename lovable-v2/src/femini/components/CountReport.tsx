@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { seesMoney } from '@/femini/access';
 import { FileSpreadsheet } from 'lucide-react';
 import type { Derived } from '@/femini/hooks/data';
 import { countReport, type CountDoc } from '@/femini/domain/countReport';
@@ -28,7 +29,7 @@ export function CountReport({ d }: { d: Derived }) {
   const topLess = [...r.bySku].filter(([, e]) => e.less > 0).sort((a, b) => b[1].less - a[1].less).slice(0, 10);
   const topMore = [...r.bySku].filter(([, e]) => e.more > 0).sort((a, b) => b[1].more - a[1].more).slice(0, 10);
   const models = Object.entries(r.byModel).filter(([, x]) => x.more || x.less).sort((a, b) => b[1].less - a[1].less || b[1].more - a[1].more);
-  const net = r.more.value - r.less.value;
+  const net = r.more.value - r.less.value; const showMoney = seesMoney();
   const cur = r.counts.find((x) => x.doc.no === open);
   const excel = () => exportExcel({ section: 'تقرير الجرد', period: span === 'all' ? 'من أول جرد' : `آخر ${span} يوم`, filters: 'بدون', date: d.today }, [
     { name: 'مرات الجرد', rows: [['الرقم', 'التاريخ', 'سجّلها', 'الحالة', 'اتعدّ', 'مطابق', 'أصناف زادت', 'قطع زيادة', 'قيمة الزيادة', 'أصناف نقصت', 'قطع عجز', 'قيمة العجز', 'الصافي'],
@@ -51,19 +52,19 @@ export function CountReport({ d }: { d: Derived }) {
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <Kpi label="مرات الجرد" value={fmt(r.counts.length)} sub={`آخر جرد ${r.counts[0].doc.date} · ${fmt(r.items)} صنف اتعدّ`} />
           <Kpi label="مطابق" value={`${r.items ? Math.round((r.matched / r.items) * 100) : 0}%`} sub={`${fmt(r.matched)} صنف من ${fmt(r.items)}`} tone="good" />
-          <Kpi label="زيادة" value={<Egp v={r.more.value} />} sub={`${fmt(r.more.pieces)} قطعة في ${fmt(r.more.items)} صنف`} tone="warn" />
-          <Kpi label="عجز" value={<Egp v={r.less.value} />} sub={`${fmt(r.less.pieces)} قطعة في ${fmt(r.less.items)} صنف · الصافي ${net >= 0 ? '+' : '−'}${money(Math.abs(net))} جنيه`} tone={r.less.pieces ? 'crit' : 'good'} />
+          <Kpi label="زيادة" value={showMoney ? <Egp v={r.more.value} /> : `${fmt(r.more.pieces)} قطعة`} sub={showMoney ? `${fmt(r.more.pieces)} قطعة في ${fmt(r.more.items)} صنف` : `في ${fmt(r.more.items)} صنف`} tone="warn" />
+          <Kpi label="عجز" value={showMoney ? <Egp v={r.less.value} /> : `${fmt(r.less.pieces)} قطعة`} sub={showMoney ? `${fmt(r.less.pieces)} قطعة في ${fmt(r.less.items)} صنف · الصافي ${net >= 0 ? '+' : '−'}${money(Math.abs(net))} جنيه` : `في ${fmt(r.less.items)} صنف`} tone={r.less.pieces ? 'crit' : 'good'} />
         </div>
 
         <Card title={`كل مرة جرد (${fmt(r.counts.length)})`} hint="الأحدث أول · اضغط على أي جرد لتفاصيله صنف صنف">
-          <TableWrap><table className="text-sm"><thead><tr>{['الرقم', 'التاريخ', 'سجّلها', 'الحالة', 'اتعدّ', 'مطابق', 'زيادة', 'عجز', 'الصافي'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+          <TableWrap><table className="text-sm"><thead><tr>{['الرقم', 'التاريخ', 'سجّلها', 'الحالة', 'اتعدّ', 'مطابق', 'زيادة', 'عجز', ...(showMoney ? ['الصافي'] : [])].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
             <tbody>{r.counts.map((c) => (
               <tr key={c.doc.no} className="cursor-pointer hover:bg-lav" onClick={() => setOpen(c.doc.no)}>
                 <td className={td + ' font-mono text-accent'}>{c.doc.no}</td><td className={td + ' font-mono tabular-nums'}>{dmy(c.doc.date)}</td><td className={td}>{c.doc.by}</td><td className={td}>{LOC_AR[c.state] ?? c.state}</td>
                 <td className={td + ' font-mono tabular-nums'}>{fmt(c.items)}</td><td className={td + ' font-mono tabular-nums'}>{fmt(c.matched)}</td>
                 <td className={td}>{c.more.pieces ? <Pill tone="warn">+{fmt(c.more.pieces)} · {fmt(c.more.items)} صنف</Pill> : <span className="text-muted">—</span>}</td>
                 <td className={td}>{c.less.pieces ? <Pill tone="crit">−{fmt(c.less.pieces)} · {fmt(c.less.items)} صنف</Pill> : <span className="text-muted">—</span>}</td>
-                <td className={td + ' font-mono tabular-nums font-semibold'}>{money(c.more.value - c.less.value)}</td>
+                {showMoney && <td className={td + ' font-mono tabular-nums font-semibold'}>{money(c.more.value - c.less.value)}</td>}
               </tr>))}</tbody></table></TableWrap>
         </Card>
 
@@ -73,8 +74,8 @@ export function CountReport({ d }: { d: Derived }) {
         </div>
 
         {models.length > 0 && <Card title="حسب الموديل" hint="الموديلات اللي فيها فرق، الأكتر عجزًا أول">
-          <TableWrap><table className="text-sm"><thead><tr>{['الموديل', 'أصناف اتعدّت', 'زيادة', 'عجز', 'الصافي بسعر التوريد'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
-            <tbody>{models.map(([m, x]) => <tr key={m}><td className={td + ' font-mono font-semibold'}>{m}</td><td className={td + ' font-mono tabular-nums'}>{fmt(x.items)}</td><td className={td + ' font-mono tabular-nums'}>{x.more ? `+${fmt(x.more)}` : '—'}</td><td className={td + ' font-mono tabular-nums'}>{x.less ? `−${fmt(x.less)}` : '—'}</td><td className={cn(td, 'num font-semibold', x.value < 0 ? 'text-crit' : '')}>{money(x.value)}</td></tr>)}</tbody></table></TableWrap>
+          <TableWrap><table className="text-sm"><thead><tr>{['الموديل', 'أصناف اتعدّت', 'زيادة', 'عجز', ...(showMoney ? ['الصافي بسعر التوريد'] : [])].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+            <tbody>{models.map(([m, x]) => <tr key={m}><td className={td + ' font-mono font-semibold'}>{m}</td><td className={td + ' font-mono tabular-nums'}>{fmt(x.items)}</td><td className={td + ' font-mono tabular-nums'}>{x.more ? `+${fmt(x.more)}` : '—'}</td><td className={td + ' font-mono tabular-nums'}>{x.less ? `−${fmt(x.less)}` : '—'}</td>{showMoney && <td className={cn(td, 'num font-semibold', x.value < 0 ? 'text-crit' : '')}>{money(x.value)}</td>}</tr>)}</tbody></table></TableWrap>
         </Card>}
       </>}
       {cur && <CountSheet d={d} c={cur} cost={cost} onClose={() => setOpen(null)} />}
@@ -87,7 +88,7 @@ function CountSheet({ d, c, cost, onClose }: { d: Derived; c: CountDoc; cost: (s
   const rows = c.lines.filter((l) => f === 'all' || (f === 'less' ? l.diff < 0 : f === 'more' ? l.diff > 0 : l.diff === 0));
   return (
     <Sheet title={`جرد ${c.doc.no} · ${c.doc.date}`} onClose={onClose} wide>
-      <p className="text-sm text-muted">{LOC_AR[c.state] ?? c.state} · سجّله {c.doc.by} · اتعدّ {fmt(c.items)} صنف: {fmt(c.matched)} مطابق، {fmt(c.more.items)} زاد ({fmt(c.more.pieces)} قطعة · {money(c.more.value)} جنيه)، {fmt(c.less.items)} نقص ({fmt(c.less.pieces)} قطعة · {money(c.less.value)} جنيه).</p>
+      <p className="text-sm text-muted">{LOC_AR[c.state] ?? c.state} · سجّله {c.doc.by} · اتعدّ {fmt(c.items)} صنف: {fmt(c.matched)} مطابق، {fmt(c.more.items)} زاد ({fmt(c.more.pieces)} قطعة{seesMoney() && ` · ${money(c.more.value)} جنيه`})، {fmt(c.less.items)} نقص ({fmt(c.less.pieces)} قطعة{seesMoney() && ` · ${money(c.less.value)} جنيه`}).</p>
       <div className="flex flex-wrap gap-2">
         <Chip pressed={f === 'less'} onClick={() => setF('less')}>عجز · {fmt(c.less.items)}</Chip>
         <Chip pressed={f === 'more'} onClick={() => setF('more')}>زيادة · {fmt(c.more.items)}</Chip>
@@ -95,11 +96,11 @@ function CountSheet({ d, c, cost, onClose }: { d: Derived; c: CountDoc; cost: (s
         <Chip pressed={f === 'all'} onClick={() => setF('all')}>الكل · {fmt(c.items)}</Chip>
       </div>
       {!rows.length ? <Empty>مفيش أصناف هنا.</Empty> : (
-        <TableWrap className="max-h-[60vh]"><table className="text-sm"><thead><tr>{['الصنف', 'على السيستم', 'اتعدّ', 'الفرق', 'القيمة بسعر التوريد'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+        <TableWrap className="max-h-[60vh]"><table className="text-sm"><thead><tr>{['الصنف', 'على السيستم', 'اتعدّ', 'الفرق', ...(seesMoney() ? ['القيمة بسعر التوريد'] : [])].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
           <tbody>{rows.map((l) => <tr key={l.sku}>
             <td className={td}>{skuLabel(d.skuMap, l.sku)}</td><td className={td + ' font-mono tabular-nums'}>{l.system ?? '—'}</td><td className={td + ' font-mono tabular-nums'}>{l.counted ?? '—'}</td>
             <td className={td}>{l.diff === 0 ? <Pill tone="good">مطابق</Pill> : <Pill tone={l.diff < 0 ? 'crit' : 'warn'}>{signed(l.diff)}</Pill>}</td>
-            <td className={cn(td, 'num', l.diff < 0 && 'text-crit')}>{l.diff ? money(l.diff * cost(l.sku)) : '—'}</td></tr>)}</tbody></table></TableWrap>
+            {seesMoney() && <td className={cn(td, 'num', l.diff < 0 && 'text-crit')}>{l.diff ? money(l.diff * cost(l.sku)) : '—'}</td>}</tr>)}</tbody></table></TableWrap>
       )}
       <p className="text-[11px] text-muted">«على السيستم» = الرصيد وقت بداية الجرد. «الفرق» = اللي اتسجّل فعلًا في المخزون (لو الرصيد اتغيّر وانت بتعدّ، الفرق بيتحسب على الرصيد وقت التأكيد).</p>
     </Sheet>

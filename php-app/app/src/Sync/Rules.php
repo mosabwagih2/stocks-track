@@ -265,6 +265,9 @@ final class Rules
         if ($perm !== null) {
             $this->need($perm);
         }
+        if ($key === 'costs') {
+            $this->need('money');   // supply prices: who changes them must be able to see them
+        }
         if (in_array($key, Collections::COUNTERS, true)) {
             if (!is_int($new) || ($old !== null && $new < $old)) {
                 throw new HttpError(409, 'counter_back', "العداد $key ما ينفعش يرجع لورا.");

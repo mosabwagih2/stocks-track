@@ -132,6 +132,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
         if (key === 'lock') { const isAuto = typeof v === 'string' && v < today && String(old ?? '') <= v; if (!isAuto) need('close'); }
         else {
           if (META_PERM[key]) need(META_PERM[key]!);
+          if (key === 'costs') need('money');   // supply prices: who changes them must see them (Rules::checkMeta)
           if (COUNTERS.includes(key) && (!Number.isInteger(v) || (old !== null && (v as number) < old))) throw new HttpError(409, 'counter_back', `العداد ${key} ما ينفعش يرجع لورا.`);
           if (COUNTERS.includes(key) && (v as number) > (Number(old) || 0) + MAX_COUNTER_JUMP) throw new HttpError(422, 'counter_jump', `العداد ${key} قفز قفزة غير طبيعية.`);
           if (key === 'seq') for (const [p, n] of Object.entries((old ?? {}) as Row)) if (((v as Row)?.[p] ?? 0) < n) throw new HttpError(409, 'counter_back', 'ترقيم المستندات ما ينفعش يرجع لورا.');
@@ -174,8 +175,8 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
   function pull(since: number): PullResult {
     const coll: PullResult['coll'] = {};
     for (const [c, map] of Object.entries(rows)) coll[c] = c === 'settles' && !(user.role === 'admin' || user.perms.includes('*')) ? []   /* collections and the day close: the admin's alone */ : [...map.entries()].filter(([, x]) => x.rev > since).sort((a, b) => a[1].ord - b[1].ord).map(([k, x]) => ({ k, row: JSON.parse(x.payload), gone: x.gone }));
-    // costs are only sent to roles that may see money (or edit settings)
-    const seeMoney = user.role === 'admin' || ['money', 'settings'].some((p) => user.perms.includes(p));
+    // costs are only sent to roles that may see money (the settings alone never show it), as SyncService::pull
+    const seeMoney = user.role === 'admin' || user.perms.includes('money');
     const metaOut: PullResult['meta'] = {}; for (const [k, x] of meta) if (x.rev > since && (k !== 'costs' || seeMoney)) metaOut[k] = { v: JSON.parse(x.v) };
     return { rev, moves: moves.filter((m) => m.rev > since).map(({ rev: _r, ...m }) => m), coll, meta: metaOut };
   }
@@ -190,7 +191,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
     rev += 2; load(structuredClone(state), rev - 1);
     epoch = `e${rev}`; meta.set('epoch', { v: encode({ id: epoch }), rev });
   }
-  return { transport, pull, push, restore, files, get rev() { return rev; }, user, bootNow: (): Boot => ({ rev, csrf: 'x', user, files: [...files], epoch, state: { ...stateFromRows(), ...(user.role === 'admin' || user.perms.includes('*') ? {} : { settles: [] }) } }) };   // as Snapshot.php: the sheets are the admin's alone
+  return { transport, pull, push, restore, files, get rev() { return rev; }, user, bootNow: (): Boot => ({ rev, csrf: 'x', user, files: [...files], epoch, state: { ...stateFromRows(), ...(user.role === 'admin' || user.perms.includes('*') ? {} : { settles: [] }), ...(user.role === 'admin' || user.perms.includes('money') ? {} : { costs: {} }) } }) };   // as Snapshot.php: the sheets are the admin's alone, prices only with «money»
 
   /** the page boot as Snapshot.php builds it from the tables */
   function stateFromRows(): Row {

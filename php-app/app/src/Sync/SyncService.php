@@ -85,7 +85,7 @@ final class SyncService
             $out['coll'][$name] = $this->pullTable($def['table'], $since);
         }
         // Unit costs and prices are only for roles that may see money (or edit the settings): the browser hiding them is not enough.
-        $seeMoney = Permissions::canAny($this->user, ['money', 'settings']);
+        $seeMoney = Permissions::can($this->user, 'money');   // the settings alone never show money (supply prices)
         foreach (array_keys(Collections::ROWS) as $name) {
             if ($name === 'settles' && !Permissions::isAdmin($this->user)) {   // collections and the day close are the admin's alone
                 $out['coll'][$name] = [];
