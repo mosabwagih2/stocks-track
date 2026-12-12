@@ -690,5 +690,35 @@ ok('but cannot change a supply price (403)', $s === 403, $s);
 [$s, $jA] = $admin->call('GET', '/api/sync/pull?since=0');
 ok('the admin still gets them', ($jA['meta']['costs']['v']['BR2'] ?? $jA['meta']['costs']['BR2'] ?? null) == 120, $jA['meta']['costs'] ?? null);
 
+// ================= factory deliveries: the factory writes what it sent; the warehouse only answers it, once
+$admin->call('POST', '/api/users', ['username' => 'fac1', 'name' => 'المصنع', 'role' => 'factory', 'password' => 'Fac-Lantern-48']);
+$fac = new Client($port); $fac->login('fac1', 'Fac-Lantern-48');
+$fd = ['id' => 'FD-T-1', 'day' => date('Y-m-d'), 'at' => gmdate('c'), 'by' => 'المصنع', 'lines' => [['sku' => 'BR2-BLK-L', 'q' => 4]], 'note' => '', 'status' => 'sent', 'notes' => []];
+[$s] = $sup->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['fdel' => ['up' => [array_merge($fd, ['by' => $sup->userName])]]]]);
+ok('the warehouse cannot write a delivery (403)', $s === 403, $s);
+[$s, $j] = $fac->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['fdel' => ['up' => [$fd]]]]);
+ok('the factory writes what it sent', $s === 200, $j);
+[$s] = $fac->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['fdel' => ['up' => [array_merge($fd, ['status' => 'full', 'recv' => ['at' => gmdate('c'), 'by' => 'المصنع', 'lines' => $fd['lines'], 'doc' => null]])]]]]);
+ok('the factory cannot receive its own delivery (403)', $s === 403, $s);
+$nextId = (int)Database::value('SELECT COALESCE(MAX(id), 0) + 1 FROM moves');
+[$s, $j] = $sup->call('POST', '/api/sync/push', ['since' => $revNow(), 'moves' => [mv($nextId, 'RCV', 'BR2-BLK-L', 3, 'EXT_FACTORY', 'READY')], 'meta' => ['mid' => $nextId + 1]]);
+ok('a receipt that answers no delivery is refused (422)', $s === 422 && ($j['error'] ?? '') === 'no_delivery', $j);
+$sup->autoDoc = false;
+$rdoc = ['id' => 'auto-RCV-FD1', 'type' => 'RCV', 'status' => 'done', 'no' => 'RCV-FD1', 'date' => date('Y-m-d'), 'by' => $sup->userName, 'hdr' => ['ref' => 'FD-T-1', 'delivery' => 'FD-T-1', 'declared' => 4, 'sent' => 4], 'lines' => [['sku' => 'BR2-BLK-L', 'qty' => 3]], 'log' => [], 'nMoves' => 1];
+$m = mv($nextId, 'RCV', 'BR2-BLK-L', 3, 'EXT_FACTORY', 'READY'); $m['doc'] = 'RCV-FD1';
+$got = array_merge($fd, ['status' => 'partial', 'recv' => ['at' => gmdate('c'), 'by' => $sup->userName, 'lines' => [['sku' => 'BR2-BLK-L', 'q' => 3]], 'doc' => 'RCV-FD1'], 'notes' => [['at' => gmdate('c'), 'by' => $sup->userName, 'text' => 'ناقص قطعة']]]);
+[$s, $j] = $sup->call('POST', '/api/sync/push', ['since' => $revNow(), 'moves' => [$m], 'meta' => ['mid' => $nextId + 1], 'coll' => ['docs' => ['up' => [$rdoc]], 'fdel' => ['up' => [$got]]]]);
+ok('the warehouse receives part of it, and only that part moves', $s === 200, $j);
+$sup->autoDoc = true;
+[$s] = $sup->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['fdel' => ['up' => [array_merge($got, ['status' => 'full'])]]]]);
+ok('a delivery is answered once (409)', $s === 409, $s);
+[$s] = $fac->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['fdel' => ['up' => [array_merge($got, ['lines' => [['sku' => 'BR2-BLK-L', 'q' => 3]]])]]]]);
+ok('nor can the factory change what it sent once received (409)', $s === 409, $s);
+$reply = array_merge($got, ['notes' => array_merge($got['notes'], [['at' => gmdate('c'), 'by' => 'المصنع', 'text' => 'هتوصل بكرة']])]);
+[$s, $j] = $fac->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['fdel' => ['up' => [$reply]]]]);
+ok('the factory answers the note', $s === 200, $j);
+[$s] = $fac->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['fdel' => ['up' => [array_merge($reply, ['notes' => array_merge($reply['notes'], [['at' => gmdate('c'), 'by' => $sup->userName, 'text' => 'x']])])]]]]);
+ok('but never in someone else\'s name (403)', $s === 403, $s);
+
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);

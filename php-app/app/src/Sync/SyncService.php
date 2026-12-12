@@ -46,6 +46,8 @@ final class SyncService
             $ctx = new PushContext($rev, $since);
 
             $this->applyMoves((array)($req->moves ?? []), $rules, $ctx);
+            $fdel = (array)(((array)($req->coll ?? []))['fdel'] ?? []);
+            $rules->expectDeliveries(array_values(array_filter(array_map(static fn($r) => Collections::keyOf('fdel', json_decode((string)json_encode($r), true)), (array)($fdel['up'] ?? [])))));
             foreach ((array)($req->coll ?? []) as $name => $ops) {
                 if (!is_string($name) || !Collections::isCollection($name)) {
                     throw new HttpError(422, 'bad_collection', 'Unknown collection.');

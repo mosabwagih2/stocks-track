@@ -8,7 +8,7 @@ export type OpType = 'RCV' | 'RTN' | 'SRT' | 'SHP' | 'CLN' | 'FSD' | 'FRC' | 'CN
 export type OpGroup = 'in' | 'out' | 'internal' | 'control';
 
 export const OPS: { type: OpType; ar: string; grp: OpGroup; desc: string }[] = [
-  { type: 'RCV', ar: 'استلام توريد', grp: 'in', desc: 'قطع جت من المصنع بورقة موقّعة' },
+  { type: 'RCV', ar: 'توريدات المصنع', grp: 'in', desc: 'المصنع بيكتب اللي بعته، والمخزن يستلمه (كله، جزء، أو لأ)' },
   { type: 'RTN', ar: 'مرتجعات العملاء', grp: 'in', desc: 'اللي رجع من القنوات بالبوليصة: سليم، نضافة، هالك، والناقص مفقود' },
   { type: 'SRT', ar: 'مرتجع المحل', grp: 'in', desc: 'قطع راجعة من المحل بحالتها، وبتطلع إذن استلام للطباعة' },
   { type: 'SHP', ar: 'توريد للمحل', grp: 'out', desc: 'قطع للمحل، وبتطلع إذن تسليم للطباعة' },

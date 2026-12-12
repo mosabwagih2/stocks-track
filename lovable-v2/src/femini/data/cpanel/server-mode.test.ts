@@ -37,7 +37,9 @@ describe('server edition', () => {
     await r.catalogNewModel({ code: 'FC-PAN6-Bundle', exact: true, name: 'بانتي', colors: ['احمر'], sizes: ['L'], minAlert: 0 }); await check(srv, r);
     const sku = (await r.snapshot()).skus.find((k) => k.model === 'FC-PAN6-Bundle')!.id;
     expect(sku).toMatch(/^FC-PAN6-Bundle-.+-L$/);
-    await r.postOp({ type: 'RCV', date: T, hdr: { ref: 'E1', declared: 5 }, lines: [{ sku, q: 5 }], photo: photo() }); await check(srv, r);
+    await expect(r.postOp({ type: 'RCV', date: T, hdr: { ref: 'E1', declared: 5 }, lines: [{ sku, q: 5 }], photo: photo() })).rejects.toThrow();   // no receipt without a factory delivery
+    const fd = await r.sendDelivery({ lines: [{ sku, q: 5 }] }); await check(srv, r);
+    await r.receiveDelivery({ id: fd, kind: 'full', photo: photo() }); await check(srv, r);
     const fresh = toLovable(mirrorFromBoot(srv.bootNow()));
     expect(fresh.cat.skus.some((k) => k.id === sku && k.model === 'FC-PAN6-Bundle')).toBe(true);   // the catalog came back from the server with the exact code
     expect((await r.snapshot()).balances[sku]?.READY).toBe(5);
@@ -47,11 +49,13 @@ describe('server edition', () => {
     const srv = createFakeServer(boot(), ADMIN); setActor(ADMIN.name);
     const r = createMemoryRepo(createServerBackend(srv.bootNow(), srv.transport));
     await r.snapshot(); await check(srv, r);
-    const { doc } = await r.postOp({ type: 'RCV', date: T, hdr: { ref: 'غلط', declared: 7 }, lines: [{ sku: skus[0], q: 4 }, { sku: skus[1], q: 3 }], photo: photo() }); await check(srv, r);
+    const fd = await r.sendDelivery({ lines: [{ sku: skus[0], q: 4 }, { sku: skus[1], q: 3 }] });
+    const doc = (await r.receiveDelivery({ id: fd, kind: 'full', photo: photo() })).doc!; await check(srv, r);
     expect((await r.snapshot()).balances[skus[0]]?.READY).toBe(24);
     await r.reverseReceive(doc); await check(srv, r);
     const fresh = toLovable(mirrorFromBoot(srv.bootNow()));
     expect(fresh.docs.find((d) => d.no === doc)?.status).toBe('reversed');
+    expect(fresh.fdel?.find((x) => x.id === fd)?.status).toBe('sent');   // the delivery waits for the warehouse again
     expect((await r.snapshot()).balances[skus[0]]?.READY).toBe(20); expect((await r.snapshot()).balances[skus[1]]?.READY).toBe(20);
   });
 

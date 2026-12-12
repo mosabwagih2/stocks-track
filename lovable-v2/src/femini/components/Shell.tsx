@@ -4,7 +4,7 @@ import { Notifications } from '@/femini/components/Notifications';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { whenIdle } from '@/femini/components/Deferred';
-import { AlarmClock, BarChart3, Boxes, Factory, ClipboardList, FileText, Package, ReceiptText, History, Search, Settings as Cog, LayoutGrid, Menu, PanelRightClose, PanelRightOpen, UserCheck, X } from 'lucide-react';
+import { AlarmClock, BarChart3, Boxes, Factory, ClipboardList, FileText, Package, ReceiptText, History, Truck, Search, Settings as Cog, LayoutGrid, Menu, PanelRightClose, PanelRightOpen, UserCheck, X } from 'lucide-react';
 import { serverEdition } from '@/femini/data';
 import { can } from '@/femini/data/cpanel/ops';
 import { CommandPalette, openPalette } from '@/femini/components/CommandPalette';
@@ -24,6 +24,7 @@ const NAV = [
   { to: '/', label: 'اليوم', icon: LayoutGrid },
   { to: '/stock', label: 'المخزون', icon: Boxes },
   { to: '/operations', label: 'العمليات', icon: ClipboardList },
+  { to: '/deliveries', label: 'توريدات المصنع', icon: Truck },
   { to: '/insights', label: 'التحليلات', icon: BarChart3 },
   { to: '/orders', label: 'الأوردرات', icon: Package },
   { to: '/files', label: 'الملفات', icon: FileText },
@@ -42,7 +43,8 @@ const ACTIVITY_NAV = { to: '/activity', label: 'سجل النشاط', icon: Hist
 type NavItem = { to: string; label: string; icon: typeof TEAM_NAV.icon };
 /** an account that holds only the factory's permission (role «المصنع») */
 const factoryOnly = isFactoryOnly();
-const MENU: NavItem[] = factoryOnly ? [MFG_NAV] : serverEdition ? NAV.flatMap((n): NavItem[] => (n.to === '/files' ? [TEAM_NAV, n] : n.to === '/' ? [n, LATE_NAV] : n.to === '/operations' ? [n, MFG_NAV] : n.to === '/ledger' ? [n, ...(can('team') ? [ACTIVITY_NAV] : [])] : [n])) : [...NAV];
+const DELIVERIES_NAV = { to: '/deliveries', label: 'توريدات المصنع', icon: Truck } as const;
+const MENU: NavItem[] = factoryOnly ? [MFG_NAV, DELIVERIES_NAV] : serverEdition ? NAV.flatMap((n): NavItem[] => (n.to === '/files' ? [TEAM_NAV, n] : n.to === '/' ? [n, LATE_NAV] : n.to === '/operations' ? [n, MFG_NAV] : n.to === '/ledger' ? [n, ...(can('team') ? [ACTIVITY_NAV] : [])] : [n])) : [...NAV];
 
 export default function Shell({ children }: { children: ReactNode }) {
   useEffect(() => startAccount(), []);   // the signed-in account's name is who did each operation
@@ -71,7 +73,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   const setMini = (v: boolean) => { setMiniState(v); try { localStorage.setItem('femini-rail', v ? 'mini' : 'full'); } catch { /* private mode */ } };
   useEffect(() => setMenu(false), [path]);   // a choice in the phone menu closes it
   const routerNav = useRouter();
-  useEffect(() => { if (factoryOnly && path !== '/mfg' && path !== '/settings') void routerNav.navigate({ to: '/mfg' as never }); }, [path, routerNav]);   // the factory sees only its page (and its own account in Settings)
+  useEffect(() => { if (factoryOnly && path !== '/mfg' && path !== '/deliveries' && path !== '/settings') void routerNav.navigate({ to: '/mfg' as never }); }, [path, routerNav]);   // the factory sees only its page (and its own account in Settings)
   const current = MENU.find((n) => (n.to === '/' ? path === '/' : path.startsWith(n.to)));
   const router = useRouter();
   // Like the original app (all views ready in one page): preload every section's code once the app is idle,
@@ -98,6 +100,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     badge['/orders'] = d.blocked.size;
     if (serverEdition && approvesReturns()) badge['/operations'] = (d.snap.drafts ?? []).filter((x) => x.type === 'RTN' && (x.hdr.review as { state?: string } | undefined)?.state === 'pending').length;   // returns waiting for approval
     badge['/late'] = d.late.length;
+    if (!serverEdition || can('receive')) badge['/deliveries'] = (d.snap.deliveries ?? []).filter((x) => x.status === 'sent').length;   // deliveries waiting to be received
     if (serverEdition) badge['/mfg'] = d.snap.mfg.some((o) => o.id === mfgId(d.today) && o.status === 'new') ? 1 : 0;   // today's order, not started yet
     badge['/stock'] = d.snap.skus.filter((s) => qty(d.snap.balances, s.id, 'READY') < 0).length;
   }

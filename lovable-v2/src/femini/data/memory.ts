@@ -20,6 +20,7 @@ import type { Backend } from './cpanel/backend';
 import type { OriginalFile, DayClose } from '@/femini/domain/types';
 import { dayReport } from '@/femini/domain/reports';
 import { COVER_DEFAULT, mfgId, TARGET_DEFAULT, type MfgOrder } from '@/femini/domain/mfg';
+import { pcs, receivedLines, type FactoryDelivery } from '@/femini/domain/delivery';
 import { freeFold, isFreeSize, sizeCode, validSkuId } from '@/femini/domain/freeSize';
 
 interface Catalog { skus: Sku[]; models: Model[]; archived: Record<string, true | { by: string; at: string }>; names: Record<string, string>; colors: { code: string; ar: string }[]; sizes: string[]}
@@ -28,6 +29,8 @@ export interface State {
   images: Record<string, string | null>; cat: Catalog; drafts?: OpDraft[]; shops?: string[]; files?: OriginalFile[]; archivedPickups?: { pickup: Pickup; orders: Order[]; by?: string; at?: string }[]; archivedDrafts?: OpDraft[]; closes?: DayClose[]; autoClose?: boolean; lastBackup?: string; holds?: Hold[]; settles?: Settlement[]; recipes?: Recipe[]; mkposts?: MkPost[];
   /** production orders (أوردرات التصنيع), one a day: domain/mfg.ts */
   mfg?: MfgOrder[];
+  /** factory deliveries (توريدات المصنع): domain/delivery.ts */
+  fdel?: FactoryDelivery[];
   /** shortage planning: a piece is short when it lasts fewer than `cover` days; make enough for `target` days */
   plan?: { cover: number; target: number };
   /** server edition only: every day up to this date is closed (the server's single lock), and the next document id */
@@ -193,7 +196,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const colors = [...seed.colors, ...S.cat.colors];
       // copies, so React Query's structural sharing can see in-place edits of the demo state
       const c = structuredClone({ drafts: S.drafts ?? [], shops: S.shops ?? [], pickups: S.pickups, orders: S.orders, supplies: S.supplies, supplyLog: S.log, docs: S.docs, moves: S.moves.slice().reverse() });
-      const snap: Snapshot = { today: cairoToday(), models, archivedModels, skus, archivedSkus, archivedSkuBy, balances: bal(), ...c, colors, sizes, files: structuredClone(S.files ?? []), archivedPickups: structuredClone(S.archivedPickups ?? []), archivedDrafts: structuredClone(S.archivedDrafts ?? []), holds: structuredClone(S.holds ?? []), settles: (S.settles ?? []).map((x) => supplyOnly(structuredClone(x))), recipes: structuredClone(S.recipes ?? []), mkposts: structuredClone(S.mkposts ?? []), mfg: structuredClone(S.mfg ?? []), plan: { cover: S.plan?.cover ?? COVER_DEFAULT, target: S.plan?.target ?? TARGET_DEFAULT }, closes: structuredClone(S.closes ?? []), autoClose: S.autoClose ?? true, lastBackup: S.lastBackup ?? null, costs: structuredClone(S.costs??{}), ...(backend ? { lock: S.lock ?? '' } : {}) };
+      const snap: Snapshot = { today: cairoToday(), models, archivedModels, skus, archivedSkus, archivedSkuBy, balances: bal(), ...c, colors, sizes, files: structuredClone(S.files ?? []), archivedPickups: structuredClone(S.archivedPickups ?? []), archivedDrafts: structuredClone(S.archivedDrafts ?? []), holds: structuredClone(S.holds ?? []), settles: (S.settles ?? []).map((x) => supplyOnly(structuredClone(x))), recipes: structuredClone(S.recipes ?? []), mkposts: structuredClone(S.mkposts ?? []), mfg: structuredClone(S.mfg ?? []), deliveries: structuredClone(S.fdel ?? []), plan: { cover: S.plan?.cover ?? COVER_DEFAULT, target: S.plan?.target ?? TARGET_DEFAULT }, closes: structuredClone(S.closes ?? []), autoClose: S.autoClose ?? true, lastBackup: S.lastBackup ?? null, costs: structuredClone(S.costs??{}), ...(backend ? { lock: S.lock ?? '' } : {}) };
       cached = { stamp: at, today: snap.today, snap }; return snap;
     },
     async importPickup(i) {
@@ -271,6 +274,54 @@ export function createMemoryRepo(backend?: Backend): Repo {
      * zero and no other day changes) and the document is marked reversed; it stays in the ledger. Needs that day open, and the
      * pieces still in stock (a piece already shipped or moved on cannot be taken back).
      */
+    /** The factory writes what it sent (توريدات المصنع); nothing moves until the warehouse receives it. */
+    async sendDelivery({ lines: raw, note }) {
+      guard();
+      const lines = pieces(raw.map((l) => ({ sku: l.sku, qty: l.q }))).filter((l) => l.qty > 0).map((l) => ({ sku: l.sku, q: l.qty }));
+      if (!lines.length) fail('اكتب القطع اللي اتبعتت.');
+      const known = new Set(allSkus().filter((k) => !S.cat.archived[k.id]).map((k) => k.id)); if (lines.some((l) => !known.has(l.sku))) fail('في صنف مش موجود.');
+      const at = new Date().toISOString(); const day = cairoToday();
+      S.fdel ??= []; const n = S.fdel.filter((x) => x.day === day).length + 1;
+      let id = `FD-${day}-${n}`; while (S.fdel.some((x) => x.id === id)) id = `${id}b`;
+      S.fdel.push({ id, day, at, by: actor(), lines, note: (note ?? '').trim().slice(0, 500), status: 'sent', notes: [] });
+      save(); return id;
+    },
+    /** The factory takes back a delivery it wrote by mistake, while the warehouse has not answered it. */
+    async deleteDelivery(id) {
+      guard();
+      const x = (S.fdel ?? []).find((d) => d.id === id); if (!x) fail('التوريد ده مش موجود.');
+      if (x!.status !== 'sent') fail('المخزن استلم التوريد ده؛ ما ينفعش يتشال.');
+      S.fdel = (S.fdel ?? []).filter((d) => d.id !== id); save();
+    },
+    /**
+     * The warehouse's answer to a delivery, once: all of it, part of it (the pieces counted, never more than sent), or none.
+     * What came goes into the ready stock today as a receipt («استلام <id>»); none moves nothing. The photo of the signed
+     * paper is kept when given.
+     */
+    async receiveDelivery({ id, kind, got, note, photo }) {
+      const x = (S.fdel ?? []).find((d) => d.id === id); if (!x) fail('التوريد ده مش موجود.');
+      if (x!.status !== 'sent') fail('التوريد ده اتستلم قبل كده.');
+      const date = cairoToday(); unlocked(date);
+      const r = receivedLines(x!, kind, got); if ('err' in r) fail(r.err);
+      const { lines, status } = r as Exclude<typeof r, { err: string }>;
+      const at = new Date().toISOString(); let doc: string | null = null;
+      if (lines.length) {
+        doc = docNo('RCV'); let attachment: string | null = null;
+        if (photo) { attachment = `documents/${doc}.jpg`; await keepShrunk(attachment, photo); await original(doc, 'photo', photo); }
+        post(lines.map((l) => ({ date, sku: l.sku, qty: l.q, from: 'EXT_FACTORY' as const, to: 'READY' as const, type: 'RCV', doc: doc!, by: actor(), note: `استلام ${id}` })));
+        S.docs.push({ no: doc, type: 'RCV', date, by: actor(), status: 'done', hdr: { ref: id, delivery: id, declared: pcs(x!.lines), sent: pcs(x!.lines) }, lines: lines.map((l) => ({ sku: l.sku, qty: l.q })), attachment });
+      }
+      x!.status = status; x!.recv = { at, by: actor(), lines, doc };
+      const t = (note ?? '').trim(); if (t) x!.notes = [...x!.notes, { at, by: actor(), text: t.slice(0, 500) }];
+      save(); return { status, doc, pieces: pcs(lines) };
+    },
+    /** A note under a delivery, from the factory or the warehouse. */
+    async noteDelivery(id, text) {
+      guard();
+      const x = (S.fdel ?? []).find((d) => d.id === id); if (!x) fail('التوريد ده مش موجود.');
+      const t = String(text ?? '').trim(); if (!t) fail('اكتب الملاحظة الأول.'); if (t.length > 500) fail('الملاحظة طويلة؛ 500 حرف بالكتير.');
+      x!.notes = [...x!.notes, { at: new Date().toISOString(), by: actor(), text: t }]; save();
+    },
     async reverseReceive(doc) {
       const d = S.docs.find((x) => x.no === doc); if (!d || d.type !== 'RCV') fail('مستند استلام غير معروف');
       if (d!.status !== 'done') fail('الاستلام ده اتعكس قبل كده');
@@ -286,6 +337,8 @@ export function createMemoryRepo(backend?: Backend): Repo {
       }
       post(orig.map((m) => ({ date: d!.date, sku: m.sku, qty: m.qty, from: m.to, to: m.from, type: 'RCV', doc: rev, by: actor(), note: `عكس ${doc}` })));
       d!.status = 'reversed';
+      // a receipt of a factory delivery: the delivery waits for the warehouse again
+      const del = (S.fdel ?? []).find((x) => x.id === d!.hdr.delivery); if (del) { del.status = 'sent'; delete del.recv; }
       save(); return { pieces: orig.reduce((a, m) => a + m.qty, 0) };
     },
     async moveState({ lines: raw, from, to, reason }) {

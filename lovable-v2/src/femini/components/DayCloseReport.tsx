@@ -8,7 +8,7 @@ import { FileDown, FileSpreadsheet } from 'lucide-react';
 import { fmt } from '@/femini/cn';
 import { useToast } from './toast';
 
-const DAY_LABELS: Record<string, string> = { requested: 'قطع مطلوبة', shipped: 'قطع مشحونة (صافي)', returned: 'مرتجعات القنوات', mkShipped: 'خروج أمازون ونون', mkReturned: 'مرتجع أمازون ونون', received: 'استلام توريد', ready: 'جاهز نهاية اليوم', damaged: 'رصيد الهالك والمفقود' };
+const DAY_LABELS: Record<string, string> = { requested: 'قطع مطلوبة', shipped: 'قطع مشحونة (صافي)', returned: 'مرتجعات القنوات', mkShipped: 'خروج أمازون ونون', mkReturned: 'مرتجع أمازون ونون', received: 'توريدات المصنع', ready: 'جاهز نهاية اليوم', damaged: 'رصيد الهالك والمفقود' };
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] ?? c));
 /** `alsoShipped`: Amazon / noon orders that left that day, credited to that day's shipper */
 export function DayCloseReport({ s, date, alsoShipped = [] }: { s: Snapshot; date: string; alsoShipped?: { by: string; pieces: number }[] }) {

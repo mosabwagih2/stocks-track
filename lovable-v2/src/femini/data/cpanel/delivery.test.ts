@@ -1,0 +1,59 @@
+// Factory deliveries: only the factory writes what it sent; the warehouse only answers (all / part / none); notes both ways.
+import { afterEach, describe, expect, it } from 'vitest';
+import seed from '../seed.json';
+import { createMemoryRepo } from '../memory';
+import { setActor } from '../repo';
+import { createServerBackend } from './backend';
+import { createFakeServer, type FakeUser } from './fake-server';
+import type { Boot } from './v3';
+import { addDays, cairoToday } from '@/femini/domain/dates';
+
+const T = cairoToday();
+const ADMIN: FakeUser = { id: 'u1', name: 'Mosab', role: 'admin', perms: [] };
+const FACTORY: FakeUser = { id: 'u3', name: 'المصنع', role: 'factory', perms: ['mfg'] };
+const SUP: FakeUser = { id: 'u4', name: 'Ali', role: 'sup', perms: ['receive', 'scan'] };
+const skus = seed.skus.slice(0, 4).map((k) => k.id);
+const boot = (): Boot => ({
+  rev: 1, csrf: 'x', user: ADMIN, files: [],
+  state: { v: 3, moves: skus.map((sku, i) => ({ id: i + 1, t: Date.parse(`${addDays(T, -10)}T08:00:00Z`), date: addDays(T, -10), sku, q: 20, from: 'EXT_OPEN', to: 'READY', type: 'OPN', doc: 'OPN-0001', by: 'النظام' })), mid: skus.length + 1, docs: [], did: 1, seq: {}, pickups: [], orders: [], emps: [], sup: { log: [], items: [], eid: 1 }, st: {}, costs: {}, alias: {}, img: {}, cat: { skus: seed.skus.slice(0, 4), models: [], archived: {}, names: {}, colors: [], sizes: [] }, lock: '', bk: null, shops: [], closes: [], archPk: [], archDocs: [], oldOrd: [], holds: [], settles: [], mkrec: [], mkpost: [], mfg: [] } as never,
+});
+const as = (b: Boot, u: FakeUser) => { const srv = createFakeServer(b, u); setActor(u.name); return { srv, r: createMemoryRepo(createServerBackend(srv.bootNow(), srv.transport)) }; };
+afterEach(() => setActor(null));
+
+
+describe('factory deliveries', () => {
+  it('the factory sends, the warehouse receives part of it, and only that part enters the stock', async () => {
+    const f = as(boot(), FACTORY); await f.r.snapshot();
+    const id = await f.r.sendDelivery({ lines: [{ sku: skus[0], q: 10 }, { sku: skus[1], q: 5 }], note: 'تشغيلة الأسود' });
+    await expect(f.r.receiveDelivery({ id, kind: 'full' })).rejects.toThrow();   // the factory cannot receive its own delivery
+
+    const w = as(f.srv.bootNow(), SUP); await w.r.snapshot();
+    await expect(w.r.sendDelivery({ lines: [{ sku: skus[2], q: 3 }] })).rejects.toThrow();   // the warehouse cannot add a delivery
+    await expect(w.r.receiveDelivery({ id, kind: 'partial', got: { [skus[0]]: 11 } })).rejects.toThrow(/أكتر/);   // never more than sent
+    const res = await w.r.receiveDelivery({ id, kind: 'partial', got: { [skus[0]]: 8, [skus[1]]: 5 }, note: 'ناقص 2 أسود' });
+    expect(res).toMatchObject({ status: 'partial', pieces: 13 });
+    let s = await w.r.snapshot();
+    expect(s.balances[skus[0]]?.READY).toBe(28); expect(s.balances[skus[1]]?.READY).toBe(25);
+    expect(s.deliveries.find((x) => x.id === id)).toMatchObject({ status: 'partial', recv: { by: SUP.name } });
+    await expect(w.r.receiveDelivery({ id, kind: 'full' })).rejects.toThrow();   // answered once
+
+    const f2 = as(w.srv.bootNow(), FACTORY); await f2.r.snapshot();
+    await f2.r.noteDelivery(id, 'الـ 2 هيوصلوا بكرة');
+    await expect(f2.r.deleteDelivery(id)).rejects.toThrow();   // received: it stays
+    s = await f2.r.snapshot();
+    expect(s.deliveries.find((x) => x.id === id)?.notes.map((n) => n.by)).toEqual([SUP.name, FACTORY.name]);
+  });
+
+  it('nothing received moves nothing, and a delivery written by mistake can be taken back while it waits', async () => {
+    const f = as(boot(), FACTORY); await f.r.snapshot();
+    const a = await f.r.sendDelivery({ lines: [{ sku: skus[0], q: 4 }] });
+    const b = await f.r.sendDelivery({ lines: [{ sku: skus[1], q: 4 }] });
+    await f.r.deleteDelivery(b);
+    const w = as(f.srv.bootNow(), SUP); await w.r.snapshot();
+    expect((await w.r.snapshot()).deliveries.map((x) => x.id)).toEqual([a]);
+    await w.r.receiveDelivery({ id: a, kind: 'none', note: 'العربية ما وصلتش' });
+    const s = await w.r.snapshot();
+    expect(s.balances[skus[0]]?.READY).toBe(20);
+    expect(s.deliveries[0]).toMatchObject({ status: 'none', recv: { doc: null } });
+  });
+});

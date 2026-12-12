@@ -35,6 +35,7 @@ final class Collections
         'mkpost'    => 'id',      // one Amazon / noon sheet line and what the stock did with it (MKS out, MKR back), so it is never posted twice
         'mkrec'     => 'id',      // what each Amazon / noon code is made of ("AMAZON|FC-BND5-PAN3-BWBRG" → pieces), confirmed by a person
         'mfg'       => 'id',      // production orders (أوردرات التصنيع), one a day (MFG-YYYY-MM-DD); progress comes from the RCV moves
+        'fdel'      => 'id',      // factory deliveries (توريدات المصنع): the factory writes what it sent, the warehouse receives it (all, part, none)
     ];
 
     /** meta keys that clients may write, with the permission each needs (null = any signed-in user). */

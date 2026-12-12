@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Femini\Sync;
 
 use Femini\Auth\Permissions;
+use Femini\Database;
 use Femini\Http\HttpError;
 
 /**
@@ -32,6 +33,17 @@ final class Rules
         private readonly string $today,
         private readonly bool $trustActors = false
     ) {
+    }
+
+    /** @var array<string,true> deliveries written in the same push (a receipt may answer one sent a moment before) */
+    private array $deliveriesInPush = [];
+
+    /** @param array<int,string> $keys */
+    public function expectDeliveries(array $keys): void
+    {
+        foreach ($keys as $k) {
+            $this->deliveriesInPush[$k] = true;
+        }
     }
 
     public function checkMove(array $m): void
@@ -128,6 +140,13 @@ final class Rules
         if (!in_array($status, $allowed, true)) {
             throw new HttpError(422, 'bad_doc', 'حالة المستند غير مسموحة.');
         }
+        if ($existing === null && $type === 'RCV' && $status === 'done' && !$this->trustActors) {
+            // a receipt only answers a delivery the factory sent (the warehouse cannot add one of its own)
+            $del = (string)(($doc['hdr'] ?? [])['delivery'] ?? '');
+            if ($del === '' || (!isset($this->deliveriesInPush[$del]) && Database::value("SELECT 1 FROM coll_rows WHERE coll = 'fdel' AND k = ? AND gone = 0", [$del]) === null)) {
+                throw new HttpError(422, 'no_delivery', 'الاستلام لازم يكون على توريد المصنع بعته. افتح «توريدات المصنع».');
+            }
+        }
         if ($existing === null) {
             $this->need($perm);
             // A document is signed by whoever creates it: it cannot be filed under somebody else's name.
@@ -194,6 +213,70 @@ final class Rules
         }
     }
 
+    /**
+     * A factory delivery (توريدات المصنع): only the factory («mfg») writes what it sent; the warehouse («receive») only answers
+     * it once (all / part / none), and either side adds notes under its own name. A received delivery goes back to «sent»
+     * only when its receipt is undone (receive). Mirrored in fake-server.ts.
+     */
+    private function checkDelivery(array $row, ?array $old): void
+    {
+        $status = (string)($row['status'] ?? '');
+        if (!in_array($status, ['sent', 'full', 'partial', 'none'], true)) {
+            throw new HttpError(422, 'bad_delivery', 'حالة التوريد غلط.');
+        }
+        $lines = $row['lines'] ?? null;
+        if (!is_array($lines) || !$lines) {
+            throw new HttpError(422, 'bad_delivery', 'التوريد فاضي.');
+        }
+        $notesOld = [];
+        foreach ((array)($old['notes'] ?? []) as $n) {
+            $notesOld[Collections::encode($n)] = true;
+        }
+        $newNotes = 0;
+        foreach ((array)($row['notes'] ?? []) as $n) {
+            if (!isset($notesOld[Collections::encode($n)])) {
+                $newNotes++;
+                $this->checkActorField(is_array($n) ? ($n['by'] ?? null) : null, null);
+            }
+        }
+        if ($old !== null && $row === $old) {
+            // taken away (the only push that sends a row unchanged): the factory, and only while it waits for the warehouse
+            $this->need('mfg');
+            if ($status !== 'sent') {
+                throw new HttpError(409, 'immutable', 'التوريد اتستلم ومش بيتشال.');
+            }
+            return;
+        }
+        if ($old === null) {
+            $this->need('mfg');
+            $this->checkActorField($row['by'] ?? null, null);
+            if ($status !== 'sent') {
+                throw new HttpError(422, 'bad_delivery', 'التوريد الجديد لازم يبدأ «مستني الاستلام».');
+            }
+            return;
+        }
+        $core = static fn(array $r): string => Collections::encode([$r['id'] ?? null, $r['by'] ?? null, $r['day'] ?? null, $r['lines'] ?? null, $r['note'] ?? null]);
+        if ($core($old) !== $core($row)) {
+            // what was sent: the factory may correct it while it waits, never after the warehouse answered
+            $this->need('mfg');
+            if (($old['status'] ?? '') !== 'sent' || $status !== 'sent') {
+                throw new HttpError(409, 'immutable', 'التوريد اتستلم ومش بيتعدّل.');
+            }
+        }
+        if (($old['status'] ?? '') !== $status || Collections::encode($old['recv'] ?? null) !== Collections::encode($row['recv'] ?? null)) {
+            $this->need('receive');
+            if (!(($old['status'] ?? '') === 'sent' || $status === 'sent')) {
+                throw new HttpError(409, 'immutable', 'التوريد اتستلم قبل كده.');
+            }
+            if ($status !== 'sent') {
+                $this->checkActorField(is_array($row['recv'] ?? null) ? ($row['recv']['by'] ?? null) : null, is_array($old['recv'] ?? null) ? ($old['recv']['by'] ?? null) : null);
+            }
+        }
+        if ($newNotes > 0 && !Permissions::canAny($this->user, ['mfg', 'receive'])) {
+            throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بملاحظات التوريد.', ['needs' => 'receive']);
+        }
+    }
+
     public function checkOrder(): void
     {
         if (!Permissions::canAny($this->user, ['scan', 'cancel', 'returns', 'pickup', 'receive'])) {
@@ -251,6 +334,9 @@ final class Rules
                 } elseif (!Permissions::canAny($this->user, ['mfg', 'pickup'])) {
                     throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بأوردرات التصنيع.', ['needs' => 'mfg']);
                 }
+                break;
+            case 'fdel':
+                $this->checkDelivery($row, $old);
                 break;
             case 'oldOrd':
                 if (!Permissions::canAny($this->user, ['pickup', 'returns'])) {

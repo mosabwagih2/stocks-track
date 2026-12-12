@@ -30,6 +30,11 @@ export interface Repo {
   /** the approver: confirm it (dated today) or send it back to the warehouse with a reason */
   reviewReturn(i: { id: string; ok: boolean; note?: string }): Promise<{ doc: string; pieces: number } | null>;
   noteReturn(id: string, text: string): Promise<void>;
+  /** factory deliveries (توريدات المصنع): the factory writes what it sent; the warehouse answers it once */
+  sendDelivery(i: { lines: { sku: string; q: number }[]; note?: string }): Promise<string>;
+  deleteDelivery(id: string): Promise<void>;
+  receiveDelivery(i: { id: string; kind: 'full' | 'partial' | 'none'; got?: Record<string, number>; note?: string; photo?: File | null }): Promise<{ status: import('@/femini/domain/delivery').DeliveryStatus; doc: string | null; pieces: number }>;
+  noteDelivery(id: string, text: string): Promise<void>;
   cancelOrder(i: { code: string; reason: string; returnStock: boolean; photo: File }): Promise<{ ref: string; returned: boolean }>;
   restoreOrder(ref: string): Promise<void>;
   supplyMove(i: { item: string; kind: 'rcv' | 'issue' | 'count'; qty: number; why: string }): Promise<{ id: number; delta: number; balance: number }>;

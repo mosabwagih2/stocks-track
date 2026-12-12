@@ -85,6 +85,8 @@ export interface Snapshot {
   mkposts: import('./market').MkPost[];
   /** production orders (أوردرات التصنيع), one a day */
   mfg: import('./mfg').MfgOrder[];
+  /** factory deliveries (توريدات المصنع): domain/delivery.ts */
+  deliveries: import('./delivery').FactoryDelivery[];
   closes: DayClose[];
   autoClose: boolean;
   /** shortage planning (Settings): a piece is short when it lasts fewer than `cover` days; make enough for `target` days */
