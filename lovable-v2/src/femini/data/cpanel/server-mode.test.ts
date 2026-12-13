@@ -12,6 +12,9 @@ import { violations } from '@/femini/test-utils/invariants';
 
 const T = cairoToday();
 const ADMIN: FakeUser = { id: 'u1', name: 'Mosab', role: 'admin', perms: [] };
+/** whoever sends a delivery never confirms it: the warehouse supervisor receives it */
+const SUP: FakeUser = { id: 'u9', name: 'Ali', role: 'sup', perms: ['receive', 'scan'] };
+const asSup = (srv: ReturnType<typeof createFakeServer>) => { const s2 = createFakeServer(srv.bootNow(), SUP); setActor(SUP.name); return { srv: s2, r: createMemoryRepo(createServerBackend(s2.bootNow(), s2.transport)) }; };
 const skus = seed.skus.slice(0, 12).map((k) => k.id);
 const boot = (): Boot => ({
   rev: 1, csrf: 'x', user: ADMIN, files: [],
@@ -39,10 +42,12 @@ describe('server edition', () => {
     expect(sku).toMatch(/^FC-PAN6-Bundle-.+-L$/);
     await expect(r.postOp({ type: 'RCV', date: T, hdr: { ref: 'E1', declared: 5 }, lines: [{ sku, q: 5 }], photo: photo() })).rejects.toThrow();   // no receipt without a factory delivery
     const fd = await r.sendDelivery({ lines: [{ sku, q: 5 }] }); await check(srv, r);
-    await r.receiveDelivery({ id: fd, kind: 'full', photo: photo() }); await check(srv, r);
-    const fresh = toLovable(mirrorFromBoot(srv.bootNow()));
+    await expect(r.receiveDelivery({ id: fd, kind: 'full', photo: photo() })).rejects.toThrow(/حد تاني/);   // who sent it does not confirm it
+    const w = asSup(srv); await w.r.snapshot();
+    await w.r.receiveDelivery({ id: fd, kind: 'full', photo: photo() });
+    const fresh = toLovable(mirrorFromBoot(w.srv.bootNow()));
     expect(fresh.cat.skus.some((k) => k.id === sku && k.model === 'FC-PAN6-Bundle')).toBe(true);   // the catalog came back from the server with the exact code
-    expect((await r.snapshot()).balances[sku]?.READY).toBe(5);
+    expect((await w.r.snapshot()).balances[sku]?.READY).toBe(5);
   });
 
   it('a receipt recorded by mistake is reversed through the server rules and reloads identically', async () => {
@@ -50,13 +55,14 @@ describe('server edition', () => {
     const r = createMemoryRepo(createServerBackend(srv.bootNow(), srv.transport));
     await r.snapshot(); await check(srv, r);
     const fd = await r.sendDelivery({ lines: [{ sku: skus[0], q: 4 }, { sku: skus[1], q: 3 }] });
-    const doc = (await r.receiveDelivery({ id: fd, kind: 'full', photo: photo() })).doc!; await check(srv, r);
-    expect((await r.snapshot()).balances[skus[0]]?.READY).toBe(24);
-    await r.reverseReceive(doc); await check(srv, r);
-    const fresh = toLovable(mirrorFromBoot(srv.bootNow()));
+    const w = asSup(srv); await w.r.snapshot();
+    const doc = (await w.r.receiveDelivery({ id: fd, kind: 'full', photo: photo() })).doc!;
+    expect((await w.r.snapshot()).balances[skus[0]]?.READY).toBe(24);
+    await w.r.reverseReceive(doc);
+    const fresh = toLovable(mirrorFromBoot(w.srv.bootNow()));
     expect(fresh.docs.find((d) => d.no === doc)?.status).toBe('reversed');
     expect(fresh.fdel?.find((x) => x.id === fd)?.status).toBe('sent');   // the delivery waits for the warehouse again
-    expect((await r.snapshot()).balances[skus[0]]?.READY).toBe(20); expect((await r.snapshot()).balances[skus[1]]?.READY).toBe(20);
+    expect((await w.r.snapshot()).balances[skus[0]]?.READY).toBe(20); expect((await w.r.snapshot()).balances[skus[1]]?.READY).toBe(20);
   });
 
   it('a page that boots with the wrong epoch after a restore reloads once, then stops and shows the error (no endless reload)', async () => {

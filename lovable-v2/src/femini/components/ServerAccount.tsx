@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Download, LogOut, MonitorSmartphone, UserPlus } from 'lucide-react';
+import { Download, LogOut, MonitorSmartphone, Search, UserPlus } from 'lucide-react';
 import { Alert, Button, Card, Empty, Field, Pill, Sheet, TableWrap, th, td } from './ui';
 import { fmtDateTime } from '@/femini/data/cpanel/ops';
 import { useToast } from './toast';
@@ -11,7 +11,7 @@ import { FreshStartCard, RestoreCard } from './RestoreCard';
 /** Server edition: the signed-in account, sign out, own password, and (with the "users" permission) users and roles.
  * Everything goes through the server API; the server checks every permission again. */
 const PERMS: [string, string][] = [
-  ['money', 'يشوف الفلوس والأسعار'], ['scan', 'شحن بالإسكان'], ['returns', 'فرز المرتجع وإرساله'], ['retok', 'موافقة المرتجعات'], ['receive', 'استلام توريدات المصنع'],
+  ['money', 'يشوف الفلوس والأسعار'], ['scan', 'شحن بالإسكان'], ['returns', 'فرز المرتجع وإرساله'], ['retok', 'موافقة المرتجعات'], ['fdsend', 'إرسال توريدات المصنع'], ['receive', 'تأكيد استلام توريدات المصنع'],
   ['internal', 'هالك / غسيل / مفقود / هولد'], ['ship', 'توريد للمحل'], ['count', 'الجرد'], ['pickup', 'رفع بيك أب'], ['cancel', 'إلغاء أوردر'],
   ['catalog', 'تعديل الأصناف والموديلات'], ['supplies', 'المستلزمات'], ['close', 'قفل اليوم وفتحه'], ['settings', 'الإعدادات'], ['users', 'المستخدمين والصلاحيات'],
   ['tickets', 'متابعة كل تذاكر الأوردرات'], ['team', 'الحضور وسجل النشاط'], ['mfg', 'أوردرات التصنيع (المصنع)'],
@@ -98,6 +98,7 @@ function DevicesSheet({ user, onClose }: { user: User; onClose: () => void }) {
 }
 
 export function UsersCard({ isAdmin }: { isAdmin: boolean }) {
+  const [pq, setPq] = useState('');   // the permissions table's search
   const toast = useToast();
   const [users, setUsers] = useState<User[]>([]); const [roles, setRoles] = useState<Roles>({}); const [err, setErr] = useState('');
   const [nu, setNu] = useState({ username: '', name: '', role: 'pack', password: '' });
@@ -133,12 +134,13 @@ export function UsersCard({ isAdmin }: { isAdmin: boolean }) {
             <Button onClick={() => { setAdding(false); setNu({ username: '', name: '', role: 'pack', password: '' }); }}>إلغاء</Button>
           </div>
         </div>)}
-      <h3 className="mb-2 mt-5 text-sm font-semibold">صلاحيات الأدوار</h3>
+      <div className="mb-2 mt-5 flex flex-wrap items-center gap-2"><h3 className="text-sm font-semibold">صلاحيات الأدوار</h3>
+        <span className="relative ms-auto min-w-0 flex-1 sm:max-w-xs"><Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted" /><input type="search" value={pq} onChange={(e) => setPq(e.target.value)} placeholder="دوّر على صلاحية…" className="w-full ps-8" /></span></div>
       <TableWrap><table className="text-xs"><thead><tr><th className={th}>الصلاحية</th>{Object.keys(roles).map((r) => <th key={r} className={th}>{ROLE_AR[r] ?? roles[r].name}</th>)}</tr></thead>
         {/* only the admin sees who may do what; to anyone else every role reads as allowed everything (nothing shows as closed) */}
-        <tbody>{PERMS.map(([p, label]) => (
+        <tbody>{PERMS.filter(([, label]) => !pq.trim() || label.includes(pq.trim())).map(([p, label]) => (
           <tr key={p}><td className={td}>{label}</td>{Object.keys(roles).map((r) => { const all = roles[r].perms.includes('*'); return <td key={r} className={td}><input type="checkbox" aria-label={`${label} · ${r}`} checked={!isAdmin || all || roles[r].perms.includes(p)} disabled={!isAdmin || r === 'admin' || all} onChange={(e) => togglePerm(r, p, e.target.checked)} /></td>; })}</tr>))}
-          {isAdmin && ADMIN_ONLY.map(([p, label]) => <tr key={p}><td className={td}>{label}</td>{Object.keys(roles).map((r) => <td key={r} className={td}><input type="checkbox" aria-label={`${label} · ${r}`} checked={r === 'admin'} disabled /></td>)}</tr>)}</tbody></table></TableWrap>
+          {isAdmin && ADMIN_ONLY.filter(([, label]) => !pq.trim() || label.includes(pq.trim())).map(([p, label]) => <tr key={p}><td className={td}>{label}</td>{Object.keys(roles).map((r) => <td key={r} className={td}><input type="checkbox" aria-label={`${label} · ${r}`} checked={r === 'admin'} disabled /></td>)}</tr>)}</tbody></table></TableWrap>
     </Card>
   );
 }

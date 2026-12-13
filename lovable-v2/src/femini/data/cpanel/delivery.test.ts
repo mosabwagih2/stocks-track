@@ -10,7 +10,7 @@ import { addDays, cairoToday } from '@/femini/domain/dates';
 
 const T = cairoToday();
 const ADMIN: FakeUser = { id: 'u1', name: 'Mosab', role: 'admin', perms: [] };
-const FACTORY: FakeUser = { id: 'u3', name: 'المصنع', role: 'factory', perms: ['mfg'] };
+const FACTORY: FakeUser = { id: 'u3', name: 'المصنع', role: 'factory', perms: ['mfg', 'fdsend'] };
 const SUP: FakeUser = { id: 'u4', name: 'Ali', role: 'sup', perms: ['receive', 'scan'] };
 const skus = seed.skus.slice(0, 4).map((k) => k.id);
 const boot = (): Boot => ({
@@ -29,7 +29,8 @@ describe('factory deliveries', () => {
 
     const w = as(f.srv.bootNow(), SUP); await w.r.snapshot();
     await expect(w.r.sendDelivery({ lines: [{ sku: skus[2], q: 3 }] })).rejects.toThrow();   // the warehouse cannot add a delivery
-    await expect(w.r.receiveDelivery({ id, kind: 'partial', got: { [skus[0]]: 11 } })).rejects.toThrow(/أكتر/);   // never more than sent
+    await expect(w.r.receiveDelivery({ id, kind: 'partial', got: { [skus[0]]: 8, [skus[1]]: 5 } })).rejects.toThrow(/التعديل/);   // an adjustment says what changed
+    await expect(w.r.receiveDelivery({ id, kind: 'partial', got: { [skus[0]]: 11 }, note: 'x' })).rejects.toThrow(/أكتر/);   // never more than sent
     const res = await w.r.receiveDelivery({ id, kind: 'partial', got: { [skus[0]]: 8, [skus[1]]: 5 }, note: 'ناقص 2 أسود' });
     expect(res).toMatchObject({ status: 'partial', pieces: 13 });
     let s = await w.r.snapshot();
@@ -55,5 +56,21 @@ describe('factory deliveries', () => {
     const s = await w.r.snapshot();
     expect(s.balances[skus[0]]?.READY).toBe(20);
     expect(s.deliveries[0]).toMatchObject({ status: 'none', recv: { doc: null } });
+  });
+});
+
+describe('delivery numbers and who confirms', () => {
+  it('each delivery has its own number (#001, #002 …); whoever sent it never confirms it', async () => {
+    const m: FakeUser = { id: 'u5', name: 'مدير', role: 'manager', perms: ['fdsend', 'receive'] };
+    const a = as(boot(), m); await a.r.snapshot();
+    const one = await a.r.sendDelivery({ lines: [{ sku: skus[0], q: 2 }] });
+    const two = await a.r.sendDelivery({ lines: [{ sku: skus[1], q: 2 }] });
+    const s = await a.r.snapshot();
+    expect(s.deliveries.map((x) => [x.id === one ? 'one' : x.id === two ? 'two' : '?', x.no])).toEqual([['one', 1], ['two', 2]]);
+    await expect(a.r.receiveDelivery({ id: one, kind: 'full' })).rejects.toThrow(/حد تاني/);   // the manager sent it: someone else confirms
+    const w = as(a.srv.bootNow(), SUP); await w.r.snapshot();
+    await expect(w.r.receiveDelivery({ id: one, kind: 'none' })).rejects.toThrow(/ليه/);   // «ما استلمتش» says why
+    await w.r.receiveDelivery({ id: one, kind: 'full' });
+    expect((await w.r.snapshot()).deliveries.find((x) => x.id === one)?.status).toBe('full');
   });
 });

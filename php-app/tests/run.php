@@ -781,5 +781,19 @@ ok('one order with its whole history', $s === 200 && ($j['order']['day'] ?? '') 
 [$s, $jA] = $admin->call('GET', '/api/market/orders/AMAZON/403-111');
 ok('the price is for whoever sees money only', !isset($jP['order']['total']) && !isset($jP['order']['lines']['I1']['raw']['item-price']) && array_key_exists('total', $jA['order'] ?? []), [$jP['order']['lines']['I1']['raw'] ?? null, $jA['order']['total'] ?? 'missing']);
 
+// ================= deliveries: a number each, the sender never confirms it, and both sides are told
+UserRepository::create('boss3', 'مدير التوريد', 'manager', 'Mg7-Delta-Ridge-55');
+$m3 = new Client($port); $m3->login('boss3', 'Mg7-Delta-Ridge-55');
+$fd9 = ['id' => 'FD-T-9', 'no' => 9, 'day' => date('Y-m-d'), 'at' => gmdate('c'), 'by' => 'مدير التوريد', 'lines' => [['sku' => 'BR2-BLK-L', 'q' => 2]], 'note' => '', 'status' => 'sent', 'notes' => []];
+[$s, $j] = $m3->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => json_decode((string)Database::value("SELECT v FROM meta WHERE k='epoch'"), true)['id'] ?? null, 'coll' => ['fdel' => ['up' => [$fd9]]]]);
+ok('the manager sends a delivery (#009)', $s === 200, $j);
+$ep = json_decode((string)Database::value("SELECT v FROM meta WHERE k='epoch'"), true)['id'] ?? null;
+[$s] = $fac->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'coll' => ['fdel' => ['up' => [array_merge($fd9, ['id' => 'FD-T-10', 'by' => 'المصنع'])]]]]);
+ok('a number already taken is refused (409)', $s === 409, $s);
+ok('whoever receives deliveries is told of the new one', (int)Database::value("SELECT COUNT(*) FROM notices WHERE kind = 'delivery' AND title LIKE ?", ['%#009%']) >= 1);
+$self = array_merge($fd9, ['status' => 'full', 'recv' => ['at' => gmdate('c'), 'by' => 'مدير التوريد', 'lines' => $fd9['lines'], 'doc' => null]]);
+[$s, $j] = $m3->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'coll' => ['fdel' => ['up' => [$self]]]]);
+ok('the one who sent it cannot confirm it (403)', $s === 403 && str_contains((string)($j['message'] ?? ''), 'حد تاني'), $j);
+
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);

@@ -26,6 +26,7 @@ final class Permissions
         'team' => 'الحضور وسجل النشاط',
         'mfg' => 'أوردرات التصنيع (المصنع)',
         'retok' => 'موافقة المرتجعات',
+        'fdsend' => 'إرسال توريدات المصنع',
     ];
 
     /** Document / move type => permission needed to post it. */
@@ -41,12 +42,12 @@ final class Permissions
         // the owner: everything, and alone sees collections, the day close and the settlement sheets
         'admin' => ['name' => 'أدمن', 'perms' => ['*']],
         // runs everything, money included, but collections and the day close (the admin's alone, whatever the permissions)
-        'manager' => ['name' => 'مدير', 'perms' => ['money', 'scan', 'returns', 'receive', 'internal', 'ship', 'count', 'pickup', 'cancel', 'catalog', 'supplies', 'close', 'settings', 'users', 'tickets', 'team', 'mfg', 'retok']],
+        'manager' => ['name' => 'مدير', 'perms' => ['money', 'scan', 'returns', 'receive', 'internal', 'ship', 'count', 'pickup', 'cancel', 'catalog', 'supplies', 'close', 'settings', 'users', 'tickets', 'team', 'mfg', 'retok', 'fdsend']],
         'sup'   => ['name' => 'مشرف مخزن', 'perms' => ['scan', 'returns', 'receive', 'internal', 'ship', 'count', 'pickup', 'cancel', 'catalog', 'supplies', 'close']],
         'pack'  => ['name' => 'موظف شحن', 'perms' => ['scan', 'returns']],
         'view'  => ['name' => 'مراجعة (قراءة فقط)', 'perms' => ['money']],
         // the factory: sees the production orders, marks them started / closed and writes notes; nothing else
-        'factory' => ['name' => 'المصنع', 'perms' => ['mfg']],
+        'factory' => ['name' => 'المصنع', 'perms' => ['mfg', 'fdsend']],
     ];
 
     public static function can(array $user, string $perm): bool

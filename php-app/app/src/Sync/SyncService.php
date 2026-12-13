@@ -5,6 +5,7 @@ namespace Femini\Sync;
 
 use Femini\Auth\Permissions;
 use Femini\Database;
+use Femini\Ops\Notify;
 use Femini\Http\HttpError;
 
 /**
@@ -67,8 +68,40 @@ final class SyncService
                 return ['rev' => $prev, 'prev' => $prev];
             }
             Database::run('UPDATE sync_state SET rev = ? WHERE id = 1', [$rev]);
+            $this->deliveryNotices($rules->deliveryEvents);   // saved with the push: a refused push sends nothing
             return ['rev' => $rev, 'prev' => $prev];
         });
+    }
+
+    /**
+     * Factory deliveries tell the people concerned (the bell, then their phone / Telegram): a new one goes to whoever
+     * receives deliveries; the warehouse's answer and every note go to both sides (and the admins). Never to the one who did it.
+     */
+    private function deliveryNotices(array $events): void
+    {
+        if (!$events || $this->trustActors) {
+            return;
+        }
+        try {
+            $me = (string)$this->user['id'];
+            $both = array_values(array_diff(array_unique(array_merge(Notify::usersWith('fdsend'), Notify::usersWith('receive'))), [$me]));
+            $label = static fn(array $r): string => isset($r['no']) ? sprintf('#%03d', (int)$r['no']) : (string)($r['id'] ?? '');
+            $pcs = static fn(array $ls): int => array_sum(array_map(static fn($l) => (int)($l['q'] ?? 0), $ls));
+            $state = ['full' => 'اتستلم كله', 'partial' => 'اتستلم مع تعديل', 'none' => 'ما اتستلمش', 'sent' => 'رجع مستني الاستلام'];
+            foreach ($events as [$kind, $row, $note]) {
+                $who = (string)($this->user['name'] ?? '');
+                if ($kind === 'new') {
+                    Notify::send(array_values(array_diff(Notify::usersWith('receive'), [$me])), 'delivery', 'توريد جديد ' . $label($row) . ' من ' . $who, $pcs((array)($row['lines'] ?? [])) . ' قطعة مستنية الاستلام', '/deliveries');
+                } elseif ($kind === 'recv') {
+                    $last = end($row['notes']) ?: null;
+                    Notify::send($both, 'delivery', 'التوريد ' . $label($row) . ': ' . ($state[$row['status']] ?? $row['status']) . ' (' . $who . ')', is_array($last) ? (string)($last['text'] ?? '') : '', '/deliveries');
+                } elseif ($kind === 'note' && is_array($note)) {
+                    Notify::send($both, 'delivery', 'ملاحظة على التوريد ' . $label($row) . ' من ' . $who, (string)($note['text'] ?? ''), '/deliveries');
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('delivery notices: ' . $e->getMessage());   // a notice never stops a save
+        }
     }
 
     /** Everything that changed after revision $since (or the whole state when $since is 0). */

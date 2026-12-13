@@ -8,12 +8,14 @@ export interface DeliveryLine { sku: string; q: number }
 export interface DeliveryNote { at: string; by: string; text: string }
 export interface FactoryDelivery {
   id: string; day: string; at: string; by: string; lines: DeliveryLine[]; note: string; status: DeliveryStatus;
+  /** its number (#001, #002 …), given when it is written; deliveries written before numbers have none */
+  no?: number;
   /** the warehouse's answer: who, when, what came (none: nothing), and the receipt it made */
   recv?: { at: string; by: string; lines: DeliveryLine[]; doc: string | null };
   notes: DeliveryNote[];
 }
 
-export const DELIVERY_AR: Record<DeliveryStatus, string> = { sent: 'مستني الاستلام', full: 'اتستلم كله', partial: 'اتستلم جزئي', none: 'ما اتستلمش' };
+export const DELIVERY_AR: Record<DeliveryStatus, string> = { sent: 'مستني الاستلام', full: 'اتستلم كله', partial: 'اتستلم مع تعديل', none: 'ما اتستلمش' };
 export const DELIVERY_TONE: Record<DeliveryStatus, 'info' | 'good' | 'warn' | 'crit'> = { sent: 'info', full: 'good', partial: 'warn', none: 'crit' };
 
 export const pcs = (ls: DeliveryLine[]) => ls.reduce((a, l) => a + l.q, 0);
@@ -38,3 +40,12 @@ export function receivedLines(d: FactoryDelivery, kind: 'full' | 'partial' | 'no
   const status: DeliveryStatus = pcs(lines) === pcs(d.lines) ? 'full' : 'partial';
   return { lines, status };
 }
+
+/** Every delivery's number: its own, or for those written before numbers, their place by the time they were written. */
+export function deliveryNumbers(all: FactoryDelivery[]): Map<string, number> {
+  const old = all.filter((d) => !d.no).sort((a, b) => a.at.localeCompare(b.at));
+  return new Map([...old.map((d, i) => [d.id, i + 1] as const), ...all.filter((d) => d.no).map((d) => [d.id, d.no!] as const)]);
+}
+/** the number of the next delivery: after every number in use (and after the old ones without one) */
+export const nextDeliveryNo = (all: FactoryDelivery[]) => Math.max(0, ...deliveryNumbers(all).values()) + 1;
+export const deliveryLabel = (n: number | undefined) => (n ? `#${String(n).padStart(3, '0')}` : '');

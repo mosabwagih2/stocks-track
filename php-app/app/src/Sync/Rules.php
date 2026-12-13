@@ -218,6 +218,9 @@ final class Rules
      * it once (all / part / none), and either side adds notes under its own name. A received delivery goes back to «sent»
      * only when its receipt is undone (receive). Mirrored in fake-server.ts.
      */
+    /** what happened to deliveries in this push, for the notices sent once it is saved (SyncService) */
+    public array $deliveryEvents = [];
+
     private function checkDelivery(array $row, ?array $old): void
     {
         $status = (string)($row['status'] ?? '');
@@ -232,33 +235,38 @@ final class Rules
         foreach ((array)($old['notes'] ?? []) as $n) {
             $notesOld[Collections::encode($n)] = true;
         }
-        $newNotes = 0;
+        $fresh = [];
         foreach ((array)($row['notes'] ?? []) as $n) {
             if (!isset($notesOld[Collections::encode($n)])) {
-                $newNotes++;
+                $fresh[] = $n;
                 $this->checkActorField(is_array($n) ? ($n['by'] ?? null) : null, null);
             }
         }
         if ($old !== null && $row === $old) {
-            // taken away (the only push that sends a row unchanged): the factory, and only while it waits for the warehouse
-            $this->need('mfg');
+            // taken away (the only push that sends a row unchanged): whoever sends deliveries, only while it waits
+            $this->need('fdsend');
             if ($status !== 'sent') {
                 throw new HttpError(409, 'immutable', 'التوريد اتستلم ومش بيتشال.');
             }
             return;
         }
         if ($old === null) {
-            $this->need('mfg');
+            $this->need('fdsend');
             $this->checkActorField($row['by'] ?? null, null);
             if ($status !== 'sent') {
                 throw new HttpError(422, 'bad_delivery', 'التوريد الجديد لازم يبدأ «مستني الاستلام».');
             }
+            $no = $row['no'] ?? null;
+            if ($no !== null && (!is_int($no) || $no < 1 || Database::value("SELECT 1 FROM coll_rows WHERE coll = 'fdel' AND gone = 0 AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.no')) = ?", [(string)$no]) !== null)) {
+                throw new HttpError(409, 'stale', 'رقم التوريد اتاخد؛ اتحدّث البيانات وابعته تاني.');
+            }
+            $this->deliveryEvents[] = ['new', $row, null];
             return;
         }
-        $core = static fn(array $r): string => Collections::encode([$r['id'] ?? null, $r['by'] ?? null, $r['day'] ?? null, $r['lines'] ?? null, $r['note'] ?? null]);
+        $core = static fn(array $r): string => Collections::encode([$r['id'] ?? null, $r['no'] ?? null, $r['by'] ?? null, $r['day'] ?? null, $r['lines'] ?? null, $r['note'] ?? null]);
         if ($core($old) !== $core($row)) {
-            // what was sent: the factory may correct it while it waits, never after the warehouse answered
-            $this->need('mfg');
+            // what was sent: corrected by whoever sends deliveries while it waits, never after the warehouse answered
+            $this->need('fdsend');
             if (($old['status'] ?? '') !== 'sent' || $status !== 'sent') {
                 throw new HttpError(409, 'immutable', 'التوريد اتستلم ومش بيتعدّل.');
             }
@@ -269,11 +277,20 @@ final class Rules
                 throw new HttpError(409, 'immutable', 'التوريد اتستلم قبل كده.');
             }
             if ($status !== 'sent') {
-                $this->checkActorField(is_array($row['recv'] ?? null) ? ($row['recv']['by'] ?? null) : null, is_array($old['recv'] ?? null) ? ($old['recv']['by'] ?? null) : null);
+                $by = is_array($row['recv'] ?? null) ? ($row['recv']['by'] ?? null) : null;
+                $this->checkActorField($by, is_array($old['recv'] ?? null) ? ($old['recv']['by'] ?? null) : null);
+                // who sent it never confirms it: another person receives it
+                if (!$this->trustActors && $by !== null && $by === ($row['by'] ?? null)) {
+                    throw new HttpError(403, 'forbidden', 'اللي بعت التوريد ما ينفعش يأكد استلامه؛ حد تاني من المخزن يأكده.');
+                }
+                $this->deliveryEvents[] = ['recv', $row, null];
             }
         }
-        if ($newNotes > 0 && !Permissions::canAny($this->user, ['mfg', 'receive'])) {
-            throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بملاحظات التوريد.', ['needs' => 'receive']);
+        if ($fresh) {
+            if (!Permissions::canAny($this->user, ['fdsend', 'receive'])) {
+                throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بملاحظات التوريد.', ['needs' => 'receive']);
+            }
+            $this->deliveryEvents[] = ['note', $row, end($fresh)];
         }
     }
 

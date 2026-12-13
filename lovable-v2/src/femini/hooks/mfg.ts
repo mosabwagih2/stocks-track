@@ -23,7 +23,7 @@ export function buildMfg(d: Derived): MfgOrder {
 }
 
 /** An account that holds only the factory's permission (role «المصنع»): it sees the production page and its own account only. */
-export const isFactoryOnly = () => serverEdition && !isAdminUser() && (me()?.perms ?? []).length > 0 && (me()?.perms ?? []).every((p) => p === 'mfg');
+export const isFactoryOnly = () => serverEdition && !isAdminUser() && (me()?.perms ?? []).length > 0 && (me()?.perms ?? []).every((p) => p === 'mfg' || p === 'fdsend');
 
 /** Whoever may upload pickups may make (and remake) the day's order; the factory only reads it. Server edition only. */
 export const canMakeMfg = () => serverEdition && can('pickup');
