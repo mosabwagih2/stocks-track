@@ -125,7 +125,7 @@ final class SyncService
         foreach ($m as $sku => $v) {
             $s = $v['s'] ?? 0; $g = $v['g'] ?? 0;
             if ($s === $g) { continue; }
-            $out[] = $s === 0 ? "$sku: ما اتبعتش، جه $g (زيادة)" : "$sku: بعت $s، جه $g (" . ($g > $s ? 'زيادة ' . ($g - $s) : 'ناقص ' . ($s - $g)) . ')';
+            $out[] = $s === 0 ? "{$sku}: ما اتبعتش، جه {$g} (زيادة)" : "{$sku}: بعت {$s}، جه {$g} (" . ($g > $s ? 'زيادة ' . ($g - $s) : 'ناقص ' . ($s - $g)) . ')';
         }
         return implode("\n", $out);
     }

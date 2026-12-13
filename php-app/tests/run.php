@@ -712,7 +712,7 @@ $got = array_merge($fd, ['status' => 'partial', 'recv' => ['at' => gmdate('c'), 
 [$s, $j] = $sup->call('POST', '/api/sync/push', ['since' => $revNow(), 'moves' => [$m], 'meta' => ['mid' => $nextId + 1], 'coll' => ['docs' => ['up' => [$rdoc]], 'fdel' => ['up' => [$got]]]]);
 ok('the warehouse receives part of it, and only that part moves', $s === 200, $j);
 $tk = Database::one("SELECT * FROM tickets WHERE title LIKE 'فرق في التوريد%' ORDER BY id DESC LIMIT 1");
-ok('the difference opened a ticket by itself, followed at the factory, saying what is missing', $tk !== null && $tk['follow'] === 'factory' && str_contains((string)$tk['payload'], 'ناقص 1'), $tk);
+ok('the difference opened a ticket by itself, followed at the factory, saying what is missing', $tk !== null && $tk['follow'] === 'factory' && str_contains((string)$tk['payload'], 'بعت 4، جه 3 (ناقص 1)'), $tk);
 ok('and both sides are told, with the difference', (int)Database::value("SELECT COUNT(*) FROM notices WHERE kind = 'delivery' AND body LIKE ?", ['%ناقص 1%']) >= 1);
 $sup->autoDoc = true;
 [$s] = $sup->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['fdel' => ['up' => [array_merge($got, ['status' => 'full'])]]]]);
