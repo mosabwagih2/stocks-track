@@ -237,15 +237,15 @@ function checkRows(coll: string, row: Row, old: Row | null, x: { need: (p: strin
     if (!Array.isArray(row.lines) || !row.lines.length) throw new HttpError(422, 'bad_delivery', 'empty');
     const oldNotes = new Set(((old?.notes ?? []) as unknown[]).map(encode)); const fresh = ((row.notes ?? []) as Row[]).filter((n) => !oldNotes.has(encode(n)));
     for (const n of fresh) x.actorField(n.by, null);
-    if (old && encode(row) === encode(old)) { x.need('mfg'); if (row.status !== 'sent') throw new HttpError(409, 'immutable', 'received'); return; }
-    if (!old) { x.need('mfg'); x.actorField(row.by, null); if (row.status !== 'sent') throw new HttpError(422, 'bad_delivery', 'new'); return; }
-    const core = (r: Row) => encode([r.id, r.by, r.day, r.lines, r.note]);
-    if (core(old) !== core(row)) { x.need('mfg'); if (old.status !== 'sent' || row.status !== 'sent') throw new HttpError(409, 'immutable', 'received'); }
+    if (old && encode(row) === encode(old)) { x.need('fdsend'); if (row.status !== 'sent') throw new HttpError(409, 'immutable', 'received'); return; }
+    if (!old) { x.need('fdsend'); x.actorField(row.by, null); if (row.status !== 'sent') throw new HttpError(422, 'bad_delivery', 'new'); return; }
+    const core = (r: Row) => encode([r.id, r.no ?? null, r.by, r.day, r.lines, r.note]);
+    if (core(old) !== core(row)) { x.need('fdsend'); if (old.status !== 'sent' || row.status !== 'sent') throw new HttpError(409, 'immutable', 'received'); }
     if (old.status !== row.status || encode(old.recv ?? null) !== encode(row.recv ?? null)) {
       x.need('receive'); if (!(old.status === 'sent' || row.status === 'sent')) throw new HttpError(409, 'immutable', 'twice');
-      if (row.status !== 'sent') x.actorField(row.recv?.by, old.recv?.by);
+      if (row.status !== 'sent') { x.actorField(row.recv?.by, old.recv?.by); if (row.recv?.by === row.by) throw new HttpError(403, 'forbidden', 'اللي بعت التوريد ما ينفعش يأكد استلامه؛ حد تاني من المخزن يأكده.'); }
     }
-    if (fresh.length && !['mfg', 'receive'].some(x.can)) throw new HttpError(403, 'forbidden', 'notes');
+    if (fresh.length && !['fdsend', 'receive'].some(x.can)) throw new HttpError(403, 'forbidden', 'notes');
   }
   else if (coll === 'mfg') {
     const same = old && JSON.stringify(old.lines) === JSON.stringify(row.lines) && old.day === row.day;

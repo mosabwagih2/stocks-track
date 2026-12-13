@@ -20,7 +20,7 @@ import type { Backend } from './cpanel/backend';
 import type { OriginalFile, DayClose } from '@/femini/domain/types';
 import { dayReport } from '@/femini/domain/reports';
 import { COVER_DEFAULT, LEVELS_DEFAULT, levelsError, mfgId, TARGET_DEFAULT, type Levels, type MfgOrder } from '@/femini/domain/mfg';
-import { pcs, receivedLines, type FactoryDelivery } from '@/femini/domain/delivery';
+import { nextDeliveryNo, pcs, receivedLines, type FactoryDelivery } from '@/femini/domain/delivery';
 import { freeFold, isFreeSize, sizeCode, validSkuId } from '@/femini/domain/freeSize';
 
 interface Catalog { skus: Sku[]; models: Model[]; archived: Record<string, true | { by: string; at: string }>; names: Record<string, string>; colors: { code: string; ar: string }[]; sizes: string[]}
@@ -285,7 +285,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const at = new Date().toISOString(); const day = cairoToday();
       S.fdel ??= []; const n = S.fdel.filter((x) => x.day === day).length + 1;
       let id = `FD-${day}-${n}`; while (S.fdel.some((x) => x.id === id)) id = `${id}b`;
-      S.fdel.push({ id, day, at, by: actor(), lines, note: (note ?? '').trim().slice(0, 500), status: 'sent', notes: [] });
+      S.fdel.push({ id, no: nextDeliveryNo(S.fdel), day, at, by: actor(), lines, note: (note ?? '').trim().slice(0, 500), status: 'sent', notes: [] });
       save(); return id;
     },
     /** The factory takes back a delivery it wrote by mistake, while the warehouse has not answered it. */
@@ -303,6 +303,8 @@ export function createMemoryRepo(backend?: Backend): Repo {
     async receiveDelivery({ id, kind, got, note, photo }) {
       const x = (S.fdel ?? []).find((d) => d.id === id); if (!x) fail('التوريد ده مش موجود.');
       if (x!.status !== 'sent') fail('التوريد ده اتستلم قبل كده.');
+      if (backend && x!.by === actor()) fail('اللي بعت التوريد ما ينفعش يأكد استلامه؛ حد تاني من المخزن يأكده.');
+      if (kind !== 'full' && !(note ?? '').trim()) fail(kind === 'none' ? 'اكتب ليه ما اتستلمش.' : 'اكتب التعديل اللي حصل.');
       const date = cairoToday(); unlocked(date);
       const r = receivedLines(x!, kind, got); if ('err' in r) fail(r.err);
       const { lines, status } = r as Exclude<typeof r, { err: string }>;
