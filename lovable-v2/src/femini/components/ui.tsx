@@ -140,9 +140,32 @@ export function Empty({ children }: { children: ReactNode }) {
 export function Dot({ className }: { className?: string }) { return <i className={cn('inline-block size-2.5 rounded-full', className)} />; }
 
 export function TableWrap({ children, className, maxHeight }: { children: ReactNode; className?: string; /** a shorter limit than the default: the rows scroll inside */ maxHeight?: string }) {
-  // a phone: the table scrolls sideways only and up / down is the page's own scroll, so one swipe moves one way (never
-  // diagonally) and no empty band opens above or below it; a larger screen keeps its own height with a sticky head
-  return <div className={cn('overflow-x-auto overscroll-x-none rounded-xl border border-line bg-surface md:max-h-[var(--tw-mh)] md:overflow-y-auto', className)} style={{ '--tw-mh': maxHeight ?? '640px' } as React.CSSProperties}>{children}</div>;
+  // Two boxes, one way each: the outer one scrolls sideways only, the inner one up / down only, so a swipe always moves one
+  // way (the browser gives each swipe to one box), and neither bounces past its edge. A long table (over 6 rows) shows about
+  // five rows on a phone, its end in sight, and its rows scroll inside; a larger screen keeps its own height (640px).
+  const inner = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const el = inner.current; if (!el) return;
+    const phone = window.matchMedia('(max-width: 767px)');
+    const measure = () => {
+      const rows = el.querySelectorAll<HTMLElement>(':scope > table > tbody > tr');
+      if (!phone.matches || rows.length <= 6) { setFit(null); return; }
+      let h = el.querySelector<HTMLElement>(':scope > table > thead')?.offsetHeight ?? 0;
+      for (let i = 0; i < 5; i++) h += rows[i].offsetHeight;
+      setFit(Math.ceil(h + rows[5].offsetHeight * 0.45));   // a little of the sixth row: there is more below
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure); const t = el.querySelector(':scope > table'); if (t) ro.observe(t);
+    phone.addEventListener('change', measure);
+    return () => { ro.disconnect(); phone.removeEventListener('change', measure); };
+  }, []);
+  return (
+    <div className={cn('overflow-x-auto overscroll-x-none rounded-xl border border-line bg-surface', className)}>
+      <div ref={inner} className="w-max min-w-full overflow-y-auto overscroll-y-none md:max-h-[var(--tw-mh)]" style={{ '--tw-mh': maxHeight ?? '640px', ...(fit ? { maxHeight: fit } : {}) } as React.CSSProperties}>{children}</div>
+    </div>
+  );
 }
 export const th = 'sticky top-0 z-[1] border-b border-line bg-lav/95 px-3 py-2.5 text-start text-xs font-semibold text-muted whitespace-nowrap backdrop-blur';
 export const td = 'border-b border-grid px-3 py-2.5 align-middle';
