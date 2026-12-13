@@ -39,8 +39,9 @@ const n = (v: unknown) => Math.max(0, Math.floor(Number(v) || 0));
 /** the states a piece can come back from the shop in */
 const SRT_TO: Loc[] = ['READY', 'DIRTY', 'SCRAP'];
 const INTERNAL = new Set<string>(LOCS);
-/** operations that may take more than the system's balance (the balance goes negative, with a warning) */
-export const MAY_GO_NEGATIVE = new Set<OpType>(['SHP']);
+/** operations that may take more than the system's balance: none. No stock place ever goes below zero (the shop supply
+ *  included); a shortage is fixed first, with a size swap or a count. Kept as a set so the rule stays visible in one place. */
+export const MAY_GO_NEGATIVE = new Set<OpType>([]);
 
 export function buildOp(type: OpType, hdr: OpHdr, lines: OpLine[], b: Balances, date: string, today: string, name: (sku: string) => string = (s) => s): OpResult {
   const moves: OpMove[] = []; const checks: OpResult['checks'] = []; const warn: string[] = [];
@@ -102,8 +103,7 @@ export function buildOp(type: OpType, hdr: OpHdr, lines: OpLine[], b: Balances, 
   }
   // any past day (a closed day is refused when posting); never the future. Shown only when it fails.
   if (date > today) chk(false, 'التاريخ في المستقبل');
-  // simulate: an internal state can never go below zero because of this operation, except a shop supply (SHP): what
-  // physically left for the shop is recorded even when the system's balance is short (a warning, the balance goes negative)
+  // simulate: an internal state can never go below zero because of this operation
   const err: string[] = []; const sim: Record<string, number> = {};
   for (const m of moves) {
     if (!INTERNAL.has(m.from)) continue;

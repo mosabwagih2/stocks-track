@@ -1,5 +1,5 @@
 import { serverEdition } from '@/femini/data';
-import { can, isAdminUser } from '@/femini/data/cpanel/ops';
+import { can, isAdminUser, isManagerUser } from '@/femini/data/cpanel/ops';
 
 /**
  * Collections (التحصيل), the warehouse day close (تقفيل اليوم) and the settlement sheets are the admin's alone: for anyone else
@@ -17,3 +17,16 @@ export const seesMoney = () => !serverEdition || can('money');
 
 /** A customer return moves stock only once approved (Rules.php: RTN needs «retok»); the warehouse sorts it and sends it. */
 export const approvesReturns = () => !serverEdition || can('retok');
+
+/**
+ * «الرصيد لا يسمح»: no stock place ever goes below zero (ledger.ts `shortfalls`, SyncService.php). When an upload or an
+ * Amazon / noon line is refused for it, the admin, a manager (role «مدير») and whoever holds «negdetail» see WHICH variants
+ * are short and by how much; anyone else sees only that the stock does not allow it, and the way to the size swap.
+ */
+export const seesShortDetail = () => !serverEdition || isManagerUser() || can('negdetail');
+
+/** the size swap (SWP): «swap», or «count» (a stocktake can always fix sizes too). Mirrors Permissions::DOC on the server. */
+export const canSwap = () => !serverEdition || can('swap') || can('count');
+
+/** the stocktake (CNT) */
+export const canCount = () => !serverEdition || can('count');

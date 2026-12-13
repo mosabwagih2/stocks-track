@@ -2,7 +2,7 @@ import seed from './seed.json';
 import { usedPickupSheet } from '@/femini/domain/sheetNames';
 import { actor, type Repo, type ShipResult } from './repo';
 import type { OpDraft, ReturnReview, CancelInfo, Doc, Loc, Model, Move, Order, Pickup, Snapshot, Sku, Supply, SupplyEntry } from '@/femini/domain/types';
-import { balancesFromMoves, qty, totalOwned } from '@/femini/domain/ledger';
+import { balancesFromMoves, qty, shortfalls, totalOwned } from '@/femini/domain/ledger';
 import { consumption } from '@/femini/domain/supplies';
 import { findByCode, skuLabel } from '@/femini/domain/orders';
 import { itemMapper } from '@/femini/domain/pickup';
@@ -119,7 +119,12 @@ export function createMemoryRepo(backend?: Backend): Repo {
   const closeRecord = (date: string, auto: boolean): DayClose => { const r = report(date); return { date, at: new Date().toISOString(), by: auto ? 'system' : actor(), auto, status: 'closed', summary: r.summary, report: { requestedOrders: r.requestedOrders, open: r.open, blocked: r.blocked, team: r.team } }; };
   const docNo = (t: string) => { S.seq[t] = (S.seq[t] ?? 0) + 1; return `${t}-${String(S.seq[t]).padStart(4, '0')}`; };
   const bal = () => balancesFromMoves(S.moves);
-  const post = (rows: Omit<Move, 'id' | 'ts'>[]) => { for (const r of rows) S.moves.push({ ...r, id: S.mid++, ts: new Date().toISOString() }); };
+  // every stock move goes through here: a batch that would leave any place below zero is refused (the action rolls back)
+  const post = (rows: Omit<Move, 'id' | 'ts'>[]) => {
+    const short = shortfalls(bal(), rows);
+    if (short.length) { const m = new Map(allSkus().map((x) => [x.id, x])); fail(`الرصيد لا يسمح: ${short.map((x) => `${skuLabel(m, x.sku)} (${LOC_AR[x.loc] ?? x.loc} ${x.have})`).join('، ')}`); }
+    for (const r of rows) S.moves.push({ ...r, id: S.mid++, ts: new Date().toISOString() });
+  };
   const supPush = (item: string, q: number, kind: SupplyEntry['kind'], why: string, doc: string | null = null, date = cairoToday()): SupplyEntry => {
     const e: SupplyEntry = { id: S.sid++, date, item, qty: q, kind, why, doc, by: actor(), reversed: false }; S.log.push(e); return e;
   };
@@ -739,19 +744,43 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const old = fresh.filter((x) => cut && x.date < cut);
       for (const x of old) S.mkposts.push({ id: x.id, ch, order: x.order, item: x.item, code: x.code, date: x.date, qty: x.qty, pieces: x.pieces, doc: '', at: at0, pre: true, ret: null });
       const live = fresh.filter((x) => !(cut && x.date < cut));
-      if (!live.length) { save(); return { doc: '', lines: old.length, pieces: 0 }; }
-      const lines = sumPieces(live.map((x) => x.pieces));
-      const no = docNo('MKS'); const at = new Date().toISOString();
-      // out of READY even when the system shows fewer: the sheet says they left (the balance goes negative until a count fixes it)
+      // No stock place goes below zero: a line whose pieces the shelf does not hold (in the order the sheet lists them) is
+      // NOT taken out. It is recorded as waiting («الرصيد لا يسمح») and stays open in front of the employee until they fix
+      // the sizes and confirm it by hand (confirmMarketWaiting). It never posts by itself, even after a receipt brings the pieces.
+      const b = bal(); const left: Record<string, number> = {}; const avail = (sku: string) => (sku in left ? left[sku] : qty(b, sku, 'READY'));
+      const fits: typeof live = []; const short: typeof live = [];
+      for (const x of live) {
+        const need = sumPieces([x.pieces]);
+        if (need.every((p) => avail(p.sku) >= p.qty)) { for (const p of need) left[p.sku] = avail(p.sku) - p.qty; fits.push(x); } else short.push(x);
+      }
+      const at = new Date().toISOString();
+      for (const x of short) S.mkposts.push({ id: x.id, ch, order: x.order, item: x.item, code: x.code, date: x.date, qty: x.qty, pieces: x.pieces, doc: '', at, ret: null, wait: { at } });
+      if (!fits.length) { save(); return { doc: '', lines: old.length, pieces: 0, waiting: short.length }; }
+      const lines = sumPieces(fits.map((x) => x.pieces));
+      const no = docNo('MKS');
       post(lines.map((l) => ({ date: today, sku: l.sku, qty: l.qty, from: 'READY' as const, to: 'EXT_CH' as const, type: 'MKS', doc: no, by: actor(), note: `خروج ${MK_NAME[ch]} من شيت المبيعات` })));
       const total = lines.reduce((a, l) => a + l.qty, 0);
-      S.docs.push({ no, type: 'MKS', date: today, by: actor(), status: 'done', hdr: { ch, auto: true, orders: new Set(live.map((x) => x.order)).size, sheetLines: live.length, pieces: total, moves: lines.map((l) => ({ sku: l.sku, qty: l.qty, from: 'READY', to: 'EXT_CH' })) }, lines, attachment: null });
-      for (const x of live) S.mkposts.push({ id: x.id, ch, order: x.order, item: x.item, code: x.code, date: x.date, qty: x.qty, pieces: x.pieces, doc: no, at, ret: null });
-      save(); return { doc: no, lines: live.length, pieces: total };
+      S.docs.push({ no, type: 'MKS', date: today, by: actor(), status: 'done', hdr: { ch, auto: true, orders: new Set(fits.map((x) => x.order)).size, sheetLines: fits.length, pieces: total, moves: lines.map((l) => ({ sku: l.sku, qty: l.qty, from: 'READY', to: 'EXT_CH' })) }, lines, attachment: null });
+      for (const x of fits) S.mkposts.push({ id: x.id, ch, order: x.order, item: x.item, code: x.code, date: x.date, qty: x.qty, pieces: x.pieces, doc: no, at, ret: null });
+      save(); return { doc: no, lines: fits.length, pieces: total, waiting: short.length };
+    },
+    async confirmMarketWaiting({ id }) {
+      // a line that waited because the stock did not allow it: the employee fixed the sizes (swap / count) and takes it out now
+      const today = cairoToday(); unlocked(today);
+      const p = (S.mkposts ?? []).find((x) => x.id === id); if (!p) return fail('السطر ده مش متسجل');
+      if (!p.wait) fail('السطر ده مش مستني؛ اتسجل خروجه قبل كده.');
+      const lines = sumPieces([p.pieces]);
+      const no = docNo('MKS');
+      post(lines.map((l) => ({ date: today, sku: l.sku, qty: l.qty, from: 'READY' as const, to: 'EXT_CH' as const, type: 'MKS', doc: no, by: actor(), note: `خروج ${MK_NAME[p.ch]} بعد تعديل الرصيد · ${p.order}` })));
+      const total = lines.reduce((a, l) => a + l.qty, 0);
+      S.docs.push({ no, type: 'MKS', date: today, by: actor(), status: 'done', hdr: { ch: p.ch, auto: false, waited: p.wait!.at, orders: 1, sheetLines: 1, pieces: total, moves: lines.map((l) => ({ sku: l.sku, qty: l.qty, from: 'READY', to: 'EXT_CH' })) }, lines, attachment: null });
+      p.doc = no; p.at = new Date().toISOString(); p.waited = p.wait!.at; delete p.wait;
+      save(); return { doc: no, pieces: total };
     },
     async receiveMarketReturn({ id, pieces: got, note }) {
       const today = cairoToday(); unlocked(today);
       const p = (S.mkposts ?? []).find((x) => x.id === id); if (!p) fail('السطر ده مش متسجل خروجه');
+      if (p!.wait) fail('السطر ده لسه مستني (الرصيد لا يسمح) وما اتخصمش؛ أكّد خروجه الأول.');
       if (p!.ret) fail('المرتجع ده اتسجل قبل كده');
       const TO = ['READY', 'DIRTY', 'SCRAP'];
       const rows = got.filter((x) => x.qty > 0);
@@ -768,6 +797,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
     async closeMarketReturn({ id, note }) {
       guard();
       const p = (S.mkposts ?? []).find((x) => x.id === id); if (!p) fail('السطر ده مش متسجل خروجه');
+      if (p!.wait) fail('السطر ده لسه مستني (الرصيد لا يسمح) وما اتخصمش؛ أكّد خروجه الأول.');
       if (p!.ret) fail('المرتجع ده اتقفل قبل كده');
       if (!note.trim()) fail('اكتب السبب');
       p!.ret = { how: 'none', doc: null, at: new Date().toISOString(), by: actor(), pieces: [], note: note.trim() };

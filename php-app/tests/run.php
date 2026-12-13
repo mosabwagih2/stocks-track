@@ -798,5 +798,44 @@ $self = array_merge($fd9, ['status' => 'full', 'recv' => ['at' => gmdate('c'), '
 [$s, $j] = $m3->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'coll' => ['fdel' => ['up' => [$self]]]]);
 ok('the one who sent it cannot confirm it (403)', $s === 403 && str_contains((string)($j['message'] ?? ''), 'حد تاني'), $j);
 
+// ================= «الرصيد لا يسمح»: no stock place goes below zero, whoever pushes and whatever their page believed
+$ep = json_decode((string)Database::value("SELECT v FROM meta WHERE k='epoch'"), true)['id'] ?? null;
+$readyOf = static fn(string $sku) => (int)Database::value("SELECT COALESCE(SUM(CASE WHEN to_loc='READY' THEN q ELSE 0 END),0) - COALESCE(SUM(CASE WHEN from_loc='READY' THEN q ELSE 0 END),0) FROM moves WHERE sku = ?", [$sku]);
+$nm = (int)Database::value('SELECT COALESCE(MAX(id), 0) FROM moves') + 1;
+[$s, $j] = $admin->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'moves' => [mv($nm, 'OPN', 'NEG-BLK-L', 2, 'EXT_OPEN', 'READY')], 'meta' => ['mid' => $nm + 1]]);
+ok('two pieces on the shelf to start', $s === 200 && $readyOf('NEG-BLK-L') === 2, $j);
+[$s, $j] = $packer->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'moves' => [mv($nm + 1, 'SCN', 'NEG-BLK-L', 3)], 'meta' => ['mid' => $nm + 2]]);
+ok('taking out more than the shelf holds is refused (422 negative_stock)', $s === 422 && ($j['error'] ?? '') === 'negative_stock' && str_contains((string)($j['message'] ?? ''), 'الرصيد لا يسمح'), $j);
+ok('and nothing of it was saved', (int)Database::value('SELECT COUNT(*) FROM moves WHERE id = ?', [$nm + 1]) === 0 && $readyOf('NEG-BLK-L') === 2);
+[$s, $j] = $packer->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'moves' => [mv($nm + 1, 'SCN', 'NEG-BLK-L', 1), mv($nm + 2, 'SCN', 'NEG-BLK-L', 1)], 'meta' => ['mid' => $nm + 3]]);
+ok('exactly what is there can leave (two lines of the same variant add up)', $s === 200 && $readyOf('NEG-BLK-L') === 0, $j);
+[$s, $j] = $sup->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'moves' => [mv($nm + 3, 'SHP', 'NEG-BLK-L', 1, 'READY', 'EXT_SHOP')], 'meta' => ['mid' => $nm + 4]]);
+ok('the shop supply cannot go below zero either', $s === 422 && ($j['error'] ?? '') === 'negative_stock', $j);
+// a variant already negative from before the rule: what adds to it is fine, what takes from it is not
+Database::run("INSERT INTO moves (id, t, on_date, type, doc, sku, q, from_loc, to_loc, by_name, note, rev) VALUES (?, 0, ?, 'SCN', 'OLD-1', 'NEG-RED-L', 3, 'READY', 'EXT_CH', 'old', '', 1)", [$nm + 50, date('Y-m-d')]);
+[$s, $j] = $sup->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'moves' => [mv($nm + 4, 'CNT', 'NEG-RED-L', 3, 'EXT_ADJ', 'READY')], 'meta' => ['mid' => $nm + 5]]);
+ok('a count still fixes a variant that was negative before the rule', $s === 200 && $readyOf('NEG-RED-L') === 0, $j);
+
+// 009: every role that ships with the scan gets «swap» once; the manager gets «negdetail»; nothing else changes
+Database::run("UPDATE roles SET perms = ? WHERE id = 'pack'", [json_encode(['scan', 'returns'])]);
+Database::run("UPDATE roles SET perms = ? WHERE id = 'manager'", [json_encode(['money', 'scan', 'count'])]);
+Database::run("UPDATE roles SET perms = ? WHERE id = 'factory'", [json_encode(['mfg'])]);
+$sql009 = (string)file_get_contents(dirname(__DIR__) . '/sql/009_no_negative_stock.sql');
+foreach (array_filter(array_map('trim', explode(';', (string)preg_replace('/^\s*--.*$/m', '', $sql009)))) as $q) {
+    Database::run($q);
+    Database::run($q);   // and running it twice changes nothing more
+}
+$permsOf = static fn(string $id) => json_decode((string)Database::value('SELECT perms FROM roles WHERE id = ?', [$id]), true);
+ok('009 gives «swap» to the scan roles, once', $permsOf('pack') === ['scan', 'returns', 'swap'] && $permsOf('manager') === ['money', 'scan', 'count', 'swap', 'negdetail'], [$permsOf('pack'), $permsOf('manager')]);
+ok('009 leaves a role without the scan alone', $permsOf('factory') === ['mfg'], $permsOf('factory'));
+
+// ================= the size swap has its own permission «swap»; «count» includes it
+[$s, $j] = $admin->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'moves' => [mv($nm + 5, 'OPN', 'NEG-BLK-M', 4, 'EXT_OPEN', 'READY')], 'meta' => ['mid' => $nm + 6]]);
+[$s, $j] = $packer->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'moves' => [mv($nm + 6, 'SWP', 'NEG-BLK-M', 1, 'READY', 'EXT_ADJ'), mv($nm + 7, 'SWP', 'NEG-BLK-L', 1, 'EXT_ADJ', 'READY')], 'meta' => ['mid' => $nm + 8]]);
+ok('the warehouse (role pack, «swap») can swap a size', $s === 200, $j);
+[$s, $j] = $packer->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'moves' => [mv($nm + 8, 'SWP', 'NEG-BLK-M', 9, 'READY', 'EXT_ADJ'), mv($nm + 9, 'SWP', 'NEG-BLK-L', 9, 'EXT_ADJ', 'READY')], 'meta' => ['mid' => $nm + 10]]);
+ok('but not more than the size holds', $s === 422 && ($j['error'] ?? '') === 'negative_stock', $j);
+$noSwap = ['id' => 'u', 'name' => 'x', 'role' => 'pack', 'perms' => ['scan', 'returns']];
+ok('without «swap» or «count» the swap is not allowed', !\Femini\Auth\Permissions::can($noSwap, 'swap') && \Femini\Auth\Permissions::can(['perms' => ['count']], 'swap'));
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);

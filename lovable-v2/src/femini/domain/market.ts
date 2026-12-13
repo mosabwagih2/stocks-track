@@ -361,6 +361,11 @@ export interface MkPost {
   pieces: PieceQty[]; doc: string; at: string;
   /** an order of a day before the stock count («بداية جديدة»): recorded as left, without touching the stock (no document) */
   pre?: true;
+  /** the sheet says it left but the shelf did not hold its pieces: NOT taken out of the stock (doc ''), open in front of the
+   *  employee («الرصيد لا يسمح») until they fix the sizes and confirm it by hand. Never posts by itself. */
+  wait?: { at: string };
+  /** it waited before it was confirmed (when it started waiting) */
+  waited?: string;
   ret?: { how: 'received' | 'none'; doc: string | null; at: string; by: string; pieces: (PieceQty & { to: string })[]; note: string } | null;
 }
 export const postId = (ch: Channel, item: string) => `${ch}|${item}`;
@@ -441,7 +446,7 @@ export function expectedReturns(lines: MkLine[], refunds: RefundRow[], posts: Ma
   const byOrderSku = new Map<string, MkLine>();
   for (const l of lines) if (l.ch === 'AMAZON') byOrderSku.set(`${l.order}|${l.sku}`, l);
   const add = (l: MkLine, kind: ReturnKind, qty: number, status: string, date: string, reason: string) => {
-    const p = posts.get(postId(l.ch, l.item)); if (!p || p.ret) return;
+    const p = posts.get(postId(l.ch, l.item)); if (!p || p.ret || p.wait) return;   // a waiting line never left the stock
     const q = Math.min(Math.max(1, qty), p.qty);
     const prev = out.get(p.id); if (prev && prev.qty >= q) return;
     out.set(p.id, { id: p.id, ch: l.ch, order: l.order, code: l.sku, kind, qty: q, of: p.qty, pieces: p.pieces.map((x) => ({ sku: x.sku, qty: Math.round((x.qty * q) / p.qty) })).filter((x) => x.qty > 0), status, date, reason });

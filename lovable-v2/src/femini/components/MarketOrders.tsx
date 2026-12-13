@@ -85,7 +85,11 @@ function MarketOrderSheet({ d, recipes, ch, order, onClose }: { d: Derived; reci
     if (v?.at) tl.push({ at: v.at, text: `الكود ${family} اتأكد${v.by ? ` (${v.by})` : ''}`, tone: 'good' });
     const p = posts.get(postId(ch, item));
     if (p) {
-      tl.push({ at: p.at, text: p.pre ? `اتسجل خروجه (${l.sku}) · قبل الجرد، ما اتخصمش من المخزن` : `اتخصم من المخزن (${l.sku}): ${p.pieces.map((x) => `${x.sku} ×${x.qty}`).join('، ')} · ${p.doc}`, tone: p.pre ? 'warn' : 'good' });
+      if (p.wait) tl.push({ at: p.wait.at, text: `خرج حسب الشيت (${l.sku}) والرصيد لا يسمح: ما اتخصمش، ومستني تعديل المقاسات وتأكيد الخروج`, tone: 'crit' });
+      else {
+        if (p.waited) tl.push({ at: p.waited, text: `خرج حسب الشيت (${l.sku}) والرصيد ما كانش يسمح وقتها`, tone: 'warn' });
+        tl.push({ at: p.at, text: p.pre ? `اتسجل خروجه (${l.sku}) · قبل الجرد، ما اتخصمش من المخزن` : `اتخصم من المخزن (${l.sku}): ${p.pieces.map((x) => `${x.sku} ×${x.qty}`).join('، ')} · ${p.doc}`, tone: p.pre ? 'warn' : 'good' });
+      }
       if (p.ret) tl.push({ at: p.ret.at, text: p.ret.how === 'received' ? `المرتجع وصل واتسجل (${p.ret.by})${p.ret.doc ? ` · ${p.ret.doc}` : ''}` : `اتقفل من غير مرتجع (${p.ret.by}): ${p.ret.note}`, tone: p.ret.how === 'received' ? 'good' : 'warn' });
     }
   }

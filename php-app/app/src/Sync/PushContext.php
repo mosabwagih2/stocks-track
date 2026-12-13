@@ -11,6 +11,8 @@ final class PushContext
     public array $conflicts = [];
     /** @var array<int,array{doc:string,type:string,date:string}> moves inserted by this push (opening balances excluded) */
     public array $newMoves = [];
+    /** @var array<int,array{sku:string,q:int,from:string,to:string}> every move inserted by this push, for the zero-balance check */
+    public array $inserted = [];
     /** @var array<int,array<string,mixed>> order rows written by this push */
     public array $orders = [];
     /** @var array<string,true> hold numbers whose record this push writes */
