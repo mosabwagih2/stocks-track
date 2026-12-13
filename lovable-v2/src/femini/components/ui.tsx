@@ -163,7 +163,7 @@ export function TableWrap({ children, className, maxHeight }: { children: ReactN
   }, []);
   return (
     <div className={cn('overflow-x-auto overscroll-x-none rounded-xl border border-line bg-surface', className)}>
-      <div ref={inner} className="w-max min-w-full overflow-y-auto overscroll-y-none md:max-h-[var(--tw-mh)]" style={{ '--tw-mh': maxHeight ?? '640px', ...(fit ? { maxHeight: fit } : {}) } as React.CSSProperties}>{children}</div>
+      <div ref={inner} className="w-max min-w-full overflow-y-auto md:max-h-[var(--tw-mh)]" style={{ '--tw-mh': maxHeight ?? '640px', ...(fit ? { maxHeight: fit } : {}) } as React.CSSProperties}>{children}</div>
     </div>
   );
 }
@@ -171,6 +171,19 @@ export const th = 'sticky top-0 z-[1] border-b border-line bg-lav/95 px-3 py-2.5
 export const td = 'border-b border-grid px-3 py-2.5 align-middle';
 
 /** Side panel. Mounted once per open, so typing, scrolling and focus are never reset by state changes. */
+/**
+ * Holds the page still while something lies over it (a sheet, the phone menu). Counted, so sheets opened over one another
+ * and closed in any order always give the page back once the last one closes; and never left on by mistake.
+ */
+let locks = 0;
+/** nothing lies over the page any more: whatever lock was left, the page scrolls again */
+export function resetPageLock() { locks = 0; document.documentElement.style.overflow = ''; }
+export function lockPage(): () => void {
+  locks++; document.documentElement.style.overflow = 'hidden';
+  let done = false;
+  return () => { if (done) return; done = true; locks = Math.max(0, locks - 1); if (!locks) document.documentElement.style.overflow = ''; };
+}
+
 export function Sheet({ title, onClose, children, wide, footer }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean; footer?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -182,13 +195,13 @@ export function Sheet({ title, onClose, children, wide, footer }: { title: React
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     // the page under a sheet stays put: no scroll, and no pull-to-refresh when the sheet's own scroll reaches its top
-    const html = document.documentElement; const was = html.style.overflow; html.style.overflow = 'hidden';
+    const release = lockPage();
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeRef.current(); };
     document.addEventListener('keydown', onKey);
     // Focus only what a sheet marks data-autofocus; otherwise the scrolling body. Focusing the first <select> made the
     // Up/Down keys change its value (switching the model in the edit sheet) instead of scrolling the sheet.
     (ref.current?.querySelector<HTMLElement>('[data-autofocus]') ?? bodyRef.current)?.focus({ preventScroll: true });
-    return () => { document.removeEventListener('keydown', onKey); prev?.focus?.({ preventScroll: true }); html.style.overflow = was; };
+    return () => { document.removeEventListener('keydown', onKey); prev?.focus?.({ preventScroll: true }); release(); };
   }, []);
   // pulling the handle down moves the sheet with the finger; let go far enough (or fast) and it closes, otherwise it goes back
   const pull = useRef<{ y: number; t: number; dy: number } | null>(null);

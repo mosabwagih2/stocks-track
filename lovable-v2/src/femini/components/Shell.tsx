@@ -10,6 +10,7 @@ import { can } from '@/femini/data/cpanel/ops';
 import { CommandPalette, openPalette } from '@/femini/components/CommandPalette';
 import { useActivityReport } from '@/femini/components/ActivityReport';
 import { useSwipeMenu } from '@/femini/components/useSwipeMenu';
+import { lockPage, resetPageLock } from '@/femini/components/ui';
 import { useWorkplacePing } from '@/femini/components/WorkplacePing';
 import { useDerived, useLiveSync } from '@/femini/hooks/data';
 import { useMarketAutoPost } from '@/femini/hooks/market';
@@ -68,6 +69,8 @@ export default function Shell({ children }: { children: ReactNode }) {
   useFreeSizeFix(factoryOnly ? null : d);   // the five-piece bundle is one size (FREE SIZE) whatever the order says
   useMfgAuto(factoryOnly ? null : d);   // the day's production order, made by itself after the day's pickup
   const path = useRouterState({ select: (state) => state.location.pathname });
+  // safety net: on a new page with nothing open over it, the page always scrolls (a lock can never outlive its sheet)
+  useEffect(() => { const t = setTimeout(() => { if (!document.querySelector('[aria-modal="true"]') && !document.querySelector('nav[aria-label="التنقل"].visible')) resetPageLock(); }, 400); return () => clearTimeout(t); }, [path]);
   const isToday = path === '/';
   const [menu, setMenu] = useState(false);
   const navRef = useRef<HTMLElement>(null); const backRef = useRef<HTMLDivElement>(null);
@@ -76,10 +79,10 @@ export default function Shell({ children }: { children: ReactNode }) {
   // does not hold the page: a touch on the backdrop cannot scroll it)
   useEffect(() => {
     if (!menu || !window.matchMedia('(max-width: 767px)').matches) return;
-    const html = document.documentElement; const before = html.style.overflow; html.style.overflow = 'hidden';
+    const release = lockPage();
     const b = backRef.current; const stop = (e: TouchEvent) => e.preventDefault();
     b?.addEventListener('touchmove', stop, { passive: false });
-    return () => { html.style.overflow = before; b?.removeEventListener('touchmove', stop); };
+    return () => { release(); b?.removeEventListener('touchmove', stop); };
   }, [menu]);   // phone: drag right → left to open the menu, left → right to close it
   // desktop: the side menu can shrink to icons only (remembered on this device)
   const [mini, setMiniState] = useState(() => { try { return localStorage.getItem('femini-rail') === 'mini'; } catch { return false; } });

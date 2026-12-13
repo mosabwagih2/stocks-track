@@ -29,12 +29,12 @@ describe('factory deliveries', () => {
 
     const w = as(f.srv.bootNow(), SUP); await w.r.snapshot();
     await expect(w.r.sendDelivery({ lines: [{ sku: skus[2], q: 3 }] })).rejects.toThrow();   // the warehouse cannot add a delivery
-    await expect(w.r.receiveDelivery({ id, kind: 'partial', got: { [skus[0]]: 8, [skus[1]]: 5 } })).rejects.toThrow(/التعديل/);   // an adjustment says what changed
-    await expect(w.r.receiveDelivery({ id, kind: 'partial', got: { [skus[0]]: 11 }, note: 'x' })).rejects.toThrow(/أكتر/);   // never more than sent
-    const res = await w.r.receiveDelivery({ id, kind: 'partial', got: { [skus[0]]: 8, [skus[1]]: 5 }, note: 'ناقص 2 أسود' });
-    expect(res).toMatchObject({ status: 'partial', pieces: 13 });
+    await expect(w.r.receiveDelivery({ id, kind: 'partial', got: { 'NOPE-X-L': 1 } })).rejects.toThrow(/الكتالوج/);   // only catalog items
+    // what came: 8 of the first (2 missing), the second as sent, and 2 of another item that was not sent (a wrong colour)
+    const res = await w.r.receiveDelivery({ id, kind: 'partial', got: { [skus[0]]: 8, [skus[1]]: 5, [skus[2]]: 2 }, note: 'ناقص 2 أسود، وجه 2 لون غلط' });
+    expect(res).toMatchObject({ status: 'partial', pieces: 15 });
     let s = await w.r.snapshot();
-    expect(s.balances[skus[0]]?.READY).toBe(28); expect(s.balances[skus[1]]?.READY).toBe(25);
+    expect(s.balances[skus[0]]?.READY).toBe(28); expect(s.balances[skus[1]]?.READY).toBe(25); expect(s.balances[skus[2]]?.READY).toBe(22);
     expect(s.deliveries.find((x) => x.id === id)).toMatchObject({ status: 'partial', recv: { by: SUP.name } });
     await expect(w.r.receiveDelivery({ id, kind: 'full' })).rejects.toThrow();   // answered once
 

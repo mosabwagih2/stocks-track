@@ -304,9 +304,10 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const x = (S.fdel ?? []).find((d) => d.id === id); if (!x) fail('التوريد ده مش موجود.');
       if (x!.status !== 'sent') fail('التوريد ده اتستلم قبل كده.');
       if (backend && x!.by === actor()) fail('اللي بعت التوريد ما ينفعش يأكد استلامه؛ حد تاني من المخزن يأكده.');
-      if (kind !== 'full' && !(note ?? '').trim()) fail(kind === 'none' ? 'اكتب ليه ما اتستلمش.' : 'اكتب التعديل اللي حصل.');
+      if (kind === 'none' && !(note ?? '').trim()) fail('اكتب ليه ما اتستلمش.');
       const date = cairoToday(); unlocked(date);
       const r = receivedLines(x!, kind, got); if ('err' in r) fail(r.err);
+      { const known = new Set(allSkus().filter((k) => !S.cat.archived[k.id]).map((k) => k.id)); if ((r as { lines: { sku: string }[] }).lines.some((l) => !known.has(l.sku))) fail('في صنف مش موجود في الكتالوج.'); }
       const { lines, status } = r as Exclude<typeof r, { err: string }>;
       const at = new Date().toISOString(); let doc: string | null = null;
       if (lines.length) {

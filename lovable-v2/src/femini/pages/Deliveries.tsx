@@ -11,7 +11,7 @@ import { VariantPicker } from '@/femini/components/VariantPicker';
 import { cn, fmt } from '@/femini/cn';
 import { dmy, timeCairo } from '@/femini/domain/dates';
 import { skuLabel } from '@/femini/domain/orders';
-import { DELIVERY_AR, DELIVERY_TONE, deliveryLabel, deliveryNumbers, pcs, type DeliveryLine, type DeliveryStatus, type FactoryDelivery } from '@/femini/domain/delivery';
+import { DELIVERY_AR, DELIVERY_TONE, deliveryDiff, deliveryLabel, deliveryNumbers, pcs, type DeliveryLine, type DeliveryStatus, type FactoryDelivery } from '@/femini/domain/delivery';
 import { actor } from '@/femini/data/repo';
 
 /** who writes a delivery (the factory or the manager: «fdsend») and who confirms it (the warehouse: «receive»), never the same
@@ -64,10 +64,11 @@ function DeliveryCard({ d, x, no }: { d: Derived; x: FactoryDelivery; no?: numbe
       </div>
       {x.note && <p className="rounded-xl bg-lav px-3 py-2 text-sm">{x.note}</p>}
       <TableWrap><table className="text-sm"><thead><tr>
-        <th className={th}>الصنف</th><th className={th}>المصنع بعت</th>{x.recv && <th className={th}>المخزن استلم</th>}</tr></thead>
-        <tbody>{x.lines.map((l) => { const g = got.get(l.sku) ?? 0; return (
-          <tr key={l.sku}><td className={td}>{skuLabel(d.skuMap, l.sku)}</td><td className={td + ' font-mono'}>{fmt(l.q)}</td>
-            {x.recv && <td className={cn(td, 'font-mono', g < l.q && 'font-semibold text-crit')}>{fmt(g)}</td>}</tr>); })}</tbody></table></TableWrap>
+        <th className={th}>الصنف</th><th className={th}>المصنع بعت</th>{x.recv && <><th className={th}>المخزن استلم</th><th className={th}>الفرق</th></>}</tr></thead>
+        <tbody>{[...x.lines.map((l) => l.sku), ...(x.recv?.lines ?? []).map((l) => l.sku).filter((s) => !x.lines.some((l) => l.sku === s))].map((sku) => {
+          const sent = x.lines.find((l) => l.sku === sku)?.q ?? 0; const g = got.get(sku) ?? 0; const diff = g - sent; return (
+          <tr key={sku}><td className={td}>{skuLabel(d.skuMap, sku)}{!sent && <span className="ms-1.5 text-xs text-warn">(ما اتبعتش)</span>}</td><td className={td + ' font-mono'}>{fmt(sent)}</td>
+            {x.recv && <><td className={cn(td, 'font-mono', diff !== 0 && 'font-semibold')}>{fmt(g)}</td><td className={cn(td, 'font-mono', diff < 0 ? 'text-crit' : diff > 0 ? 'text-warn' : 'text-muted')}>{diff ? (diff > 0 ? `+${fmt(diff)}` : fmt(diff)) : '·'}</td></>}</tr>); })}</tbody></table></TableWrap>
       {x.recv && <p className="text-xs text-muted">ردّ المخزن: {x.recv.by} · {dmy(x.recv.at.slice(0, 10))} {timeCairo(x.recv.at)}{x.recv.doc ? ` · مستند ${x.recv.doc}` : ''}</p>}
       {x.status === 'sent' && (canReceive() || canSend()) && (
         <div className="flex flex-wrap gap-2">
@@ -92,41 +93,44 @@ function DeliveryCard({ d, x, no }: { d: Derived; x: FactoryDelivery; no?: numbe
 
 function ReceiveSheet({ d, x, no, kind, onKind, onClose }: { d: Derived; x: FactoryDelivery; no?: number; kind: 'full' | 'partial' | 'none'; onKind: (k: 'full' | 'partial' | 'none') => void; onClose: () => void }) {
   const act = useAct();
-  // «استلمت مع تعديل»: every line counts as sent; only the lines ticked are changed, to what was counted
-  const [edit, setEdit] = useState<Record<string, number>>({});
+  // «استلمت مع تعديل»: what actually came, written like a delivery (it starts as what was sent): change a count, take a line
+  // out, or add what came instead (another colour, another model); the difference is worked out and becomes a ticket
+  const [came, setCame] = useState<DeliveryLine[]>(() => x.lines.map((l) => ({ ...l })));
   const [note, setNote] = useState('');
   const [photo, setPhoto] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
-  const got = Object.fromEntries(x.lines.map((l) => [l.sku, edit[l.sku] ?? l.q]));
-  const total = kind === 'full' ? pcs(x.lines) : kind === 'none' ? 0 : Object.values(got).reduce((a, b) => a + (b || 0), 0);
-  const changed = Object.keys(edit).filter((k) => edit[k] !== x.lines.find((l) => l.sku === k)?.q).length;
-  const needNote = kind !== 'full' && !note.trim();
+  const diff = deliveryDiff(x.lines, came.filter((l) => l.q > 0));
+  const total = kind === 'full' ? pcs(x.lines) : kind === 'none' ? 0 : pcs(came);
+  const needNote = kind === 'none' && !note.trim();
+  const add = (sku: string, q: number) => setCame((ls) => ls.some((l) => l.sku === sku) ? ls.map((l) => (l.sku === sku ? { ...l, q: l.q + q } : l)) : [...ls, { sku, q }]);
   const save = async () => {
     setBusy(true);
+    const got = Object.fromEntries(came.filter((l) => l.q > 0).map((l) => [l.sku, l.q]));
     const r = await act(() => repo.receiveDelivery({ id: x.id, kind, got: kind === 'partial' ? got : undefined, note, photo }),
-      (r) => r.status === 'none' ? 'اتسجل إن التوريد ما اتستلمش' : `اتستلم ${fmt(r.pieces)} قطعة ودخلوا المخزن`);
+      (r) => r.status === 'none' ? 'اتسجل إن التوريد ما اتستلمش' : r.status === 'partial' ? `اتستلم ${fmt(r.pieces)} قطعة، والفرق اتفتحله تذكرة` : `اتستلم ${fmt(r.pieces)} قطعة ودخلوا المخزن`);
     setBusy(false); if (r) onClose();
   };
   return (
-    <Sheet title={`استلام التوريد ${deliveryLabel(no)}`} onClose={onClose} footer={<Button className="w-full" disabled={busy || needNote || (kind === 'partial' && (total === 0 || !changed))} onClick={() => void save()}>{kind === 'none' ? 'أكّد إنه ما اتستلمش' : `أكّد استلام ${fmt(total)} قطعة`}</Button>}>
+    <Sheet wide title={`استلام التوريد ${deliveryLabel(no)}`} onClose={onClose} footer={<Button className="w-full" disabled={busy || needNote || (kind === 'partial' && (total === 0 || !diff.length))} onClick={() => void save()}>{kind === 'none' ? 'أكّد إنه ما اتستلمش' : `أكّد استلام ${fmt(total)} قطعة`}</Button>}>
       <div className="grid gap-4">
         <Seg value={kind} onChange={onKind} label="اتستلم إيه" options={[['full', 'استلمت كله'], ['partial', 'استلمت مع تعديل'], ['none', 'ما استلمتش']]} />
         {kind === 'partial' && <>
-          <p className="text-sm text-muted">علّم على الصنف اللي فيه تعديل بس، واكتب اللي استلمته منه. الباقي بيتحسب زي ما المصنع بعته.</p>
-          <TableWrap><table className="text-sm"><thead><tr><th className={th} /><th className={th}>الصنف</th><th className={th}>بعت</th><th className={th}>استلمت</th></tr></thead>
-            <tbody>{x.lines.map((l) => { const on = l.sku in edit; return (
-              <tr key={l.sku} className={on ? 'bg-warn-bg/50' : ''}>
-                <td className={td}><input type="checkbox" aria-label={`عدّل ${skuLabel(d.skuMap, l.sku)}`} checked={on} onChange={(e) => setEdit((m) => { const n = { ...m }; if (e.target.checked) n[l.sku] = l.q; else delete n[l.sku]; return n; })} /></td>
-                <td className={td}>{skuLabel(d.skuMap, l.sku)}</td><td className={td + ' font-mono'}>{fmt(l.q)}</td>
-                <td className={td}>{on ? <input type="number" min={0} max={l.q} value={edit[l.sku]} aria-label="استلمت" className="w-20 text-center"
-                  onChange={(e) => setEdit({ ...edit, [l.sku]: Math.max(0, Math.min(l.q, Math.floor(+e.target.value || 0))) })} /> : <span className="font-mono text-muted">{fmt(l.q)}</span>}</td></tr>); })}</tbody></table></TableWrap>
-          {!changed && <p className="text-xs text-warn">علّم على صنف واحد على الأقل وغيّر عدده.</p>}
+          <p className="text-sm text-muted">اكتب اللي استلمته فعلًا: غيّر العدد، شيل اللي ما جاش، وضيف اللي جه بداله (لون أو موديل غلط). الفرق بيتحسب لوحده وبيتفتحله تذكرة.</p>
+          <TableWrap><table className="text-sm"><thead><tr><th className={th}>الصنف</th><th className={th}>بعت</th><th className={th}>استلمت</th><th className={th} /></tr></thead>
+            <tbody>{came.map((l) => { const sent = x.lines.find((s) => s.sku === l.sku)?.q ?? 0; return (
+              <tr key={l.sku} className={l.q !== sent ? 'bg-warn-bg/50' : ''}>
+                <td className={td}>{skuLabel(d.skuMap, l.sku)}{!sent && <span className="ms-1.5 text-xs text-warn">(ما اتبعتش)</span>}</td><td className={td + ' font-mono'}>{fmt(sent)}</td>
+                <td className={td}><input type="number" min={0} value={l.q} aria-label="استلمت" className="w-20 text-center" onChange={(e) => { const q = Math.max(0, Math.floor(+e.target.value || 0)); setCame((ls) => ls.map((y) => (y.sku === l.sku ? { ...y, q } : y))); }} /></td>
+                <td className={td}><Button size="sm" variant="ghost" aria-label="شيل" onClick={() => setCame((ls) => (sent ? ls.map((y) => (y.sku === l.sku ? { ...y, q: 0 } : y)) : ls.filter((y) => y.sku !== l.sku)))}><Trash2 className="size-4" /></Button></td></tr>); })}</tbody></table></TableWrap>
+          <VariantPicker d={d} onAdd={add} addLabel="ضيف اللي جه" />
+          {diff.length > 0 ? <Alert tone="warn"><b>الفرق:</b> {diff.map((f) => `${skuLabel(d.skuMap, f.sku)} ${f.got - f.sent > 0 ? '+' : ''}${f.got - f.sent}`).join('، ')}</Alert>
+            : <p className="text-xs text-warn">اللي كتبته زي اللي اتبعت بالظبط؛ لو كده اختار «استلمت كله».</p>}
         </>}
         {kind === 'none' ? <Alert tone="crit">مفيش قطع هتدخل المخزن.</Alert>
           : <Alert tone="info">{fmt(total)} قطعة هيدخلوا المخزن «جاهز» النهارده.</Alert>}
         {kind !== 'none' && <PhotoInput file={photo} onChange={setPhoto} label="صورة الورقة الموقّعة (اختياري)" />}
-        <Field label={kind === 'full' ? 'ملاحظة (اختياري)' : kind === 'none' ? 'ليه ما اتستلمش؟ (إجباري)' : 'التعديل اللي حصل (إجباري)'}><NoteBox value={note} onChange={setNote} placeholder={kind === 'partial' ? 'مثلًا: الشورت الأحمر جه منه 30 مش 34' : ''} className="w-full" /></Field>
-        <p className="text-xs text-muted">ردّك والملاحظة بيوصلوا إشعار لكل اللي ليهم علاقة بالتوريدات.</p>
+        <Field label={kind === 'none' ? 'ليه ما اتستلمش؟ (إجباري)' : 'ملاحظة (اختياري)'}><NoteBox value={note} onChange={setNote} className="w-full" /></Field>
+        <p className="text-xs text-muted">الرد والفرق بيوصلوا إشعار (والتليجرام) لكل اللي ليهم علاقة بالتوريدات.</p>
       </div>
     </Sheet>
   );
