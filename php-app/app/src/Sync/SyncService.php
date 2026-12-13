@@ -48,6 +48,9 @@ final class SyncService
             $ctx = new PushContext($rev, $since);
 
             $this->applyMoves((array)($req->moves ?? []), $rules, $ctx);
+            if (!$this->trustActors) {
+                $this->checkNoNegative($ctx);
+            }
             $fdel = (array)(((array)($req->coll ?? []))['fdel'] ?? []);
             $rules->expectDeliveries(array_values(array_filter(array_map(static fn($r) => Collections::keyOf('fdel', json_decode((string)json_encode($r), true)), (array)($fdel['up'] ?? [])))));
             foreach ((array)($req->coll ?? []) as $name => $ops) {
@@ -209,9 +212,51 @@ final class SyncService
                  mb_substr((string)($m['note'] ?? ''), 0, 500), $ctx->rev]
             );
             $ctx->changed++;
+            $ctx->inserted[] = ['sku' => $m['sku'], 'q' => $m['q'], 'from' => $m['from'], 'to' => $m['to']];
             if ($m['type'] !== 'OPN') {
                 $ctx->newMoves[] = ['doc' => $m['doc'], 'type' => $m['type'], 'date' => $m['date']];
             }
+        }
+    }
+
+    /**
+     * «الرصيد لا يسمح»: no stock place may end below zero because of this push. The moves are already inserted, inside the
+     * transaction that holds the sync_state lock, so two people pushing at once are checked one after the other on the real
+     * totals. Only places this push takes pieces OUT of are checked: a count or a receipt can still fix a variant that was
+     * negative before this rule. The CLI import / restore (trustActors) keeps whatever history it holds.
+     * Mirrored in lovable-v2/src/femini/domain/ledger.ts `shortfalls` and fake-server.ts.
+     */
+    private function checkNoNegative(PushContext $ctx): void
+    {
+        $inside = ['READY', 'DIRTY', 'FACTORY', 'SCRAP', 'LOST'];
+        $delta = [];
+        foreach ($ctx->inserted as $m) {
+            if (in_array($m['from'], $inside, true)) {
+                $k = $m['sku'] . '|' . $m['from'];
+                $delta[$k] = ($delta[$k] ?? 0) - $m['q'];
+            }
+            if (in_array($m['to'], $inside, true)) {
+                $k = $m['sku'] . '|' . $m['to'];
+                $delta[$k] = ($delta[$k] ?? 0) + $m['q'];
+            }
+        }
+        $short = [];
+        foreach ($delta as $k => $d) {
+            if ($d >= 0) {
+                continue;
+            }
+            [$sku, $loc] = explode('|', $k, 2);
+            $after = (int)Database::value(
+                'SELECT COALESCE(SUM(CASE WHEN to_loc = ? THEN q ELSE 0 END), 0) - COALESCE(SUM(CASE WHEN from_loc = ? THEN q ELSE 0 END), 0) FROM moves WHERE sku = ?',
+                [$loc, $loc, $sku]
+            );
+            if ($after < 0) {
+                $short[] = ['sku' => $sku, 'loc' => $loc, 'have' => $after - $d, 'after' => $after];
+            }
+        }
+        if ($short) {
+            $text = implode('، ', array_map(static fn(array $x) => "{$x['sku']} ({$x['loc']} {$x['have']})", $short));
+            throw new HttpError(422, 'negative_stock', "الرصيد لا يسمح: $text", ['short' => $short]);
         }
     }
 

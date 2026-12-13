@@ -10,6 +10,7 @@ import { channelCounts, MK_NAME, MK_STATE_AR, RETURN_KIND_AR, piecesOf, propose,
 import { skuLabel } from '@/femini/domain/orders';
 import { addDays, dayDiff, dmy, timeCairo } from '@/femini/domain/dates';
 import { MarketOrdersCard } from './MarketOrders';
+import { MarketShort } from './MarketShort';
 import { fmt } from '@/femini/cn';
 import { Alert, Button, Card, Empty, Field, Pill, Sheet, TableWrap, Tip, th, td } from './ui';
 import { Thumb } from './Thumb';
@@ -120,6 +121,7 @@ export function MarketView({ d, from, to }: { d: Derived; from: string; to: stri
         <Button size="sm" disabled={busy} onClick={refresh}><RefreshCw className="size-4" /> تحديث من الشيت</Button>
       </div>
 
+      <MarketShort d={d} />
       <ChannelsCard lines={mk.data.lines} from={from} to={to} recipes={v.recipes} />
       <MovesCard d={d} posts={[...v.posts.values()]} waiting={v.ship.waiting.length} waitingOld={(() => { const f = stockFrom(d.snap.archivedPickups); return f ? v.ship.waiting.filter((l) => l.date < f).length : 0; })()} ready={v.ship.ready.length} missing={v.ship.missing} stale={v.stale.length} />
       <ReturnsCard d={d} returns={v.returns} />
@@ -204,7 +206,7 @@ function ChannelsCard({ lines, from, to, recipes }: { lines: MkLine[]; from: str
 function MovesCard({ d, posts, waiting, waitingOld, ready, missing, stale }: { d: Derived; posts: MkPost[]; waiting: number; waitingOld: number; ready: number; missing: string[]; stale: number }) {
   const from = stockFrom(d.snap.archivedPickups);
   const chs: Channel[] = ['AMAZON', 'NOON'];
-  const sum = (ch: Channel) => { const all = posts.filter((p) => p.ch === ch); const ps = all.filter((p) => !p.pre); const pre = all.filter((p) => p.pre); return { preLines: pre.length, prePieces: pre.reduce((a, p) => a + p.pieces.reduce((b, x) => b + x.qty, 0), 0), lines: ps.length, pieces: ps.reduce((a, p) => a + p.pieces.reduce((b, x) => b + x.qty, 0), 0), back: ps.filter((p) => p.ret?.how === 'received').reduce((a, p) => a + (p.ret?.pieces ?? []).reduce((b, x) => b + x.qty, 0), 0) }; };
+  const sum = (ch: Channel) => { const all = posts.filter((p) => p.ch === ch); const ps = all.filter((p) => !p.pre && !p.wait); /* a waiting line («الرصيد لا يسمح») never left the stock */ const pre = all.filter((p) => p.pre); return { preLines: pre.length, prePieces: pre.reduce((a, p) => a + p.pieces.reduce((b, x) => b + x.qty, 0), 0), lines: ps.length, pieces: ps.reduce((a, p) => a + p.pieces.reduce((b, x) => b + x.qty, 0), 0), back: ps.filter((p) => p.ret?.how === 'received').reduce((a, p) => a + (p.ret?.pieces ?? []).reduce((b, x) => b + x.qty, 0), 0) }; };
   const docs = d.snap.docs.filter((x) => x.type === 'MKS' || x.type === 'MKR').slice(-1)[0];
   return <Card title="حركات المخزن من الشيت" hint={`اللي الشيت بيقول إنه خرج بيتخصم من الجاهز لوحده (مرة واحدة لكل سطر)، والمرتجع بيدخل بإيدك لما يوصل${from ? ` · أوردرات قبل ${dmy(from)} (قبل الجرد) ما بتتخصمش حتى لو كودها اتأكد` : ''}`}>
     <div className="grid gap-3 sm:grid-cols-2">

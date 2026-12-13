@@ -59,13 +59,13 @@ it('refused: a day that is closed, pieces already moved on, and a document that 
   await expect(r.reopenReturn('NOPE-1')).rejects.toThrow(/غير معروف/);
 });
 
-it('a stock that was already negative before the return can still be opened (undoing puts it back exactly where it was)', async () => {
+it('an order whose pieces are not on the shelf cannot ship, so no return can ever push the stock below zero', async () => {
+  // (before «الرصيد لا يسمح» a shipment could take READY below zero, and undoing a return then put it back there)
   const r = createMemoryRepo(); const s0 = await r.snapshot(); const open = s0.orders.filter((o) => o.status === 'open' && o.lines.length > 1 && !o.unmapped.length);
   const o = open[0]; const sku = o.lines[0]; const ready = s0.balances[sku]?.READY ?? 0;
   if (ready > 0) await r.postOp({ type: 'CLN', date: cairoToday(), hdr: { from: 'READY', to: 'DIRTY', reason: 't' }, lines: [{ sku, q: ready }] });   // nothing left on the shelf
-  await r.shipOrders({ refs: [o.ref], employee: 'سارة', source: 't' });                                                                          // shipped anyway: the stock goes negative
-  const neg = (await r.snapshot()).balances[sku]?.READY ?? 0; expect(neg).toBeLessThan(0);
-  const { doc } = await confirm(r, o, {}, returnLines([o], {}));
-  await r.reopenReturn(doc);
-  expect((await r.snapshot()).balances[sku]?.READY ?? 0).toBe(neg);
+  await expect(r.shipOrders({ refs: [o.ref], employee: 'سارة', source: 't' })).rejects.toThrow('الرصيد لا يسمح');
+  const s1 = await r.snapshot();
+  expect(s1.balances[sku]?.READY ?? 0).toBe(0);
+  expect(s1.orders.find((x) => x.ref === o.ref)!.status).toBe('open');
 });

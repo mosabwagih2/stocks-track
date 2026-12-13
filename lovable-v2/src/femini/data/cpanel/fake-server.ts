@@ -4,6 +4,7 @@
  * (holds: EXT_HOLD / HLD, state change: MOV, and hold moves filed under the hold's number).
  * It lets every action of the app be pushed against the real rules with the live data, before anything reaches the server.
  */
+import { balancesFromMoves, shortfalls } from '@/femini/domain/ledger';
 import { COLLS, type Boot, type Coll, type ServerFile } from './v3';
 import type { PullResult, PushReply, Transport } from './backend';
 import { cairoToday } from '@/femini/domain/dates';
@@ -11,7 +12,7 @@ import { cairoToday } from '@/femini/domain/dates';
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const LOCATIONS = ['READY', 'DIRTY', 'FACTORY', 'SCRAP', 'LOST', 'EXT_CH', 'EXT_SHOP', 'EXT_FACTORY', 'EXT_OPEN', 'EXT_ADJ', 'EXT_OFF', 'EXT_HOLD', 'EXT_COMP'];
 const MOVE_TYPES = ['RCV', 'RTN', 'SRT', 'SCN', 'SHP', 'CLN', 'FSD', 'FRC', 'CNT', 'LOS', 'CXL', 'OPN', 'SWP', 'HLD', 'MOV', 'MKS', 'MKR'];
-export const DOC_PERM: Record<string, string> = { SCN: 'scan', RTN: 'returns', RCV: 'receive', FRC: 'internal', FSD: 'internal', CLN: 'internal', LOS: 'internal', SHP: 'ship', SRT: 'ship', CNT: 'count', CXL: 'cancel', SWP: 'count', HLD: 'internal', MOV: 'internal', MKS: 'scan', MKR: 'returns' };
+export const DOC_PERM: Record<string, string> = { SCN: 'scan', RTN: 'returns', RCV: 'receive', FRC: 'internal', FSD: 'internal', CLN: 'internal', LOS: 'internal', SHP: 'ship', SRT: 'ship', CNT: 'count', CXL: 'cancel', SWP: 'swap', HLD: 'internal', MOV: 'internal', MKS: 'scan', MKR: 'returns' };
 const META_PERM: Record<string, string | null> = { mid: null, did: null, seq: null, sup_eid: null, bk: null, st: 'settings', costs: 'settings', alias: 'catalog', img: 'catalog', cat: 'catalog', lock: 'close' };
 const COUNTERS = ['mid', 'did', 'sup_eid'];
 const MAX_COUNTER_JUMP = 100000;
@@ -65,7 +66,8 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
   let epoch = boot.epoch ?? '';
   const files: ServerFile[] = [...(boot.files ?? [])];
 
-  const can = (p: string) => user.role === 'admin' || user.perms.includes(p);
+  // Permissions::can: a stocktake can always fix sizes too («count» includes the size swap)
+  const can = (p: string) => user.role === 'admin' || user.perms.includes(p) || (p === 'swap' && user.perms.includes('count'));
   const need = (p: string) => { if (!can(p)) throw new HttpError(403, 'forbidden', `دورك مش بيسمح بالإجراء ده (${p}).`); };
   const lockDate = () => { const x = meta.get('lock'); return x ? String(JSON.parse(x.v) ?? '') : ''; };
 
@@ -93,6 +95,12 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
         if (dup) { if (!(dup.sku === m.sku && dup.q === m.q && dup.from === m.from && dup.to === m.to && dup.doc === m.doc)) conflicts.push({ coll: 'moves', k: m.id }); continue; }
         M.push({ ...m, by: type === 'OPN' ? m.by : user.name, rev: nrev }); changed++;
         if (type !== 'OPN') newMoves.push({ doc: m.doc, type, date: m.date });
+      }
+      // SyncService::checkNoNegative: no stock place may end below zero because of this push (places it only adds to are fine)
+      {
+        const fresh = M.filter((x) => x.rev === nrev).map((x) => ({ sku: String(x.sku), qty: Number(x.q), from: x.from, to: x.to }));
+        const short = shortfalls(balancesFromMoves(M.filter((x) => x.rev !== nrev).map((x) => ({ sku: String(x.sku), qty: Number(x.q), from: x.from, to: x.to }))), fresh);
+        if (short.length) throw new HttpError(422, 'negative_stock', `الرصيد لا يسمح: ${short.map((x) => `${x.sku} ${x.loc} ${x.have}→${x.after}`).join('، ')}`);
       }
       // collections
       for (const [name, ops] of Object.entries((body.coll ?? {}) as Record<string, { up?: Row[]; gone?: string[] }>)) {

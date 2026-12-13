@@ -15,6 +15,8 @@ final class Permissions
         'internal' => 'هالك / غسيل / مفقود',
         'ship' => 'توريد للمحل',
         'count' => 'الجرد',
+        'swap' => 'تبديل مقاس',
+        'negdetail' => 'يشوف تفاصيل «الرصيد لا يسمح»',
         'pickup' => 'رفع بيك أب',
         'cancel' => 'إلغاء أوردر',
         'catalog' => 'تعديل الأصناف والموديلات',
@@ -33,7 +35,7 @@ final class Permissions
     public const DOC = [
         'SCN' => 'scan', 'RTN' => 'returns', 'RCV' => 'receive', 'FRC' => 'internal',
         'FSD' => 'internal', 'CLN' => 'internal', 'LOS' => 'internal', 'SHP' => 'ship', 'SRT' => 'ship',
-        'CNT' => 'count', 'CXL' => 'cancel', 'SWP' => 'count',
+        'CNT' => 'count', 'CXL' => 'cancel', 'SWP' => 'swap',
         'HLD' => 'internal', 'MOV' => 'internal',
         'MKS' => 'scan', 'MKR' => 'returns',
     ];
@@ -42,9 +44,9 @@ final class Permissions
         // the owner: everything, and alone sees collections, the day close and the settlement sheets
         'admin' => ['name' => 'أدمن', 'perms' => ['*']],
         // runs everything, money included, but collections and the day close (the admin's alone, whatever the permissions)
-        'manager' => ['name' => 'مدير', 'perms' => ['money', 'scan', 'returns', 'receive', 'internal', 'ship', 'count', 'pickup', 'cancel', 'catalog', 'supplies', 'close', 'settings', 'users', 'tickets', 'team', 'mfg', 'retok', 'fdsend']],
-        'sup'   => ['name' => 'مشرف مخزن', 'perms' => ['scan', 'returns', 'receive', 'internal', 'ship', 'count', 'pickup', 'cancel', 'catalog', 'supplies', 'close']],
-        'pack'  => ['name' => 'موظف شحن', 'perms' => ['scan', 'returns']],
+        'manager' => ['name' => 'مدير', 'perms' => ['money', 'scan', 'returns', 'receive', 'internal', 'ship', 'count', 'swap', 'negdetail', 'pickup', 'cancel', 'catalog', 'supplies', 'close', 'settings', 'users', 'tickets', 'team', 'mfg', 'retok', 'fdsend']],
+        'sup'   => ['name' => 'مشرف مخزن', 'perms' => ['scan', 'returns', 'receive', 'internal', 'ship', 'count', 'swap', 'pickup', 'cancel', 'catalog', 'supplies', 'close']],
+        'pack'  => ['name' => 'موظف شحن', 'perms' => ['scan', 'returns', 'swap']],
         'view'  => ['name' => 'مراجعة (قراءة فقط)', 'perms' => ['money']],
         // the factory: sees the production orders, marks them started / closed and writes notes; nothing else
         'factory' => ['name' => 'المصنع', 'perms' => ['mfg', 'fdsend']],
@@ -53,6 +55,10 @@ final class Permissions
     public static function can(array $user, string $perm): bool
     {
         $perms = $user['perms'] ?? [];
+        // a stocktake can always fix sizes too: «count» includes the size swap (mirrored in fake-server.ts and access.ts)
+        if ($perm === 'swap' && in_array('count', $perms, true)) {
+            return true;
+        }
         return in_array('*', $perms, true) || in_array($perm, $perms, true);
     }
 

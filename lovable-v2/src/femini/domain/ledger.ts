@@ -17,3 +17,23 @@ export const totalOwned = (b: Balances, sku: string): number => LOCS.reduce((a, 
 export const locTotal = (b: Balances, loc: Loc): number => { let t = 0; for (const k in b) t += b[k][loc] ?? 0; return t; };
 
 export type { AnyLoc };
+
+/**
+ * No stock place may go below zero. For a batch of new moves: every internal place the batch takes pieces OUT of (its net
+ * change is negative) and that would end below zero. A place the batch only adds to is never reported, so a count or a
+ * receipt can still fix a variant that is already negative from before this rule. Mirrored on the server (SyncService.php).
+ */
+export function shortfalls(b: Balances, moves: Pick<Move, 'sku' | 'qty' | 'from' | 'to'>[]): { sku: string; loc: Loc; have: number; after: number }[] {
+  const delta: Record<string, number> = {};
+  for (const m of moves) {
+    if (INTERNAL.has(m.from)) delta[`${m.sku}|${m.from}`] = (delta[`${m.sku}|${m.from}`] ?? 0) - m.qty;
+    if (INTERNAL.has(m.to)) delta[`${m.sku}|${m.to}`] = (delta[`${m.sku}|${m.to}`] ?? 0) + m.qty;
+  }
+  const out: { sku: string; loc: Loc; have: number; after: number }[] = [];
+  for (const k of Object.keys(delta)) {
+    if (delta[k] >= 0) continue;
+    const [sku, loc] = k.split('|') as [string, Loc]; const have = qty(b, sku, loc);
+    if (have + delta[k] < 0) out.push({ sku, loc, have, after: have + delta[k] });
+  }
+  return out;
+}

@@ -97,12 +97,16 @@ describe('shipping, cancelling, restoring and reversing stay consistent', () => 
     await expect(r.shipOrders({ refs: ['U1'], employee: 'سارة', source: 'تسجيل يدوي' })).rejects.toThrow();
   });
 
-  it('shipping more than READY is allowed but reported (documented behaviour)', async () => {
+  it('shipping more than READY is refused and changes nothing (no stock place goes below zero)', async () => {
     const r = createMemoryRepo(); const s = await snap(r);
     const sku = s.skus.find((k) => qty(s.balances, k.id, 'READY') === 0)!.id;
     await r.importPickup({ label: 't', date: cairoToday(), channel: 'VENDOOR', source: 't', orders: [{ ref: 'N1', waybill: '1', type: 'new', gov: '', total: 0, lines: [sku], unmapped: [] }] });
-    const res = await r.shipOrders({ refs: ['N1'], employee: 'سارة', source: 't' });
-    expect(res.negative).toEqual([{ sku, ready: -1 }]);
+    const before = await snap(r);
+    await expect(r.shipOrders({ refs: ['N1'], employee: 'سارة', source: 't' })).rejects.toThrow('الرصيد لا يسمح');
+    const after = await snap(r);
+    expect(qty(after.balances, sku, 'READY')).toBe(0);
+    expect(after.moves.length).toBe(before.moves.length);
+    expect(after.orders.find((o) => o.ref === 'N1')!.status).toBe('open');
   });
 
   it('a shipment sheet with a customer return and a cancellation reverses cleanly, supplies included', async () => {

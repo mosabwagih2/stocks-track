@@ -75,7 +75,9 @@ export interface Repo {
   /** takes back the last confirmation or change of a code */
   undoRecipe(id: string): Promise<void>;
   /** Amazon / noon lines the sales sheet says left: out of READY to the channel, once per line (null when nothing was new) */
-  postMarketShip(i: { ch: import('@/femini/domain/market').Channel; items: { id: string; order: string; item: string; code: string; date: string; qty: number; pieces: import('@/femini/domain/market').PieceQty[] }[] }): Promise<{ doc: string; lines: number; pieces: number } | null>;
+  postMarketShip(i: { ch: import('@/femini/domain/market').Channel; items: { id: string; order: string; item: string; code: string; date: string; qty: number; pieces: import('@/femini/domain/market').PieceQty[] }[] }): Promise<{ doc: string; lines: number; pieces: number; waiting?: number } | null>;
+  /** a line that waited («الرصيد لا يسمح»): taken out now, by hand, once the employee fixed the stock */
+  confirmMarketWaiting(i: { id: string }): Promise<{ doc: string; pieces: number }>;
   /** a marketplace return that arrived: the pieces as they came, each to READY, DIRTY or SCRAP */
   receiveMarketReturn(i: { id: string; pieces: (import('@/femini/domain/market').PieceQty & { to: string })[]; note: string }): Promise<{ doc: string; pieces: number }>;
   /** a marketplace return that will not come (refund only, lost by the courier…): closed without stock moves */
