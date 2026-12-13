@@ -6,6 +6,7 @@ namespace Femini\Sync;
 use Femini\Auth\Permissions;
 use Femini\Database;
 use Femini\Ops\Notify;
+use Femini\Ops\Tickets;
 use Femini\Http\HttpError;
 
 /**
@@ -94,7 +95,17 @@ final class SyncService
                     Notify::send(array_values(array_diff(Notify::usersWith('receive'), [$me])), 'delivery', 'توريد جديد ' . $label($row) . ' من ' . $who, $pcs((array)($row['lines'] ?? [])) . ' قطعة مستنية الاستلام', '/deliveries');
                 } elseif ($kind === 'recv') {
                     $last = end($row['notes']) ?: null;
-                    Notify::send($both, 'delivery', 'التوريد ' . $label($row) . ': ' . ($state[$row['status']] ?? $row['status']) . ' (' . $who . ')', is_array($last) ? (string)($last['text'] ?? '') : '', '/deliveries');
+                    $note = is_array($last) && ($last['by'] ?? '') === $who ? trim((string)($last['text'] ?? '')) : '';
+                    $diff = $row['status'] === 'partial' ? self::deliveryDiffText((array)($row['lines'] ?? []), (array)($row['recv']['lines'] ?? [])) : '';
+                    $body = trim($diff . ($diff && $note ? "\n" : '') . $note);
+                    Notify::send($both, 'delivery', 'التوريد ' . $label($row) . ': ' . ($state[$row['status']] ?? $row['status']) . ' (' . $who . ')', $body, '/deliveries');
+                    if ($diff !== '') {
+                        // received with changes: the difference is a ticket, followed by whoever sent the delivery (at the factory)
+                        $owner = (string)(Database::value('SELECT id FROM users WHERE name = ? AND active = 1 AND arch = 0 ORDER BY id LIMIT 1', [(string)($row['by'] ?? '')]) ?? $me);
+                        $extra = str_contains($diff, 'زيادة') || str_contains($diff, 'ما اتبعتش');
+                        Tickets::create($this->user, ['type' => $extra ? 'wrong' : 'lost', 'title' => 'فرق في التوريد ' . $label($row), 'refs' => '', 'follow' => 'factory', 'owner' => $owner,
+                            'text' => $body], true);
+                    }
                 } elseif ($kind === 'note' && is_array($note)) {
                     Notify::send($both, 'delivery', 'ملاحظة على التوريد ' . $label($row) . ' من ' . $who, (string)($note['text'] ?? ''), '/deliveries');
                 }
@@ -102,6 +113,21 @@ final class SyncService
         } catch (\Throwable $e) {
             error_log('delivery notices: ' . $e->getMessage());   // a notice never stops a save
         }
+    }
+
+    /** What came against what was sent, as lines a person reads: «BR1-RED-L: بعت 4، جه 2 (ناقص 2)». */
+    private static function deliveryDiffText(array $sent, array $got): string
+    {
+        $m = [];
+        foreach ($sent as $l) { $k = (string)($l['sku'] ?? ''); $m[$k]['s'] = ($m[$k]['s'] ?? 0) + (int)($l['q'] ?? 0); }
+        foreach ($got as $l) { $k = (string)($l['sku'] ?? ''); $m[$k]['g'] = ($m[$k]['g'] ?? 0) + (int)($l['q'] ?? 0); }
+        $out = [];
+        foreach ($m as $sku => $v) {
+            $s = $v['s'] ?? 0; $g = $v['g'] ?? 0;
+            if ($s === $g) { continue; }
+            $out[] = $s === 0 ? "$sku: ما اتبعتش، جه $g (زيادة)" : "$sku: بعت $s، جه $g (" . ($g > $s ? 'زيادة ' . ($g - $s) : 'ناقص ' . ($s - $g)) . ')';
+        }
+        return implode("\n", $out);
     }
 
     /** Everything that changed after revision $since (or the whole state when $since is 0). */
