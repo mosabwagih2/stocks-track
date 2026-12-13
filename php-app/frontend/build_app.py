@@ -41,8 +41,9 @@ def replace_function(name, new_source):
 replace_function('load', """function load(){
   const B=window.FEM_BOOT;
   if(B.empty){   /* the server has no data yet: start from the built-in seed; an admin's browser uploads it */
-    S=seed();Object.assign(S,{users:B.state.users,roles:B.state.roles,cur:B.state.cur,actor:B.state.actor,lock:'',audit:[],closes:[],shops:[],archPk:[],archDocs:[]});
+    S=seed();Object.assign(S,{users:B.state.users,roles:B.state.roles,cur:B.state.cur,actor:B.state.actor,lock:'',audit:[],closes:[],shops:[],archPk:[],archDocs:[]});S.moves=[];S.mid=1;S.docs=[];S.did=1;S.seq={};S.pickups=[];S.orders=[];S.emps=[];S.sup.log=[];   /* start empty: keep the catalog only, no built-in opening stock/orders */
   }else S=B.state;
+  S.oldOrd=S.oldOrd||(B.state&&B.state.oldOrd)||[];
   S.date=cairoToday();ensureSup(S);ensureCat(S);rebuildCatalog();
   FSYNC.attach(()=>S,{render:()=>render(),toast,esc,ACT,CHG,PERMS,can:p=>can(p),
     PH,cxKey,saveFile,
@@ -82,10 +83,22 @@ rep("""<div id="app"></div>
 (function(){
 'use strict';""", """<div id="app"></div>
 <script>/*__FEMINI_BOOT__*/</script>
-<script src="assets/sync.js"></script>
+<script src="assets/sync.js?v=6"></script>
 <script>
 (function(){
 'use strict';""")
+
+# 7b. The server starts empty: no demo pickups in the catalog data and no built-in opening stock or supply entries.
+s_i = s.index('"pickups": [')
+s_j = s.index('}]}]', s_i) + 4
+assert s.count('"pickups": [') == 1
+s = s[:s_i] + '"pickups": []' + s[s_j:]
+replace_function('seed', """function seed(){
+  /* empty start: no built-in stock, pickups, orders or supply entries */
+  return {v:3,moves:[],mid:1,docs:[],did:1,seq:{},pickups:[],orders:[],emps:[],actor:'مصعب',date:cairoToday(),
+    sup:{log:[]},
+    st:{lookback:14,cover:14,excess:60,target:30,packS:2,packM:5,cupBR1:2,flyPer:1},costs:{},alias:{},img:{}};
+}""")
 
 # 8. Self-hosted libraries and fonts: no third-party host is contacted, so the CSP can be strict and nothing loads from a CDN.
 rep('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js', 'assets/vendor/xlsx.full.min.js')
