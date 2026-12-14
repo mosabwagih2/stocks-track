@@ -12,6 +12,7 @@ import { perDay } from '@/femini/components/RateTip';
 import { ErrorBox } from '@/femini/components/shared';
 import { Spinner } from '@/femini/components/Spinner';
 import { Thumb } from '@/femini/components/Thumb';
+import { PiecesSheet, type PieceCol, type PieceRow } from '@/femini/components/ModelPieces';
 import { fmt } from '@/femini/cn';
 import { cairoDay, dmy, timeCairo } from '@/femini/domain/dates';
 import { canRemake, MFG_STATUS_AR, mfgAge, mfgExplain, mfgId, mfgNumbers, type MfgLine, type MfgOrder, type MfgProgress } from '@/femini/domain/mfg';
@@ -31,6 +32,11 @@ const H = {
   left: 'يتصنع − اتسلّم. بيتخصم لوحده مع كل استلام.',
   owed: 'اللي لسه ما اتسلّمش من كل أوردرات التصنيع المفتوحة (المقفولة مش محسوبة).',
 };
+/** an order's items with what was asked, received and is left (a closed order leaves nothing) */
+const ORDER_COLS: PieceCol[] = [{ key: 'asked', label: 'مطلوب' }, { key: 'got', label: 'اتسلّم', tone: 'good' }, { key: 'left', label: 'فاضل', tone: 'warn' }];
+function orderPieces(orders: MfgOrder[], p: MfgProgress): PieceRow[] {
+  return orders.flatMap((o) => o.lines.map((l) => { const got = Math.min(l.qty, p.got[o.id]?.[l.sku] ?? 0); return { sku: l.sku, v: { asked: l.qty, got, left: o.status === 'closed' ? 0 : l.qty - got } }; }));
+}
 const ageLabel = (n: number) => (n === 0 ? 'النهارده' : n === 1 ? 'امبارح' : n === 2 ? 'أول امبارح' : `من ${n} يوم`);
 
 /** One model's pieces as a colours × sizes table: what is asked, what came, what is left. */
@@ -175,7 +181,8 @@ export default function Mfg() {
   const act = useAct();
   const [tab, setTab] = useState<'day' | 'owed'>('day');
   const [sel, setSel] = useState<string | null>(null);
-  const [why, setWhy] = useState(false); const [note, setNote] = useState('');
+  const [note, setNote] = useState('');
+  const [gotAll, setGotAll] = useState(false);
   const orders = useMemo(() => (d ? [...d.snap.mfg].sort((a, b) => b.day.localeCompare(a.day)) : []), [d]);
   const nums = useMemo(() => mfgNumbers(orders), [orders]);
 
@@ -199,7 +206,7 @@ export default function Mfg() {
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4 print:hidden">
         <Kpi label="أوردر النهارده" value={today ? <Tip tip="مجموع قطع أوردر تصنيع النهارده. بيتحسب تاني لوحده مع كل بيك أب أو إلغاء لحد ما المصنع يبدأ أو يوصل منه حاجة.">{fmt(p.sum[today.id]?.asked ?? 0)}</Tip> : '—'} sub={today ? `${fmt(today.lines.length)} صنف · ${MFG_STATUS_AR[today.status]}` : d.snap.pickups.some((x) => x.date === d.today) ? 'مفيش حاجة محتاجة تتصنع' : 'بيتعمل بعد بيك أب النهارده'} onClick={today ? () => { setTab('day'); setSel(today.id); } : undefined} />
         <Kpi label="فاضل عند المصنع" value={<Tip tip={H.owed}>{fmt(owedPcs)}</Tip>} sub={`قطعة في ${fmt(openOrders.length)} أوردر`} tone={owedPcs ? 'warn' : 'good'} onClick={() => setTab('owed')} />
-        <Kpi label="اتسلّم من المصنع" value={<Tip tip={H.got}>{fmt(Object.values(p.sum).reduce((a, s) => a + s.got, 0))}</Tip>} sub="على أوردرات التصنيع كلها" />
+        <Kpi label="اتسلّم من المصنع" value={<Tip tip={H.got}>{fmt(Object.values(p.sum).reduce((a, s) => a + s.got, 0))}</Tip>} sub="على أوردرات التصنيع كلها" onClick={orders.length ? () => setGotAll(true) : undefined} />
         {maker ? <Kpi label="الحدود (قطع)" value={<Tip tip={`فاضل ${d.snap.plan.lv.min} أو أقل: مستعجل. لحد ${d.snap.plan.lv.max}: تصنيع. بنطلب لحد ${d.snap.plan.lv.goal}.`}><span dir="rtl">{d.snap.plan.lv.min}<span className="text-muted"> / </span>{d.snap.plan.lv.max}<span className="text-muted"> / </span>{d.snap.plan.lv.goal}</span></Tip>} sub="الأدنى / الأقصى / الهدف" />
           : <Kpi label="أوردرات مفتوحة" value={fmt(openOrders.length)} sub="لسه فيها قطع ما اتسلّمتش" />}
       </div>
@@ -229,17 +236,19 @@ export default function Mfg() {
               );
             })}
           </div>
-          {cur && <OrderView d={d} o={cur} p={p} n={nums.get(cur.id) ?? 0} why={why} setWhy={setWhy} maker={maker} factory={factory} note={note} setNote={setNote} remade={!!preview && preview.lines.length > 0} />}
+          {cur && <OrderView d={d} o={cur} p={p} n={nums.get(cur.id) ?? 0} maker={maker} factory={factory} note={note} setNote={setNote} remade={!!preview && preview.lines.length > 0} />}
         </div>}
       </>}
+      {gotAll && <PiecesSheet d={d} title="اتسلّم من المصنع" sub="كل اللي اتسلّم على أوردرات التصنيع كلها، موديل موديل." rows={orderPieces(orders, p).map((r) => ({ sku: r.sku, v: { got: r.v.got } }))} cols={[{ key: 'got', label: 'اتسلّم', tone: 'good' }]} onClose={() => setGotAll(false)} />}
     </>
   );
 }
 
-function OrderView({ d, o, p, n, why, setWhy, maker, factory, note, setNote, remade }: { remade: boolean; d: Derived; o: MfgOrder; p: MfgProgress; n: number; why: boolean; setWhy: (v: boolean) => void; maker: boolean; factory: boolean; note: string; setNote: (v: string) => void }) {
+function OrderView({ d, o, p, n, maker, factory, note, setNote, remade }: { remade: boolean; d: Derived; o: MfgOrder; p: MfgProgress; n: number; maker: boolean; factory: boolean; note: string; setNote: (v: string) => void }) {
   const act = useAct();
   const s = p.sum[o.id] ?? { asked: 0, got: 0, left: 0 };
   const groups = byModel(d, [o], p, false);
+  const [show, setShow] = useState<'asked' | 'got' | 'left' | null>(null);
   const status = (st: MfgOrder['status'], msg: string) => act(() => repo.setMfgStatus(o.id, st), msg);
   const send = async () => { if (await act(() => repo.addMfgNote(o.id, note), 'اتكتبت الملاحظة') !== undefined) setNote(''); };
   return (
@@ -253,15 +262,13 @@ function OrderView({ d, o, p, n, why, setWhy, maker, factory, note, setNote, rem
             {(factory || maker) && o.status === 'new' && <Button size="sm" variant="primary" onClick={() => status('working', 'اتسجّل إن المصنع بدأ في الأوردر')}><Play className="size-4" /> بدأنا الشغل</Button>}
             {maker && o.status !== 'closed' && s.left > 0 && <Button size="sm" onClick={() => { if (confirm(`تقفل أوردر #${n}؟ الـ ${s.left} قطعة اللي فاضلين مش هيتحسبوا على المصنع، وأوردر بكرة هيطلبهم تاني لو لسه ناقصين.`)) void status('closed', 'اتقفل الأوردر'); }}><Lock className="size-4" /> اقفل الباقي</Button>}
             {maker && o.status === 'closed' && <Button size="sm" onClick={() => status('working', 'الأوردر اتفتح تاني')}><RotateCcw className="size-4" /> افتحه تاني</Button>}
-            {maker && <Button size="sm" variant={why ? 'primary' : 'default'} onClick={() => setWhy(!why)}>ليه الكميات دي؟</Button>}
           </span>
         </div>
         <div className="mt-3 grid grid-cols-3 gap-3">
-          <Kpi label="مطلوب" value={<Tip tip={H.asked}>{fmt(s.asked)}</Tip>} sub={`${fmt(o.lines.length)} صنف · ${fmt(groups.length)} موديل`} />
-          <Kpi label="اتسلّم" value={<Tip tip={H.got}>{fmt(s.got)}</Tip>} sub={s.asked ? `${Math.round((s.got / s.asked) * 100)}%` : undefined} tone={s.got >= s.asked ? 'good' : undefined} />
-          <Kpi label="فاضل" value={<Tip tip={o.status === 'closed' ? 'الأوردر اتقفل: الباقي مش محسوب على المصنع.' : `${fmt(s.asked)} − ${fmt(s.got)}`}>{fmt(o.status === 'closed' ? 0 : s.asked - s.got)}</Tip>} sub={o.status === 'closed' ? 'الأوردر اتقفل' : 'بيتخصم مع كل استلام'} tone={o.status !== 'closed' && s.asked - s.got > 0 ? 'warn' : 'good'} />
+          <Kpi label="مطلوب" value={<Tip tip={H.asked}>{fmt(s.asked)}</Tip>} sub={`${fmt(o.lines.length)} صنف · ${fmt(groups.length)} موديل`} onClick={() => setShow('asked')} />
+          <Kpi label="اتسلّم" value={<Tip tip={H.got}>{fmt(s.got)}</Tip>} sub={s.asked ? `${Math.round((s.got / s.asked) * 100)}%` : undefined} tone={s.got >= s.asked ? 'good' : undefined} onClick={() => setShow('got')} />
+          <Kpi label="فاضل" value={<Tip tip={o.status === 'closed' ? 'الأوردر اتقفل: الباقي مش محسوب على المصنع.' : `${fmt(s.asked)} − ${fmt(s.got)}`}>{fmt(o.status === 'closed' ? 0 : s.asked - s.got)}</Tip>} sub={o.status === 'closed' ? 'الأوردر اتقفل' : 'بيتخصم مع كل استلام'} tone={o.status !== 'closed' && s.asked - s.got > 0 ? 'warn' : 'good'} onClick={() => setShow('left')} />
         </div>
-        {why && maker && <p className="mt-3 text-xs text-muted print:hidden">{o.lv ? <>الأحمر مستعجل (فاضل {o.lv.min} أو أقل)، والبرتقاني تصنيع (لحد {o.lv.max}). تحت كل رقم: الجاهز واللي على أوردرات واللي كان عند المصنع وقت الحساب.</> : <>تحت كل رقم: الجاهز وقت الحساب، واللي على أوردرات، والسحب في اليوم، واللي كان عند المصنع. الأوردر ده اتحسب بالأيام: الحد الأدنى {o.cover} يوم، وحد الاستكفاء {o.target} يوم.</>}</p>}
         {(!o.lv || o.lv.min !== d.snap.plan.lv.min || o.lv.max !== d.snap.plan.lv.max || o.lv.goal !== d.snap.plan.lv.goal) && o.status !== 'closed' && <p className="mt-3 rounded-xl bg-warn/10 p-3 text-xs leading-relaxed text-ink print:hidden">
           الأوردر ده اتحسب على {o.lv ? `حدود قديمة (${o.lv.min} / ${o.lv.max} / ${o.lv.goal})` : 'الطريقة القديمة (بالأيام)'}، والمحفوظ دلوقتي {d.snap.plan.lv.min} / {d.snap.plan.lv.max} / {d.snap.plan.lv.goal}.{' '}
           {o.day !== d.today ? 'ده أوردر يوم فات؛ أوردر النهارده هو اللي بياخد الحدود الجديدة.'
@@ -270,7 +277,9 @@ function OrderView({ d, o, p, n, why, setWhy, maker, factory, note, setNote, rem
         </p>}
         <p className="mt-2 text-xs text-muted">اتعمل {when(o.at)} · {o.by}{o.statusBy && <> · {MFG_STATUS_AR[o.status]} بواسطة {o.statusBy} {when(o.statusAt!)}</>}</p>
       </Card>
-      <Lines d={d} groups={groups} owedOnly={false} plan={{ cover: o.cover, target: o.target, lv: o.lv }} why={why && maker} title={`أوردر تصنيع #${n} · ${dmy(o.day)}`} file={`أوردر-تصنيع-${n}-${o.day}.xlsx`} />
+      <Lines d={d} groups={groups} owedOnly={false} plan={{ cover: o.cover, target: o.target, lv: o.lv }} why={false} title={`أوردر تصنيع #${n} · ${dmy(o.day)}`} file={`أوردر-تصنيع-${n}-${o.day}.xlsx`} />
+      {show && <PiecesSheet d={d} title={`أوردر تصنيع #${n} · ${ORDER_COLS.find((c) => c.key === show)!.label}`} sub={`${dmy(o.day)} · موديل موديل، والأكبر الأول. دوس على الموديل تشوف ألوانه ومقاساته.`}
+        rows={orderPieces([o], p).filter((r) => r.v[show] > 0)} cols={ORDER_COLS} sortBy={show} onClose={() => setShow(null)} />}
       <Card title="ملاحظات" hint="بين المخزن والمصنع على الأوردر ده" className="print:hidden">
         {(o.notes ?? []).length ? <ul className="mb-3 grid gap-2">{(o.notes ?? []).map((x, i) => <li key={i} className="rounded-xl bg-lav px-3 py-2 text-sm"><b>{x.by}</b> <span className="num text-xs text-muted">{when(x.at)}</span><p className="mt-0.5 whitespace-pre-wrap">{x.text}</p></li>)}</ul> : <p className="mb-3 text-sm text-muted">لسه مفيش ملاحظات.</p>}
         {(factory || maker) && <div className="flex items-end gap-2"><NoteBox value={note} onChange={setNote} onSend={() => void send()} placeholder="اكتب ملاحظة (مثلًا: القماش الأحمر هيوصل الخميس)" /><Button variant="primary" disabled={!note.trim()} onClick={send}><Send className="size-4" /> إرسال</Button></div>}

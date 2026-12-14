@@ -1,19 +1,22 @@
 import { useMemo, useState } from 'react';
-import { FileSpreadsheet, MessageSquare, PackageCheck, PackageX, PackageOpen, Plus, Send, Trash2 } from 'lucide-react';
+import { FileSpreadsheet, MessageSquare, Search, PackageCheck, PackageX, PackageOpen, Plus, Send, Trash2 } from 'lucide-react';
 import { useAct, useDerived, type Derived } from '@/femini/hooks/data';
 import { repo, serverEdition } from '@/femini/data';
 import { can } from '@/femini/data/cpanel/ops';
 import { PageHead } from '@/femini/components/PageHead';
-import { Alert, Button, Card, Empty, Field, NoteBox, Pill, Seg, Sheet, TableWrap, th, td } from '@/femini/components/ui';
+import { Alert, Button, Card, Empty, Field, Kpi, NoteBox, Pill, Seg, Sheet, TableWrap, th, td } from '@/femini/components/ui';
 import { ErrorBox, PhotoInput } from '@/femini/components/shared';
 import { Spinner } from '@/femini/components/Spinner';
 import { VariantPicker } from '@/femini/components/VariantPicker';
 import { cn, fmt } from '@/femini/cn';
 import { dmy, timeCairo } from '@/femini/domain/dates';
 import { skuLabel } from '@/femini/domain/orders';
-import { DELIVERY_AR, DELIVERY_TONE, deliveryDiff, deliveryLabel, deliveryNumbers, pcs, type DeliveryLine, type DeliveryStatus, type FactoryDelivery } from '@/femini/domain/delivery';
+import { DELIVERY_AR, DELIVERY_TONE, deliveryDiff, deliveryLabel, deliveryNumbers, deliveryPieceRows, deliveryStats, pcs, type DeliveryLine, type DeliveryStatus, type FactoryDelivery } from '@/femini/domain/delivery';
 import { actor } from '@/femini/data/repo';
 import { deliveriesExcel } from '@/femini/components/deliveriesExcel';
+import { PeriodPicker } from '@/femini/components/PeriodPicker';
+import { PiecesSheet, type PieceCol } from '@/femini/components/ModelPieces';
+import { useRangeParam } from '@/femini/hooks/range';
 
 /** who writes a delivery (the factory or the manager: «fdsend») and who confirms it (the warehouse: «receive»), never the same
  * person for one delivery; on one computer, whoever uses it does both */
@@ -23,29 +26,71 @@ const canReceive = () => !serverEdition || can('receive');
 const EDGE: Record<DeliveryStatus, string> = { sent: 'border-s-info', full: 'border-s-good', partial: 'border-s-warn', none: 'border-s-crit' };
 type Filter = 'all' | DeliveryStatus;
 
+type CardKey = 'sent' | 'got' | 'diff';
+const PIECE_COLS: PieceCol[] = [{ key: 'sent', label: 'المصنع بعت' }, { key: 'got', label: 'دخل المخزن', tone: 'good' }, { key: 'diff', label: 'الفرق', tone: 'crit', signed: true }];
+
+/**
+ * A search narrows the deliveries and, inside them, the pieces: a line is kept when every word is in the delivery's own
+ * text (number, sender, note, receiver) or in the line's item (code, model name, colour, size). So «#003» keeps the whole
+ * delivery, «بيج 4XL» keeps only beige 4XL. Null: nothing in the delivery matches.
+ */
+function narrow(d: Derived, x: FactoryDelivery, no: number | undefined, q: string): FactoryDelivery | null {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return x;
+  const head = [deliveryLabel(no), String(no ?? ''), x.by, x.note, x.recv?.by ?? ''].join(' ').toLowerCase();
+  const item = (sku: string) => [sku, skuLabel(d.skuMap, sku), d.modelMap.get(d.skuMap.get(sku)?.model ?? '')?.name ?? ''].join(' ').toLowerCase();
+  const keep = (l: DeliveryLine) => { const t = `${head} ${item(l.sku)}`; return words.every((w) => t.includes(w)); };
+  const lines = x.lines.filter(keep); const got = x.recv?.lines.filter(keep) ?? [];
+  if (!lines.length && !got.length) return null;
+  return { ...x, lines, recv: x.recv ? { ...x.recv, lines: got } : undefined };
+}
+
 export default function Deliveries() {
   const { d, isLoading, error } = useDerived();
   const [filter, setFilter] = useState<Filter>('all');
   const [newOpen, setNewOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const [card, setCard] = useState<CardKey | null>(null);
+  const { range, setRange, label } = useRangeParam(d?.today);
   if (error) return <ErrorBox error={error} />;
-  if (isLoading || !d) return <Spinner />;
-  const all = [...(d.snap.deliveries ?? [])].sort((a, b) => b.at.localeCompare(a.at));
+  if (isLoading || !d || !range) return <Spinner />;
+  const every = [...(d.snap.deliveries ?? [])].sort((a, b) => b.at.localeCompare(a.at));
+  const nos = deliveryNumbers(every);
+  const first = every.reduce((f, x) => (x.day < f ? x.day : f), d.today);
+  // the period and the search pick the deliveries; the cards and the state tabs count those, the tab narrows the list
+  // the deliveries of the period that the search finds; `pieces` keeps only the lines it finds (the cards count those)
+  const found = every.filter((x) => x.day >= range.from && x.day <= range.to).map((x) => [x, narrow(d, x, nos.get(x.id), q)] as const).filter(([, n]) => n);
+  const all = found.map(([x]) => x); const pieces = found.map(([, n]) => n!);
   const count = (s: DeliveryStatus) => all.filter((x) => x.status === s).length;
   const shown = filter === 'all' ? all : all.filter((x) => x.status === filter);
-  const nos = deliveryNumbers(all);
+  const st = deliveryStats(pieces);
+  const rows = card ? deliveryPieceRows(pieces).filter((r) => (card === 'sent' ? r.v.sent : card === 'got' ? r.v.got : r.v.diff) !== 0) : [];
   return (
     <div className="grid gap-4">
       <PageHead title="توريدات المصنع" sub="المصنع بيكتب اللي بعته، والمخزن بيستلم. اللي اتستلم بس هو اللي بيدخل المخزون.">
-        <Button variant="ghost" disabled={!all.length} title="Excel: ورقة للكل وورقة لكل حالة" onClick={() => void deliveriesExcel(d, all, `${d.today} ${new Date().toTimeString().slice(0, 5)}`)}><FileSpreadsheet className="size-4" /> Excel</Button>
+        <PeriodPicker value={range} today={d.today} first={first} onChange={setRange} />
+        <Button variant="ghost" disabled={!all.length} title="Excel: ورقة للكل وورقة لكل حالة (التوريدات اللي ظاهرة)" onClick={() => void deliveriesExcel(d, all, `${d.today} ${new Date().toTimeString().slice(0, 5)}`)}><FileSpreadsheet className="size-4" /> Excel</Button>
         {canSend() && <Button onClick={() => setNewOpen(true)}><Plus className="size-4" /> توريد جديد</Button>}
       </PageHead>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Kpi label="المصنع بعت" value={fmt(st.sent)} sub={`قطعة في ${fmt(st.n)} توريد${st.waitingN ? ` · ${fmt(st.waiting)} مستنيين الاستلام (${fmt(st.waitingN)} توريد)` : ''}`} onClick={st.sent ? () => setCard('sent') : undefined} />
+        <Kpi label="دخل المخزن" value={fmt(st.got)} tone="good" sub={st.answeredSent ? `قطعة · ${Math.round((st.got / st.answeredSent) * 100)}% من اللي اترد عليه (${fmt(st.answeredSent)})` : 'لسه مفيش توريد اتستلم'} onClick={st.got ? () => setCard('got') : undefined} />
+        <Kpi label="فرق الاستلام" value={fmt(st.missing)} tone={st.missing ? 'crit' : 'good'} sub={st.missing || st.extra ? `قطعة ناقصة${st.extra ? ` · ${fmt(st.extra)} زيادة` : ''} · في ${fmt(st.diffN)} توريد` : 'كل اللي اترد عليه جه زي ما اتبعت'} onClick={st.missing || st.extra ? () => setCard('diff') : undefined} />
+      </div>
       {!canSend() && canReceive() && <Alert tone="info">التوريد بيكتبه المصنع. إنت بتستلمه بس: «استلمت كله»، أو «استلمت مع تعديل» واكتب التعديل، أو «ما استلمتش».</Alert>}
+      <label className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2">
+        <Search className="size-4 text-muted" />
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث بموديل، لون، مقاس، رقم التوريد أو ملاحظة… (مثلًا: SH1 احمر)" aria-label="ابحث في التوريدات" className="w-full border-0 bg-transparent p-0 outline-none focus:ring-0" />
+      </label>
       <Seg<Filter> label="فلتر التوريدات" value={filter} onChange={setFilter} options={[
         ['all', `الكل (${fmt(all.length)})`], ['sent', `${DELIVERY_AR.sent} (${fmt(count('sent'))})`], ['full', `${DELIVERY_AR.full} (${fmt(count('full'))})`],
         ['partial', `${DELIVERY_AR.partial} (${fmt(count('partial'))})`], ['none', `${DELIVERY_AR.none} (${fmt(count('none'))})`]]} />
       {shown.length ? shown.map((x) => <DeliveryCard key={x.id} d={d} x={x} no={nos.get(x.id)} />)
-        : <Card><Empty>{all.length ? 'مفيش توريدات بالحالة دي.' : canSend() ? 'لسه مفيش توريدات. دوس «توريد جديد» واكتب اللي بعته.' : 'لسه المصنع ما بعتش توريدات.'}</Empty></Card>}
+        : <Card><Empty>{every.length ? (q.trim() ? 'مفيش توريدات بالبحث ده في الفترة دي.' : all.length ? 'مفيش توريدات بالحالة دي.' : `مفيش توريدات في ${label}.`) : canSend() ? 'لسه مفيش توريدات. دوس «توريد جديد» واكتب اللي بعته.' : 'لسه المصنع ما بعتش توريدات.'}</Empty></Card>}
       {newOpen && <NewDelivery d={d} onClose={() => setNewOpen(false)} />}
+      {card && <PiecesSheet d={d} title={card === 'sent' ? 'المصنع بعت' : card === 'got' ? 'دخل المخزن' : 'فرق الاستلام'}
+        sub={`${label} · ${fmt(st.n)} توريد${q.trim() ? ` · بحث «${q.trim()}»` : ''}. الفرق = اللي اتستلم − اللي اتبعت، على التوريدات اللي اترد عليها بس.`}
+        rows={rows} cols={PIECE_COLS} sortBy={card} onClose={() => setCard(null)} />}
     </div>
   );
 }
