@@ -1,6 +1,6 @@
-import { seesMoney } from '@/femini/access';
+import { approvesReturns, seesMoney } from '@/femini/access';
 import { useMemo, useState } from 'react';
-import { Check, Minus, PackageCheck, Plus, RefreshCw, Undo2, X } from 'lucide-react';
+import { Check, Minus, PackageCheck, Plus, RefreshCw, Search, ShieldCheck, Undo2, X } from 'lucide-react';
 import type { Derived } from '@/femini/hooks/data';
 import { mkTaken, useAct } from '@/femini/hooks/data';
 import { RateCell, RATE_HOW, READY_HOW, COVER_HOW, coverTip } from './RateTip';
@@ -121,12 +121,6 @@ export function MarketView({ d, from, to }: { d: Derived; from: string; to: stri
         <Button size="sm" disabled={busy} onClick={refresh}><RefreshCw className="size-4" /> تحديث من الشيت</Button>
       </div>
 
-      <MarketShort d={d} />
-      <ChannelsCard lines={mk.data.lines} from={from} to={to} recipes={v.recipes} />
-      <MovesCard d={d} posts={[...v.posts.values()]} waiting={v.ship.waiting.length} waitingOld={(() => { const f = stockFrom(d.snap.archivedPickups); return f ? v.ship.waiting.filter((l) => l.date < f).length : 0; })()} ready={v.ship.ready.length} missing={v.ship.missing} stale={v.stale.length} />
-      <ReturnsCard d={d} returns={v.returns} />
-      <MarketOrdersCard d={d} recipes={v.recipes} />
-
       <Card title={`أكواد محتاجة تأكيد (${fmt(v.waiting.length)})`} hint={v.waiting.length ? `${fmt(waitingLines)} سطر مبيعات مستنيين، مش داخلين في الحساب لحد ما تتأكد · اضغط على الكود` : undefined}>
         {v.waiting.length ? <TableWrap maxHeight="22rem"><table className="text-sm"><thead><tr>{['الكود', 'القناة', 'مستني', 'السيستم فهمه', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>
           {v.waiting.map((w: Unconfirmed) => {
@@ -141,6 +135,12 @@ export function MarketView({ d, from, to }: { d: Derived; from: string; to: stri
           })}
         </tbody></table></TableWrap> : <Empty>كل الأكواد اللي اتباعت متأكدة.</Empty>}
       </Card>
+
+      <MarketShort d={d} />
+      <ChannelsCard lines={mk.data.lines} from={from} to={to} recipes={v.recipes} />
+      <MovesCard d={d} posts={[...v.posts.values()]} waiting={v.ship.waiting.length} waitingOld={(() => { const f = stockFrom(d.snap.archivedPickups); return f ? v.ship.waiting.filter((l) => l.date < f).length : 0; })()} ready={v.ship.ready.length} missing={v.ship.missing} stale={v.stale.length} />
+      <ReturnsCard d={d} returns={v.returns} />
+
 
       <Card title={all ? `كل القطع اللي اتطلبت من أمازون ونون (${fmt(v.rows.length)})` : `القطع اللي هتنقص (${fmt(v.short.length)})`}
         hint={`الطلب آخر ${MARKET_DAYS} يوم من أمازون ونون وفيندور والمحل مع بعض · ناقص لو المتاح يكفي ${v.planCover} يوم أو أقل · «محتاج» يكفّي ${v.planTarget} يوم · «محجوز» أوردرات أمازون ونون اللي لسه ماخرجتش وأوردرات فيندور المفتوحة`}
@@ -159,6 +159,8 @@ export function MarketView({ d, from, to }: { d: Derived; from: string; to: stri
         {v.missing.size > 0 && <Alert tone="warn" className="mt-3">قطع اتباعت ومش في الكتالوج (مش داخلة في الحساب): <span dir="ltr" className="font-mono">{[...v.missing.entries()].map(([k, n]) => `${k} ×${n}`).join('، ')}</span></Alert>}
         {v.noSize.length > 0 && <Alert className="mt-3">{v.noSize.length} سطر الكود بتاعه من غير مقاس (زي <span dir="ltr" className="font-mono">{v.noSize[0].sku}</span>)، مش داخلين في الحساب.</Alert>}
       </Card>
+
+      <MarketOrdersCard d={d} recipes={v.recipes} />
 
       <Card title={`التركيبات المتأكدة (${fmt(recipes.length)})`} hint="⚠ = اتأكدت بعكس اسم المنتج على المنصة">
         {recipes.length ? <TableWrap maxHeight="22rem"><table className="text-sm"><thead><tr>{['الكود', 'القناة', 'القطع', 'أكدها', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>
@@ -224,44 +226,85 @@ function MovesCard({ d, posts, waiting, waitingOld, ready, missing, stale }: { d
   </Card>;
 }
 
-/** returns to wait for, each confirmed by hand when it arrives */
+/** «‹name› جرد المرتجع · مستني موافقة المدير», or sent back with the reason */
+function CountPill({ r }: { r: ExpectedReturn }) {
+  const c = r.count; if (!c) return null;
+  if (c.state === 'pending') return <Pill tone="info">{c.by} جرد المرتجع · مستني موافقة المدير</Pill>;
+  const why = [...c.notes].reverse().find((n) => n.kind === 'reject');
+  return <Pill tone="crit" title={why?.text}>رجع للتعديل{why ? `: ${why.text}` : ''}</Pill>;
+}
+
+/** an order number to compare: its digits and letters only (dashes and spaces ignored) */
+const orderKey = (x: string) => x.replace(/[^0-9a-z]/gi, '').toLowerCase();
+
+/**
+ * Returns to wait for. The warehouse counts each one when it arrives and it waits for someone who approves returns
+ * («retok», the manager); only the approval moves the stock (MKR). The approver may also record one straight away.
+ */
 function ReturnsCard({ d, returns }: { d: Derived; returns: ExpectedReturn[] }) {
   const [open, setOpen] = useState<ExpectedReturn | null>(null);
+  const [review, setReview] = useState<ExpectedReturn | null>(null);
   const [close, setClose] = useState<ExpectedReturn | null>(null);
   const [ch, setCh] = useState<Channel | 'ALL'>('ALL');
-  const list = returns.filter((r) => ch === 'ALL' || r.ch === ch);
-  return <Card title={`مرتجعات متوقعة (${fmt(returns.length)})`} hint="بتتسجل بإيدك لما القطع توصل فعلًا"
+  const [q, setQ] = useState('');
+  const approver = approvesReturns();
+  const key = orderKey(q);
+  const list = returns.filter((r) => (ch === 'ALL' || r.ch === ch) && (!key || orderKey(r.order).includes(key)))
+    .sort((a, b) => Number(b.count?.state === 'pending') - Number(a.count?.state === 'pending'));   // the counted ones first
+  const pending = returns.filter((r) => r.count?.state === 'pending').length;
+  return <Card title={`مرتجعات متوقعة (${fmt(returns.length)})`} hint={`المخزن بيجرد المرتجع لما يوصل، والقطع بتدخل المخزن بعد موافقة المدير${pending ? ` · ${fmt(pending)} مستني موافقة` : ''}`}
     action={<div className="flex gap-1">{(['ALL', 'AMAZON', 'NOON'] as const).map((x) => <Button key={x} size="sm" variant={ch === x ? 'primary' : 'ghost'} onClick={() => setCh(x)}>{x === 'ALL' ? 'الكل' : MK_NAME[x]}</Button>)}</div>}>
+    <label className="mb-3 flex items-center gap-2 rounded-xl border border-line px-3 py-2">
+      <Search className="size-4 text-muted" />
+      <input type="search" dir="ltr" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث برقم الأوردر" aria-label="ابحث برقم الأوردر" className="w-full border-0 bg-transparent p-0 text-start outline-none focus:ring-0" />
+    </label>
     {list.length ? <TableWrap maxHeight="24rem"><table className="text-sm"><thead><tr>{['القناة', 'الأوردر', 'الكود', 'النوع', 'راجع', 'الحالة', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>
-      {list.map((r) => <tr key={r.id} className="cursor-pointer hover:bg-lav" onClick={() => setOpen(r)}>
+      {list.map((r) => { const waits = r.count?.state === 'pending'; const go = () => (waits ? (approver ? setReview(r) : undefined) : setOpen(r)); return <tr key={r.id} className={waits && !approver ? '' : 'cursor-pointer hover:bg-lav'} onClick={go}>
         <td className={td}>{chPill(r.ch)}</td>
         <td className={td}><bdi dir="ltr" className="whitespace-nowrap font-mono text-xs">{r.order}</bdi></td>
         <td className={td}><bdi dir="ltr" className="whitespace-nowrap font-mono text-xs">{r.code}</bdi></td>
         <td className={td}><Pill tone={r.kind === 'rto' ? 'info' : 'warn'}>{RETURN_KIND_AR[r.kind]}</Pill></td>
         <td className={td + ' whitespace-nowrap'}>{r.qty < r.of ? <Pill tone="warn">{r.qty} من {r.of}</Pill> : <span className="font-mono">{r.qty}</span>} · {fmt(r.pieces.reduce((a, x) => a + x.qty, 0))} قطعة</td>
-        <td className={td + ' text-xs text-muted'}><bdi dir="ltr">{r.status}</bdi>{r.date ? ` · ${r.date}` : ''}</td>
-        <td className={td}><div className="flex gap-1"><Button size="sm" variant="primary" onClick={(e) => { e.stopPropagation(); setOpen(r); }}><PackageCheck className="size-4" />وصل</Button><Button size="sm" variant="ghost" title="مش هيرجع" onClick={(e) => { e.stopPropagation(); setClose(r); }}><X className="size-4" /></Button></div></td>
-      </tr>)}
-    </tbody></table></TableWrap> : <Empty>مفيش مرتجعات مستنية.</Empty>}
+        <td className={td + ' text-xs text-muted'}>{r.count ? <div className="mb-1"><CountPill r={r} /></div> : null}<bdi dir="ltr">{r.status}</bdi>{r.date ? ` · ${r.date}` : ''}</td>
+        <td className={td}><div className="flex gap-1">
+          {waits ? (approver ? <Button size="sm" variant="primary" onClick={(e) => { e.stopPropagation(); setReview(r); }}><ShieldCheck className="size-4" />راجع ووافق</Button> : <span className="whitespace-nowrap text-xs text-muted">مستني الموافقة</span>)
+            : <Button size="sm" variant="primary" onClick={(e) => { e.stopPropagation(); setOpen(r); }}><PackageCheck className="size-4" />{r.count ? 'جرد تاني' : 'وصل'}</Button>}
+          {(approver || !waits) && <Button size="sm" variant="ghost" title="مش هيرجع" onClick={(e) => { e.stopPropagation(); setClose(r); }}><X className="size-4" /></Button>}</div></td>
+      </tr>; })}
+    </tbody></table></TableWrap> : <Empty>{key ? 'مفيش مرتجع مستني بالرقم ده.' : 'مفيش مرتجعات مستنية.'}</Empty>}
     {open && <ReceiveSheet d={d} r={open} onClose={() => setOpen(null)} />}
+    {review && <ReviewReturnSheet d={d} r={review} onClose={() => setReview(null)} />}
     {close && <CloseReturnSheet r={close} onClose={() => setClose(null)} />}
   </Card>;
 }
 
 const RET_TO: [string, string][] = [['READY', 'جاهز'], ['DIRTY', 'محتاج نضافة'], ['SCRAP', 'هالك']];
-/** a return that arrived: the pieces as they came (what left by default), each to ready, to clean or scrap */
+const retTo = (to: string) => RET_TO.find(([k]) => k === to)?.[1] ?? to;
+/**
+ * A return that arrived: the pieces as they came (what left by default, or the last count if it was sent back), each to
+ * ready, to clean or scrap. The warehouse's count waits for approval; the approver's goes into the stock now.
+ */
 function ReceiveSheet({ d, r, onClose }: { d: Derived; r: ExpectedReturn; onClose: () => void }) {
   const act = useAct();
+  const approver = approvesReturns();
   const def = r.kind === 'rto' ? 'READY' : 'DIRTY';
-  const [rows, setRows] = useState(r.pieces.map((p) => ({ sku: p.sku, qty: p.qty, to: def })));
-  const [note, setNote] = useState(''); const [add, setAdd] = useState('');
+  const [rows, setRows] = useState(r.count ? r.count.pieces.map((p) => ({ ...p })) : r.pieces.map((p) => ({ sku: p.sku, qty: p.qty, to: def })));
+  const [note, setNote] = useState(r.count?.note ?? ''); const [add, setAdd] = useState('');
   const total = rows.reduce((a, x) => a + (x.qty || 0), 0); const expected = r.pieces.reduce((a, x) => a + x.qty, 0);
   const set = (i: number, p: Partial<(typeof rows)[0]>) => setRows((xs) => xs.map((x, j) => (j === i ? { ...x, ...p } : x)));
-  const save = async () => { const ok = await act(() => repo.receiveMarketReturn({ id: r.id, pieces: rows.filter((x) => x.qty > 0), note: note.trim() }), (x) => `اتسجل ${x.doc}: ${x.pieces} قطعة رجعت`); if (ok) onClose(); };
-  return <Sheet title="استلام مرتجع" onClose={onClose} wide footer={<Button variant="primary" disabled={!total} onClick={save}><Check className="size-4" />تسجيل اللي وصل ({total} قطعة)</Button>}>
+  const pieces = () => rows.filter((x) => x.qty > 0);
+  const save = async () => {
+    const ok = approver
+      ? await act(() => repo.receiveMarketReturn({ id: r.id, pieces: pieces(), note: note.trim() }), (x) => `اتسجل ${x.doc}: ${x.pieces} قطعة رجعت`)
+      : await act(() => repo.countMarketReturn({ id: r.id, pieces: pieces(), note: note.trim() }), (x) => `اتسجل جرد ${x.pieces} قطعة؛ مستني موافقة المدير`);
+    if (ok) onClose();
+  };
+  const back = r.count?.state === 'rejected' ? [...r.count.notes].reverse().find((n) => n.kind === 'reject') : undefined;
+  return <Sheet title={approver ? 'استلام مرتجع' : 'جرد مرتجع'} onClose={onClose} wide footer={<Button variant="primary" disabled={!total} onClick={save}><Check className="size-4" />{approver ? `تسجيل اللي وصل (${total} قطعة)` : `ابعت الجرد للمدير (${total} قطعة)`}</Button>}>
     <div className="flex flex-wrap items-center gap-2">{chPill(r.ch)}<bdi dir="ltr" className="font-mono">{r.order}</bdi><Pill tone={r.kind === 'rto' ? 'info' : 'warn'}>{RETURN_KIND_AR[r.kind]}</Pill></div>
     <div className="text-sm text-muted"><bdi dir="ltr" className="font-mono">{r.code}</bdi> · {r.qty < r.of ? `مرتجع جزئي: ${r.qty} من ${r.of}` : `${r.qty}`}{r.reason ? ` · ${r.reason}` : ''}</div>
-    <Alert>المتوقع {expected} قطعة (اللي خرج للأوردر ده). عدّل حسب اللي وصل فعلًا: لو وصلت قطعة غير اللي اتبعتت، شيل دي وضيف اللي وصلت.</Alert>
+    {back && <Alert tone="crit">المدير رجّع الجرد ({back.by}): {back.text}</Alert>}
+    <Alert>المتوقع {expected} قطعة (اللي خرج للأوردر ده). عدّل حسب اللي وصل فعلًا: لو وصلت قطعة غير اللي اتبعتت، شيل دي وضيف اللي وصلت.{approver ? '' : ' القطع مش هتدخل المخزن غير لما المدير يوافق.'}</Alert>
     <TableWrap><table className="text-sm"><thead><tr>{['الصنف', 'العدد', 'يروح فين', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>
       {rows.map((x, i) => <tr key={x.sku + i}>
         <td className={td}>{skuLabel(d.skuMap, x.sku)}</td>
@@ -275,6 +318,28 @@ function ReceiveSheet({ d, r, onClose }: { d: Derived; r: ExpectedReturn; onClos
       <Button size="sm" disabled={!d.skuMap.has(add)} onClick={() => { setRows((xs) => [...xs, { sku: add, qty: 1, to: def }]); setAdd(''); }}><Plus className="size-4" />ضيف</Button>
     </div>
     <Field label="ملاحظة (اختياري)"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="مثلًا: البانتي الأحمر ما رجعش" /></Field>
+  </Sheet>;
+}
+
+/** the approver: the warehouse's count as it was sent; approve (the pieces go in now) or send it back with a reason */
+function ReviewReturnSheet({ d, r, onClose }: { d: Derived; r: ExpectedReturn; onClose: () => void }) {
+  const act = useAct(); const c = r.count!;
+  const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
+  const total = c.pieces.reduce((a, x) => a + x.qty, 0); const expected = r.pieces.reduce((a, x) => a + x.qty, 0);
+  const answer = async (ok: boolean) => {
+    setBusy(true);
+    const res = await act(() => repo.reviewMarketReturn({ id: r.id, ok, note }), (x) => (x ? `اتوافق واتسجل ${x.doc}: ${x.pieces} قطعة دخلت المخزن` : 'رجع الجرد للمخزن مع السبب'));
+    setBusy(false); if (res !== undefined) onClose();
+  };
+  return <Sheet title="مراجعة جرد مرتجع" onClose={onClose} wide footer={<div className="grid w-full gap-2 sm:grid-cols-2">
+    <Button variant="primary" disabled={busy} onClick={() => void answer(true)}><Check className="size-4" />موافقة ({total} قطعة تدخل المخزن)</Button>
+    <Button variant="ghost" disabled={busy || !note.trim()} onClick={() => void answer(false)}><Undo2 className="size-4" />رجّعه للتعديل</Button></div>}>
+    <div className="flex flex-wrap items-center gap-2">{chPill(r.ch)}<bdi dir="ltr" className="font-mono">{r.order}</bdi><Pill tone={r.kind === 'rto' ? 'info' : 'warn'}>{RETURN_KIND_AR[r.kind]}</Pill></div>
+    <Alert tone="info"><b>{c.by}</b> جرد المرتجع · {dmy(c.at.slice(0, 10))} {timeCairo(c.at)} · {total} قطعة (المتوقع {expected}){c.note ? ` · ${c.note}` : ''}</Alert>
+    <TableWrap><table className="text-sm"><thead><tr>{['الصنف', 'العدد', 'يروح فين'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>
+      {c.pieces.map((x, i) => <tr key={x.sku + i}><td className={td}>{skuLabel(d.skuMap, x.sku)}</td><td className={td + ' font-mono'}>{x.qty}</td><td className={td}>{retTo(x.to)}</td></tr>)}
+    </tbody></table></TableWrap>
+    <Field label="ملاحظة (إجبارية لو هترجّعه)"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="مثلًا: اعد القطع تاني، الأحمر ناقص" /></Field>
   </Sheet>;
 }
 

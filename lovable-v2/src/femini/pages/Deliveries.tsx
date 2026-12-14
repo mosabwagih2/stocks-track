@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { MessageSquare, PackageCheck, PackageX, PackageOpen, Plus, Send, Trash2 } from 'lucide-react';
+import { FileSpreadsheet, MessageSquare, PackageCheck, PackageX, PackageOpen, Plus, Send, Trash2 } from 'lucide-react';
 import { useAct, useDerived, type Derived } from '@/femini/hooks/data';
 import { repo, serverEdition } from '@/femini/data';
 import { can } from '@/femini/data/cpanel/ops';
@@ -13,6 +13,7 @@ import { dmy, timeCairo } from '@/femini/domain/dates';
 import { skuLabel } from '@/femini/domain/orders';
 import { DELIVERY_AR, DELIVERY_TONE, deliveryDiff, deliveryLabel, deliveryNumbers, pcs, type DeliveryLine, type DeliveryStatus, type FactoryDelivery } from '@/femini/domain/delivery';
 import { actor } from '@/femini/data/repo';
+import { deliveriesExcel } from '@/femini/components/deliveriesExcel';
 
 /** who writes a delivery (the factory or the manager: «fdsend») and who confirms it (the warehouse: «receive»), never the same
  * person for one delivery; on one computer, whoever uses it does both */
@@ -35,6 +36,7 @@ export default function Deliveries() {
   return (
     <div className="grid gap-4">
       <PageHead title="توريدات المصنع" sub="المصنع بيكتب اللي بعته، والمخزن بيستلم. اللي اتستلم بس هو اللي بيدخل المخزون.">
+        <Button variant="ghost" disabled={!all.length} title="Excel: ورقة للكل وورقة لكل حالة" onClick={() => void deliveriesExcel(d, all, `${d.today} ${new Date().toTimeString().slice(0, 5)}`)}><FileSpreadsheet className="size-4" /> Excel</Button>
         {canSend() && <Button onClick={() => setNewOpen(true)}><Plus className="size-4" /> توريد جديد</Button>}
       </PageHead>
       {!canSend() && canReceive() && <Alert tone="info">التوريد بيكتبه المصنع. إنت بتستلمه بس: «استلمت كله»، أو «استلمت مع تعديل» واكتب التعديل، أو «ما استلمتش».</Alert>}

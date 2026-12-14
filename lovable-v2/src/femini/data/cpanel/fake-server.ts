@@ -85,7 +85,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
       for (const m of (body.moves ?? []) as Row[]) {
         const type = String(m.type ?? '');
         if (!MOVE_TYPES.includes(type)) throw new HttpError(422, 'bad_move', `نوع حركة غير معروف: ${type}`);
-        if (type === 'OPN') { if (user.role !== 'admin' && user.role !== 'manager') throw new HttpError(403, 'forbidden', 'OPN admin'); } else need(type === 'RTN' ? 'retok' : DOC_PERM[type]);   // Rules::checkMove: a return moves stock once approved
+        if (type === 'OPN') { if (user.role !== 'admin' && user.role !== 'manager') throw new HttpError(403, 'forbidden', 'OPN admin'); } else need(type === 'RTN' || type === 'MKR' ? 'retok' : DOC_PERM[type]);   // Rules::checkMove: a return (shop or Amazon / noon) moves stock once approved
         if (!/^\d{4}-\d{2}-\d{2}$/.test(String(m.date))) throw new HttpError(422, 'bad_move', 'تاريخ الحركة غلط.');
         if (type !== 'OPN') openDay(m.date);
         for (const f of ['from', 'to']) if (!LOCATIONS.includes(m[f])) throw new HttpError(422, 'bad_move', `مكان الحركة غلط: ${m[f]}`);
@@ -212,6 +212,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
 function checkDoc(doc: Row, existing: Row | null, x: { need: (p: string) => void; can: (p: string) => boolean; actorField: (b: unknown, o: unknown) => void; openDay: (d: string) => void; user: FakeUser; hasDelivery: (k: string) => boolean }) {
   const type = String(doc.type ?? ''); let perm = DOC_PERM[type];
   if (!perm) throw new HttpError(422, 'bad_doc', `نوع مستند غير معروف: ${type}`);
+  if (type === 'MKR') perm = 'retok';   // Rules::checkDoc: an Amazon / noon return is stored when the approver confirms it
   if (type === 'RTN') {   // Rules::checkDoc: the warehouse drafts a return, the approver confirms (and undoes) it
     if (String(doc.status ?? '') === 'draft') { if (!['returns', 'retok'].some(x.can)) throw new HttpError(403, 'forbidden', 'returns'); perm = x.can('returns') ? 'returns' : 'retok'; } else perm = 'retok';
   }

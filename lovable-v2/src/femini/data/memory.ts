@@ -125,6 +125,29 @@ export function createMemoryRepo(backend?: Backend): Repo {
     if (short.length) { const m = new Map(allSkus().map((x) => [x.id, x])); fail(`الرصيد لا يسمح: ${short.map((x) => `${skuLabel(m, x.sku)} (${LOC_AR[x.loc] ?? x.loc} ${x.have})`).join('، ')}`); }
     for (const r of rows) S.moves.push({ ...r, id: S.mid++, ts: new Date().toISOString() });
   };
+  // Amazon / noon returns: the line that left and is still open, the pieces as they came, and the MKR that moves them
+  const openMarketReturn = (id: string): MkPost => {
+    const p = (S.mkposts ?? []).find((x) => x.id === id); if (!p) fail('السطر ده مش متسجل خروجه');
+    if (p!.wait) fail('السطر ده لسه مستني (الرصيد لا يسمح) وما اتخصمش؛ أكّد خروجه الأول.');
+    if (p!.ret) fail('المرتجع ده اتسجل قبل كده');
+    return p!;
+  };
+  const marketReturnRows = (got: (PieceQty & { to: string })[]) => {
+    const TO = ['READY', 'DIRTY', 'SCRAP'];
+    const rows = got.filter((x) => x.qty > 0).map((x) => ({ sku: x.sku, qty: x.qty, to: x.to }));
+    if (!rows.length) fail('اكتب القطع اللي وصلت');
+    if (rows.some((x) => !Number.isInteger(x.qty) || !TO.includes(x.to))) fail('كل قطعة لازم يبقى ليها عدد صحيح ومكان (جاهز، نضافة، هالك)');
+    const skus = new Set(allSkus().map((k) => k.id)); const bad = rows.find((x) => !skus.has(x.sku)); if (bad) fail(`الصنف ${bad.sku} مش في الكتالوج`);
+    return rows;
+  };
+  const postMarketReturn = (p: MkPost, rows: (PieceQty & { to: string })[], note: string, today: string, extra: Record<string, string>) => {
+    const no = docNo('MKR'); const at = new Date().toISOString(); const ch = MK_NAME[p.ch];
+    post(rows.map((x) => ({ date: today, sku: x.sku, qty: x.qty, from: 'EXT_CH' as const, to: x.to as 'READY' | 'DIRTY' | 'SCRAP', type: 'MKR', doc: no, by: actor(), note: `مرتجع ${ch} · ${p.order}${note ? ` · ${note}` : ''}` })));
+    const total = rows.reduce((a, x) => a + x.qty, 0);
+    S.docs.push({ no, type: 'MKR', date: today, by: actor(), status: 'done', hdr: { ch: p.ch, order: p.order, code: p.code, line: p.id, note, pieces: total, ...extra, ...(extra.countedBy ? { approvedBy: actor() } : {}), moves: rows.map((x) => ({ sku: x.sku, qty: x.qty, from: 'EXT_CH', to: x.to })) }, lines: rows.map((x) => ({ sku: x.sku, qty: x.qty })), attachment: null });
+    p.ret = { how: 'received', doc: no, at, by: actor(), pieces: rows, note }; delete p.count;
+    save(); return { doc: no, pieces: total };
+  };
   const supPush = (item: string, q: number, kind: SupplyEntry['kind'], why: string, doc: string | null = null, date = cairoToday()): SupplyEntry => {
     const e: SupplyEntry = { id: S.sid++, date, item, qty: q, kind, why, doc, by: actor(), reversed: false }; S.log.push(e); return e;
   };
@@ -778,21 +801,31 @@ export function createMemoryRepo(backend?: Backend): Repo {
       save(); return { doc: no, pieces: total };
     },
     async receiveMarketReturn({ id, pieces: got, note }) {
+      // the approver records what came back: it moves the stock now (MKR needs «retok» on the server)
       const today = cairoToday(); unlocked(today);
-      const p = (S.mkposts ?? []).find((x) => x.id === id); if (!p) fail('السطر ده مش متسجل خروجه');
-      if (p!.wait) fail('السطر ده لسه مستني (الرصيد لا يسمح) وما اتخصمش؛ أكّد خروجه الأول.');
-      if (p!.ret) fail('المرتجع ده اتسجل قبل كده');
-      const TO = ['READY', 'DIRTY', 'SCRAP'];
-      const rows = got.filter((x) => x.qty > 0);
-      if (!rows.length) fail('اكتب القطع اللي وصلت');
-      if (rows.some((x) => !Number.isInteger(x.qty) || !TO.includes(x.to))) fail('كل قطعة لازم يبقى ليها عدد صحيح ومكان (جاهز، نضافة، هالك)');
-      const skus = new Set(allSkus().map((k) => k.id)); const bad = rows.find((x) => !skus.has(x.sku)); if (bad) fail(`الصنف ${bad.sku} مش في الكتالوج`);
-      const no = docNo('MKR'); const at = new Date().toISOString(); const ch = MK_NAME[p!.ch];
-      post(rows.map((x) => ({ date: today, sku: x.sku, qty: x.qty, from: 'EXT_CH' as const, to: x.to as 'READY' | 'DIRTY' | 'SCRAP', type: 'MKR', doc: no, by: actor(), note: `مرتجع ${ch} · ${p!.order}${note ? ` · ${note}` : ''}` })));
-      const total = rows.reduce((a, x) => a + x.qty, 0);
-      S.docs.push({ no, type: 'MKR', date: today, by: actor(), status: 'done', hdr: { ch: p!.ch, order: p!.order, code: p!.code, line: id, note, pieces: total, moves: rows.map((x) => ({ sku: x.sku, qty: x.qty, from: 'EXT_CH', to: x.to })) }, lines: rows.map((x) => ({ sku: x.sku, qty: x.qty })), attachment: null });
-      p!.ret = { how: 'received', doc: no, at, by: actor(), pieces: rows, note };
-      save(); return { doc: no, pieces: total };
+      const p = openMarketReturn(id); const rows = marketReturnRows(got);
+      return postMarketReturn(p, rows, note, today, p.count?.state === 'pending' ? { countedBy: p.count.by, countedAt: p.count.at } : {});
+    },
+    async countMarketReturn({ id, pieces: got, note }) {
+      // the warehouse counted a return that came back: it waits for someone who approves returns; nothing moves yet
+      guard();
+      const p = openMarketReturn(id); const rows = marketReturnRows(got);
+      if (p.count?.state === 'pending') fail(`المرتجع ده جرده ${p.count.by} ومستني موافقة المدير`);
+      const at = new Date().toISOString(); const text = note.trim();
+      p.count = { state: 'pending', by: actor(), at, pieces: rows, note: text, notes: [...(p.count?.notes ?? []), { at, by: actor(), kind: 'send', text }] };
+      save(); return { pieces: rows.reduce((a, x) => a + x.qty, 0) };
+    },
+    async reviewMarketReturn({ id, ok, note }) {
+      const p = openMarketReturn(id); const c = p.count;
+      if (c?.state !== 'pending') fail('المرتجع ده مش مستني موافقة');
+      const text = (note ?? '').trim(); const at = new Date().toISOString();
+      if (!ok) {
+        if (!text) fail('اكتب سبب الرجوع عشان المخزن يعرف يعدّل إيه.');
+        p.count = { ...c!, state: 'rejected', notes: [...c!.notes, { at, by: actor(), kind: 'reject', text }] };
+        save(); return null;
+      }
+      const today = cairoToday(); unlocked(today);
+      return postMarketReturn(p, marketReturnRows(c!.pieces), c!.note, today, { countedBy: c!.by, countedAt: c!.at, ...(text ? { approveNote: text } : {}) });
     },
     async closeMarketReturn({ id, note }) {
       guard();
@@ -800,7 +833,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       if (p!.wait) fail('السطر ده لسه مستني (الرصيد لا يسمح) وما اتخصمش؛ أكّد خروجه الأول.');
       if (p!.ret) fail('المرتجع ده اتقفل قبل كده');
       if (!note.trim()) fail('اكتب السبب');
-      p!.ret = { how: 'none', doc: null, at: new Date().toISOString(), by: actor(), pieces: [], note: note.trim() };
+      p!.ret = { how: 'none', doc: null, at: new Date().toISOString(), by: actor(), pieces: [], note: note.trim() }; delete p!.count;
       save();
     },
     async undoRecipe(id) {
