@@ -724,6 +724,29 @@ $reply = array_merge($got, ['notes' => array_merge($got['notes'], [['at' => gmda
 ok('the factory answers the note', $s === 200, $j);
 [$s] = $fac->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['fdel' => ['up' => [array_merge($reply, ['notes' => array_merge($reply['notes'], [['at' => gmdate('c'), 'by' => $sup->userName, 'text' => 'x']])])]]]]);
 ok('but never in someone else\'s name (403)', $s === 403, $s);
+// a draft (مسودة): the factory saves what it wrote so far; no number, nothing to receive, the warehouse is not told until it is sent
+$dr = ['id' => 'FD-T-DR', 'day' => date('Y-m-d'), 'at' => gmdate('c'), 'by' => 'المصنع', 'lines' => [['sku' => 'BR2-BLK-L', 'q' => 2]], 'note' => '', 'status' => 'draft', 'notes' => []];
+$told = (int)Database::value("SELECT COUNT(*) FROM notices WHERE kind = 'delivery'");
+[$s] = $sup->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['fdel' => ['up' => [array_merge($dr, ['by' => $sup->userName])]]]]);
+ok('the warehouse cannot write a draft (403)', $s === 403, $s);
+[$s] = $fac->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['fdel' => ['up' => [array_merge($dr, ['no' => 50])]]]]);
+ok('a draft has no number (422)', $s === 422, $s);
+[$s, $j] = $fac->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['fdel' => ['up' => [$dr]]]]);
+ok('the factory saves a draft, and nobody is told', $s === 200 && (int)Database::value("SELECT COUNT(*) FROM notices WHERE kind = 'delivery'") === $told, $j);
+[$s] = $sup->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['fdel' => ['up' => [array_merge($dr, ['status' => 'full', 'recv' => ['at' => gmdate('c'), 'by' => $sup->userName, 'lines' => $dr['lines'], 'doc' => null]])]]]]);
+ok('a draft cannot be received (403/409)', in_array($s, [403, 409], true), $s);
+$dr2 = array_merge($dr, ['lines' => [['sku' => 'BR2-BLK-L', 'q' => 5]]]);
+[$s, $j] = $fac->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['fdel' => ['up' => [$dr2]]]]);
+ok('the draft is carried on', $s === 200, $j);
+$sentDr = array_merge($dr2, ['status' => 'sent', 'no' => 77]);
+[$s, $j] = $fac->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['fdel' => ['up' => [$sentDr]]]]);
+ok('then sent: it takes a number and the warehouse is told', $s === 200 && (int)Database::value("SELECT COUNT(*) FROM notices WHERE kind = 'delivery'") > $told, $j);
+[$s] = $fac->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['fdel' => ['up' => [array_merge($sentDr, ['status' => 'draft', 'no' => null])]]]]);
+ok('a sent delivery never goes back to a draft (409)', $s === 409, $s);
+$dr3 = array_merge($dr, ['id' => 'FD-T-DR3']);
+$fac->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['fdel' => ['up' => [$dr3]]]]);
+[$s, $j] = $fac->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['fdel' => ['up' => [], 'gone' => ['FD-T-DR3']]]]);
+ok('a draft can be deleted', $s === 200 && (int)Database::value("SELECT gone FROM coll_rows WHERE coll = 'fdel' AND k = 'FD-T-DR3'") === 1, $j);
 
 // ================= «بداية جديدة»: everything archived (nothing deleted), the stock stays as the opening balance
 $balNow = static fn() => Database::all("SELECT sku, loc, SUM(q) q FROM (SELECT sku, to_loc loc, q FROM moves UNION ALL SELECT sku, from_loc, -q FROM moves) x WHERE loc IN ('READY','DIRTY','FACTORY','SCRAP','LOST') GROUP BY sku, loc HAVING SUM(q) <> 0 ORDER BY sku, loc");

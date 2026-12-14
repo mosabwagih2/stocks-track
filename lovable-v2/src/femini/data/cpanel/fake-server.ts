@@ -112,7 +112,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
           if (ex && ex.rev > since) { if (ex.payload !== payload || ex.gone) conflicts.push({ coll: name, k: key }); continue; }
           if (ex && ex.payload === payload && !ex.gone) continue;
           const old = ex ? JSON.parse(ex.payload) : null;
-          if (name === 'docs') checkDoc(row, old, { need, can, actorField, openDay, user, hasDelivery: (k) => (body.coll?.fdel?.up ?? []).some((r: Row) => String(r.id) === k) || (R.fdel.has(k) && !R.fdel.get(k)!.gone) });
+          if (name === 'docs') checkDoc(row, old, { need, can, actorField, openDay, user, hasDelivery: (k) => (body.coll?.fdel?.up ?? []).some((r: Row) => String(r.id) === k) || (R.fdel.has(k) && !R.fdel.get(k)!.gone && JSON.parse(R.fdel.get(k)!.payload).status !== 'draft') });
           else if (name === 'orders') { if (!['scan', 'cancel', 'returns', 'pickup', 'receive'].some(can)) throw new HttpError(403, 'forbidden', 'orders'); pushedOrders.push(JSON.parse(payload)); }
           else if (name === 'pickups') need('pickup');
           else checkRows(name, row, old, { need, can, actorField, today });
@@ -242,12 +242,20 @@ function checkRows(coll: string, row: Row, old: Row | null, x: { need: (p: strin
   // state and adds notes. A new order, or new lines, needs pickup (Rules::checkMfg)
   // Rules::checkDelivery: the factory writes what it sent, the warehouse answers once, both add notes under their own name
   else if (coll === 'fdel') {
-    if (!['sent', 'full', 'partial', 'none'].includes(String(row.status))) throw new HttpError(422, 'bad_delivery', 'status');
+    if (!['sent', 'full', 'partial', 'none', 'draft'].includes(String(row.status))) throw new HttpError(422, 'bad_delivery', 'status');
     if (!Array.isArray(row.lines) || !row.lines.length) throw new HttpError(422, 'bad_delivery', 'empty');
     const oldNotes = new Set(((old?.notes ?? []) as unknown[]).map(encode)); const fresh = ((row.notes ?? []) as Row[]).filter((n) => !oldNotes.has(encode(n)));
     for (const n of fresh) x.actorField(n.by, null);
-    if (old && encode(row) === encode(old)) { x.need('fdsend'); if (row.status !== 'sent') throw new HttpError(409, 'immutable', 'received'); return; }
-    if (!old) { x.need('fdsend'); x.actorField(row.by, null); if (row.status !== 'sent') throw new HttpError(422, 'bad_delivery', 'new'); return; }
+    if (old && encode(row) === encode(old)) { x.need('fdsend'); if (row.status !== 'sent' && row.status !== 'draft') throw new HttpError(409, 'immutable', 'received'); return; }
+    // a draft: written by whoever sends deliveries, no number, no answer, until it is sent (Rules::checkDelivery)
+    if (!old || old.status === 'draft') {
+      x.need('fdsend'); x.actorField(row.by, old?.by ?? null);
+      if (row.status !== 'sent' && row.status !== 'draft') throw new HttpError(422, 'bad_delivery', 'new');
+      if (row.recv) throw new HttpError(422, 'bad_delivery', 'recv');
+      if (row.status === 'draft' && row.no != null) throw new HttpError(422, 'bad_delivery', 'draft no');
+      return;
+    }
+    if (row.status === 'draft') throw new HttpError(409, 'immutable', 'back to draft');
     const core = (r: Row) => encode([r.id, r.no ?? null, r.by, r.day, r.lines, r.note]);
     if (core(old) !== core(row)) { x.need('fdsend'); if (old.status !== 'sent' || row.status !== 'sent') throw new HttpError(409, 'immutable', 'received'); }
     if (old.status !== row.status || encode(old.recv ?? null) !== encode(row.recv ?? null)) {

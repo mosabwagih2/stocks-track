@@ -8,9 +8,10 @@ import { LOC_AR, sortColors } from '@/femini/domain/constants';
 import { Thumb } from './Thumb';
 
 /** model -> color -> size selectors (three separate fields, never a typed code) */
-export function VariantPicker({ d, onAdd, from, pick, addLabel }: { d: Derived; onAdd: (sku: string, q: number) => void; from?: Loc; /** choose a variant only: no quantity */ pick?: boolean; addLabel?: string }) {
+export function VariantPicker({ d, onAdd, from, pick, addLabel, emptyQty }: { d: Derived; onAdd: (sku: string, q: number) => void; from?: Loc; /** choose a variant only: no quantity */ pick?: boolean; addLabel?: string;
+  /** the quantity starts empty (and empties again after each add); «إضافة» waits for a number */ emptyQty?: boolean }) {
   const models = d.modelOrder;
-  const [model, setModel] = useState(models[0] ?? ''); const [color, setColor] = useState(''); const [size, setSize] = useState(''); const [q, setQ] = useState(1);
+  const [model, setModel] = useState(models[0] ?? ''); const [color, setColor] = useState(''); const [size, setSize] = useState(''); const [q, setQ] = useState<number | ''>(emptyQty ? '' : 1);
   const ms = useMemo(() => d.snap.skus.filter((s) => s.model === model), [d, model]);
   const colors = useMemo(() => sortColors([...new Set(ms.map((s) => s.color))]), [ms]);
   const sizes = useMemo(() => d.snap.sizes.filter((z) => ms.some((s) => s.size === z)), [d, ms]);
@@ -22,8 +23,10 @@ export function VariantPicker({ d, onAdd, from, pick, addLabel }: { d: Derived; 
         <Field label="الموديل"><select value={model} onChange={(e) => setModel(e.target.value)}>{models.map((m) => <option key={m} value={m}>{m} · {d.modelMap.get(m)?.name}</option>)}</select></Field>
         <Field label="اللون"><select value={c} onChange={(e) => setColor(e.target.value)}>{colors.map((x) => <option key={x}>{x}</option>)}</select></Field>
         <Field label="المقاس"><select value={z} onChange={(e) => setSize(e.target.value)}>{sizes.map((x) => <option key={x}>{x}</option>)}</select></Field>
-        {!pick && <Field label="الكمية"><input type="number" min={1} value={q} onChange={(e) => setQ(Math.max(1, Math.floor(+e.target.value || 1)))} className="w-20" /></Field>}
-        <Button variant="primary" disabled={!sku} onClick={() => sku && onAdd(sku.id, pick ? 1 : q)}><Plus className="size-4" /> {addLabel ?? 'إضافة'}</Button>
+        {!pick && <Field label="الكمية"><input type="number" min={1} inputMode="numeric" value={q} placeholder={emptyQty ? 'العدد' : undefined}
+          onChange={(e) => setQ(emptyQty ? (e.target.value.trim() === '' ? '' : Math.max(0, Math.floor(+e.target.value || 0)) || '') : Math.max(1, Math.floor(+e.target.value || 1)))}
+          onKeyDown={(e) => { if (e.key === 'Enter' && sku && q) { onAdd(sku.id, q); if (emptyQty) setQ(''); } }} className="w-20" /></Field>}
+        <Button variant="primary" disabled={!sku || (!pick && !q)} onClick={() => { if (!sku || (!pick && !q)) return; onAdd(sku.id, pick ? 1 : (q as number)); if (emptyQty) setQ(''); }}><Plus className="size-4" /> {addLabel ?? 'إضافة'}</Button>
       </div>
       {sku && <p className="flex items-center gap-2 text-xs text-muted"><Thumb model={d.modelMap.get(model)} size={52} />{from ? `المتاح في ${LOC_AR[from]}` : 'جاهز حاليًا'}: <b className="font-mono">{qty(d.snap.balances, sku.id, from ?? 'READY')}</b></p>}
     </div>

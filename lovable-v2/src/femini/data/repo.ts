@@ -31,7 +31,11 @@ export interface Repo {
   reviewReturn(i: { id: string; ok: boolean; note?: string }): Promise<{ doc: string; pieces: number } | null>;
   noteReturn(id: string, text: string): Promise<void>;
   /** factory deliveries (توريدات المصنع): the factory writes what it sent; the warehouse answers it once */
-  sendDelivery(i: { lines: { sku: string; q: number }[]; note?: string }): Promise<string>;
+  /** `draft`: send this saved draft (it becomes the delivery) */
+  sendDelivery(i: { lines: { sku: string; q: number }[]; note?: string; draft?: string }): Promise<string>;
+  /** save what is written so far as a draft everyone can carry on (a new one, or over `id`) */
+  saveDeliveryDraft(i: { id?: string; lines: { sku: string; q: number }[]; note?: string }): Promise<string>;
+  /** takes back a delivery that waits, or deletes a draft */
   deleteDelivery(id: string): Promise<void>;
   receiveDelivery(i: { id: string; kind: 'full' | 'partial' | 'none'; got?: Record<string, number>; note?: string; photo?: File | null }): Promise<{ status: import('@/femini/domain/delivery').DeliveryStatus; doc: string | null; pieces: number }>;
   noteDelivery(id: string, text: string): Promise<void>;

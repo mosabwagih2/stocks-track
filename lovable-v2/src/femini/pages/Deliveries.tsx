@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { FileSpreadsheet, MessageSquare, Search, PackageCheck, PackageX, PackageOpen, Plus, Send, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { FilePen, FileSpreadsheet, MessageSquare, Save, Search, PackageCheck, PackageX, PackageOpen, Plus, Send, Trash2 } from 'lucide-react';
 import { useAct, useDerived, type Derived } from '@/femini/hooks/data';
 import { repo, serverEdition } from '@/femini/data';
 import { can } from '@/femini/data/cpanel/ops';
@@ -9,7 +9,7 @@ import { ErrorBox, PhotoInput } from '@/femini/components/shared';
 import { Spinner } from '@/femini/components/Spinner';
 import { VariantPicker } from '@/femini/components/VariantPicker';
 import { cn, fmt } from '@/femini/cn';
-import { dmy, timeCairo } from '@/femini/domain/dates';
+import { cairoDay, dmy, timeCairo } from '@/femini/domain/dates';
 import { skuLabel } from '@/femini/domain/orders';
 import { DELIVERY_AR, DELIVERY_TONE, deliveryDiff, deliveryLabel, deliveryNumbers, deliveryPieceRows, deliveryStats, pcs, type DeliveryLine, type DeliveryStatus, type FactoryDelivery } from '@/femini/domain/delivery';
 import { actor } from '@/femini/data/repo';
@@ -23,7 +23,7 @@ import { useRangeParam } from '@/femini/hooks/range';
 const canSend = () => !serverEdition || can('fdsend');
 const canReceive = () => !serverEdition || can('receive');
 
-const EDGE: Record<DeliveryStatus, string> = { sent: 'border-s-info', full: 'border-s-good', partial: 'border-s-warn', none: 'border-s-crit' };
+const EDGE: Record<DeliveryStatus, string> = { sent: 'border-s-info', full: 'border-s-good', partial: 'border-s-warn', none: 'border-s-crit', draft: 'border-s-line' };
 type Filter = 'all' | DeliveryStatus;
 
 type CardKey = 'sent' | 'got' | 'diff';
@@ -48,7 +48,8 @@ function narrow(d: Derived, x: FactoryDelivery, no: number | undefined, q: strin
 export default function Deliveries() {
   const { d, isLoading, error } = useDerived();
   const [filter, setFilter] = useState<Filter>('all');
-  const [newOpen, setNewOpen] = useState(false);
+  // the new-delivery form: closed, a new one (true), or a draft carried on
+  const [newOpen, setNewOpen] = useState<boolean | FactoryDelivery>(false);
   const [q, setQ] = useState('');
   const [card, setCard] = useState<CardKey | null>(null);
   const { range, setRange, label } = useRangeParam(d?.today);
@@ -64,7 +65,11 @@ export default function Deliveries() {
   const count = (s: DeliveryStatus) => all.filter((x) => x.status === s).length;
   const shown = filter === 'all' ? all : all.filter((x) => x.status === filter);
   const st = deliveryStats(pieces);
-  const rows = card ? deliveryPieceRows(pieces).filter((r) => (card === 'sent' ? r.v.sent : card === 'got' ? r.v.got : r.v.diff) !== 0) : [];
+  // each item with the deliveries it comes from (for the difference: only those where it came different)
+  const rows = card ? deliveryPieceRows(pieces).filter((r) => r.v[card] !== 0).map((r) => ({ sku: r.sku, v: r.v, refs: r.ids[card].map((id) => deliveryLabel(nos.get(id))).filter(Boolean) })) : [];
+  // a delivery number in the sheet: show that delivery alone in the list
+  const openRef = (ref: string) => { setCard(null); setFilter('all'); setQ(ref); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const drafts = d.snap.deliveryDrafts ?? [];
   return (
     <div className="grid gap-4">
       <PageHead title="توريدات المصنع" sub="المصنع بيكتب اللي بعته، والمخزن بيستلم. اللي اتستلم بس هو اللي بيدخل المخزون.">
@@ -77,6 +82,9 @@ export default function Deliveries() {
         <Kpi label="دخل المخزن" value={fmt(st.got)} tone="good" sub={st.answeredSent ? `قطعة · ${Math.round((st.got / st.answeredSent) * 100)}% من اللي اترد عليه (${fmt(st.answeredSent)})` : 'لسه مفيش توريد اتستلم'} onClick={st.got ? () => setCard('got') : undefined} />
         <Kpi label="فرق الاستلام" value={fmt(st.missing)} tone={st.missing ? 'crit' : 'good'} sub={st.missing || st.extra ? `قطعة ناقصة${st.extra ? ` · ${fmt(st.extra)} زيادة` : ''} · في ${fmt(st.diffN)} توريد` : 'كل اللي اترد عليه جه زي ما اتبعت'} onClick={st.missing || st.extra ? () => setCard('diff') : undefined} />
       </div>
+      {canSend() && drafts.length > 0 && <Card title={`مسودات (${fmt(drafts.length)})`} hint="توريدات اتكتبت ولسه ما اتبعتتش. بتظهر لكل اللي بيبعتوا توريدات؛ كمّل من مكان ما وقفت أو امسحها.">
+        <ul className="grid gap-2">{drafts.map((x) => <DraftRow key={x.id} d={d} x={x} onOpen={() => setNewOpen(x)} />)}</ul>
+      </Card>}
       {!canSend() && canReceive() && <Alert tone="info">التوريد بيكتبه المصنع. إنت بتستلمه بس: «استلمت كله»، أو «استلمت مع تعديل» واكتب التعديل، أو «ما استلمتش».</Alert>}
       <label className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2">
         <Search className="size-4 text-muted" />
@@ -87,10 +95,10 @@ export default function Deliveries() {
         ['partial', `${DELIVERY_AR.partial} (${fmt(count('partial'))})`], ['none', `${DELIVERY_AR.none} (${fmt(count('none'))})`]]} />
       {shown.length ? shown.map((x) => <DeliveryCard key={x.id} d={d} x={x} no={nos.get(x.id)} />)
         : <Card><Empty>{every.length ? (q.trim() ? 'مفيش توريدات بالبحث ده في الفترة دي.' : all.length ? 'مفيش توريدات بالحالة دي.' : `مفيش توريدات في ${label}.`) : canSend() ? 'لسه مفيش توريدات. دوس «توريد جديد» واكتب اللي بعته.' : 'لسه المصنع ما بعتش توريدات.'}</Empty></Card>}
-      {newOpen && <NewDelivery d={d} onClose={() => setNewOpen(false)} />}
+      {newOpen && <NewDelivery key={newOpen === true ? 'new' : newOpen.id} d={d} draft={newOpen === true ? null : newOpen} onClose={() => setNewOpen(false)} />}
       {card && <PiecesSheet d={d} title={card === 'sent' ? 'المصنع بعت' : card === 'got' ? 'دخل المخزن' : 'فرق الاستلام'}
         sub={`${label} · ${fmt(st.n)} توريد${q.trim() ? ` · بحث «${q.trim()}»` : ''}. الفرق = اللي اتستلم − اللي اتبعت، على التوريدات اللي اترد عليها بس.`}
-        rows={rows} cols={PIECE_COLS} sortBy={card} onClose={() => setCard(null)} />}
+        rows={rows} cols={PIECE_COLS} sortBy={card} refs={{ label: card === 'diff' ? 'التوريدات اللي فيها فرق' : 'أرقام التوريد', onRef: openRef }} onClose={() => setCard(null)} />}
     </div>
   );
 }
@@ -183,28 +191,75 @@ function ReceiveSheet({ d, x, no, kind, onKind, onClose }: { d: Derived; x: Fact
   );
 }
 
-function NewDelivery({ d, onClose }: { d: Derived; onClose: () => void }) {
+/** one saved draft: what is in it, who saved it last and when; carry on or delete */
+function DraftRow({ d, x, onOpen }: { d: Derived; x: FactoryDelivery; onOpen: () => void }) {
   const act = useAct();
-  const [lines, setLines] = useState<DeliveryLine[]>([]);
-  const [note, setNote] = useState('');
+  const models = [...new Set(x.lines.map((l) => d.skuMap.get(l.sku)?.model ?? l.sku.split('-')[0]))];
+  const del = () => { if (confirm(`تمسح المسودة دي (${fmt(pcs(x.lines))} قطعة)؟`)) void act(() => repo.deleteDelivery(x.id), 'اتمسحت المسودة'); };
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-line bg-lav/50 px-3 py-2.5">
+      <FilePen className="size-4 text-muted" />
+      <span className="grid gap-0.5"><b className="text-sm">{fmt(pcs(x.lines))} قطعة · {fmt(x.lines.length)} صنف <span className="font-mono font-normal text-muted">({models.slice(0, 4).join('، ')}{models.length > 4 ? '…' : ''})</span></b>
+        <span className="text-xs text-muted">آخر حفظ {dmy(cairoDay(x.at))} · {timeCairo(x.at)} · {x.by}{x.note ? ` · ${x.note}` : ''}</span></span>
+      <span className="ms-auto flex gap-2">
+        <Button size="sm" variant="primary" onClick={onOpen}><FilePen className="size-4" /> كمّل</Button>
+        <Button size="sm" variant="ghost" aria-label="امسح المسودة" onClick={del}><Trash2 className="size-4" /></Button>
+      </span>
+    </li>
+  );
+}
+
+/**
+ * The factory writes what it sent. The newest line is on top; a number can be cleared and typed again (an empty one is
+ * not sent). What is written can be saved as a draft that anyone who sends deliveries can carry on.
+ */
+function NewDelivery({ d, draft, onClose }: { d: Derived; draft: FactoryDelivery | null; onClose: () => void }) {
+  const act = useAct();
+  // a quantity while it is typed: '' is a cleared box
+  const [lines, setLines] = useState<{ sku: string; q: number | '' }[]>(() => (draft ? draft.lines.map((l) => ({ ...l })) : []));
+  const [note, setNote] = useState(draft?.note ?? '');
+  const [draftId, setDraftId] = useState<string | null>(draft?.id ?? null);
+  const [saved, setSaved] = useState(() => JSON.stringify([draft?.lines ?? [], draft?.note ?? '']));
   const [busy, setBusy] = useState(false);
-  const total = useMemo(() => pcs(lines), [lines]);
-  const add = (sku: string, q: number) => setLines((ls) => ls.some((l) => l.sku === sku) ? ls.map((l) => (l.sku === sku ? { ...l, q: l.q + q } : l)) : [...ls, { sku, q }]);
-  const save = async () => {
+  const filled = lines.filter((l): l is DeliveryLine => typeof l.q === 'number' && l.q > 0);
+  const empty = lines.length - filled.length;
+  const total = pcs(filled);
+  const dirty = JSON.stringify([filled, note]) !== saved;
+  // an item added again goes back on top with the pieces added
+  const add = (sku: string, q: number) => setLines((ls) => { const was = ls.find((l) => l.sku === sku); return [{ sku, q: (typeof was?.q === 'number' ? was.q : 0) + q }, ...ls.filter((l) => l.sku !== sku)]; });
+  const send = async () => {
     setBusy(true);
-    const id = await act(() => repo.sendDelivery({ lines, note }), (id) => `اتبعت التوريد ${id}؛ المخزن هيستلمه`);
+    const id = await act(() => repo.sendDelivery({ lines: filled, note, draft: draftId ?? undefined }), (id) => `اتبعت التوريد ${id}؛ المخزن هيستلمه`);
     setBusy(false); if (id) onClose();
   };
+  const keep = async () => {
+    setBusy(true);
+    const id = await act(() => repo.saveDeliveryDraft({ id: draftId ?? undefined, lines: filled, note }), 'اتحفظت المسودة؛ تقدر تكمّلها من «مسودات»');
+    setBusy(false); if (id) { setDraftId(id); setSaved(JSON.stringify([filled, note])); }
+    return id;
+  };
+  // closing with unsaved lines asks first: OK keeps them as a draft, Cancel throws them away
+  const close = async () => {
+    if (dirty && filled.length && confirm('تحفظ اللي كتبته مسودة تكمّلها بعدين؟\n«OK» تتحفظ، «Cancel» تتمسح.')) { if (!(await keep())) return; }
+    onClose();
+  };
   return (
-    <Sheet wide title="توريد جديد من المصنع" onClose={onClose} footer={<Button className="w-full" disabled={busy || !total} onClick={() => void save()}><Send className="size-4" /> ابعت التوريد ({fmt(total)} قطعة)</Button>}>
+    <Sheet wide title={draft ? 'تكملة مسودة توريد' : 'توريد جديد من المصنع'} onClose={() => void close()} footer={<div className="grid gap-2">
+      {empty > 0 && <p className="text-center text-xs text-warn">فيه {fmt(empty)} صنف من غير عدد؛ اكتب العدد أو امسحه.</p>}
+      <div className="flex gap-2">
+        <Button className="flex-1" variant="primary" disabled={busy || !total || empty > 0} onClick={() => void send()}><Send className="size-4" /> ابعت التوريد ({fmt(total)} قطعة)</Button>
+        <Button disabled={busy || !filled.length || !dirty} onClick={() => void keep()}><Save className="size-4" /> {draftId ? 'احفظ المسودة' : 'احفظ كمسودة'}</Button>
+      </div></div>}>
       <div className="grid gap-4">
-        <VariantPicker d={d} onAdd={add} />
+        {draft && <Alert tone="info">مسودة آخر حفظ لها {timeCairo(draft.at)} · {draft.by}. لما تبعتها بتاخد رقم وتتسجل باسمك النهارده.</Alert>}
+        <VariantPicker d={d} onAdd={add} emptyQty />
         {lines.length ? <TableWrap><table className="text-sm"><thead><tr><th className={th}>الصنف</th><th className={th}>العدد</th><th className={th} /></tr></thead>
-          <tbody>{lines.map((l) => (
-            <tr key={l.sku}><td className={td}>{skuLabel(d.skuMap, l.sku)}</td>
-              <td className={td}><input type="number" min={1} value={l.q} aria-label="العدد" className="w-20 text-center" onChange={(e) => { const q = Math.max(1, Math.floor(+e.target.value || 1)); setLines((ls) => ls.map((y) => (y.sku === l.sku ? { ...y, q } : y))); }} /></td>
+          <tbody>{lines.map((l, i) => (
+            <tr key={l.sku} className={i === 0 ? 'bg-accent-soft/40' : ''}><td className={td}>{skuLabel(d.skuMap, l.sku)}</td>
+              <td className={td}><input type="number" min={1} inputMode="numeric" value={l.q} placeholder="العدد" aria-label="العدد" className={cn('w-20 text-center', l.q === '' && 'border-warn')}
+                onChange={(e) => { const v = e.target.value.trim(); const q: number | '' = v === '' ? '' : Math.max(0, Math.floor(+v || 0)) || ''; setLines((ls) => ls.map((y) => (y.sku === l.sku ? { ...y, q } : y))); }} /></td>
               <td className={td}><Button size="sm" variant="ghost" aria-label="حذف" onClick={() => setLines((ls) => ls.filter((y) => y.sku !== l.sku))}><Trash2 className="size-4" /></Button></td></tr>))}</tbody></table></TableWrap>
-          : <Empty>اختار الموديل واللون والمقاس والعدد ودوس إضافة.</Empty>}
+          : <Empty>اختار الموديل واللون والمقاس واكتب العدد ودوس إضافة.</Empty>}
         <Field label="ملاحظة (اختياري)"><textarea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="رقم الإذن، اسم السواق…" /></Field>
       </div>
     </Sheet>
