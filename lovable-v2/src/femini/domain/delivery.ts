@@ -54,3 +54,33 @@ export function deliveryNumbers(all: FactoryDelivery[]): Map<string, number> {
 /** the number of the next delivery: after every number in use (and after the old ones without one) */
 export const nextDeliveryNo = (all: FactoryDelivery[]) => Math.max(0, ...deliveryNumbers(all).values()) + 1;
 export const deliveryLabel = (n: number | undefined) => (n ? `#${String(n).padStart(3, '0')}` : '');
+
+/**
+ * What a set of deliveries adds up to (the cards of the deliveries page): pieces sent, of them still waiting to be
+ * received, received into the stock, and the difference on the answered ones (missing: came fewer or not at all; extra).
+ */
+export function deliveryStats(list: FactoryDelivery[]) {
+  let sent = 0, waiting = 0, waitingN = 0, got = 0, answeredSent = 0, missing = 0, extra = 0, diffN = 0;
+  for (const x of list) {
+    sent += pcs(x.lines);
+    if (x.status === 'sent') { waiting += pcs(x.lines); waitingN++; continue; }
+    got += pcs(x.recv?.lines ?? []); answeredSent += pcs(x.lines);
+    const diff = deliveryDiff(x.lines, x.recv?.lines ?? []);
+    if (diff.length) diffN++;
+    for (const f of diff) { if (f.got < f.sent) missing += f.sent - f.got; else extra += f.got - f.sent; }
+  }
+  return { n: list.length, sent, waiting, waitingN, got, answeredSent, missing, extra, diffN };
+}
+
+/** every item of a set of deliveries: sent, received (answered only) and the difference (got − sent, answered only) */
+export function deliveryPieceRows(list: FactoryDelivery[]): { sku: string; v: { sent: number; got: number; diff: number } }[] {
+  const m = new Map<string, { sent: number; got: number; diff: number }>();
+  const at = (sku: string) => m.get(sku) ?? m.set(sku, { sent: 0, got: 0, diff: 0 }).get(sku)!;
+  for (const x of list) {
+    for (const l of x.lines) at(l.sku).sent += l.q;
+    if (x.status === 'sent') continue;
+    for (const l of x.recv?.lines ?? []) at(l.sku).got += l.q;
+    for (const f of deliveryDiff(x.lines, x.recv?.lines ?? [])) at(f.sku).diff += f.got - f.sent;
+  }
+  return [...m].map(([sku, v]) => ({ sku, v }));
+}
