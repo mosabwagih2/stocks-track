@@ -16,8 +16,21 @@ const csrf = () => boot?.csrf ?? '';
 async function send<T>(path: string, init: RequestInit): Promise<T> {
   const r = await fetch(path, { credentials: 'same-origin', ...init, headers: { 'X-CSRF-Token': csrf(), ...(init.headers ?? {}) } });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok || data.ok === false) throw new Error(String(data.message ?? 'السيرفر رفض الطلب.'));
+  if (!r.ok || data.ok === false) throw new Error(String(data.message ?? `السيرفر رفض الطلب (${r.status}).`));
   return data as T;
+}
+/** a backup holds its photos (often 15 MB and more): it goes up in parts small enough for any server's upload limit */
+const PART = 1024 * 1024;
+async function sendParts(f: File, onStep: (i: number, n: number) => void): Promise<{ upload: string; n: number }> {
+  const upload = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const n = Math.max(1, Math.ceil(f.size / PART));
+  for (let i = 0; i < n; i++) {
+    onStep(i, n);
+    const fd = new FormData(); fd.append('token', upload); fd.append('i', String(i)); fd.append('n', String(n)); fd.append('part', f.slice(i * PART, (i + 1) * PART), 'part');
+    let tries = 0;
+    for (;;) { try { await send('/api/admin/restore/part', { method: 'POST', body: fd }); break; } catch (e) { if (++tries >= 3) throw e; await new Promise((r) => setTimeout(r, 1500 * tries)); } }
+  }
+  return { upload, n };
 }
 const when = (ms: number | null) => (ms ? new Intl.DateTimeFormat('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Cairo' }).format(new Date(ms)) : '—');
 
@@ -26,10 +39,16 @@ export function RestoreCard() {
   const [step, setStep] = useState(0); const [word, setWord] = useState(''); const [busy, setBusy] = useState(''); const [err, setErr] = useState('');
   const [points, setPoints] = useState<Point[] | null>(null); const [undo, setUndo] = useState<string | null>(null); const [undoWord, setUndoWord] = useState('');
   useEffect(() => { send<{ points: Point[] }>('/api/admin/restore/points', { method: 'GET' }).then((x) => setPoints(x.points), () => setPoints([])); }, []);
-  const form = (mode: 'check' | 'run') => { const fd = new FormData(); fd.append('backup', file!, file!.name); fd.append('mode', mode); if (mode === 'run') fd.append('confirm', word.trim()); return fd; };
+  // the file is on the server once (in parts); checking and restoring both read it there
+  const [up, setUp] = useState<{ upload: string; n: number } | null>(null);
+  const form = (mode: 'check' | 'run', u = up!, name = file!.name) => { const fd = new FormData(); fd.append('upload', u.upload); fd.append('n', String(u.n)); fd.append('name', name); fd.append('mode', mode); if (mode === 'run') fd.append('confirm', word.trim()); return fd; };
   const check = async (f: File) => {
-    setFile(f); setSum(null); setStep(0); setWord(''); setErr(''); setBusy('بفحص الملف…');
-    try { const fd = new FormData(); fd.append('backup', f, f.name); fd.append('mode', 'check'); setSum((await send<{ summary: Summary }>('/api/admin/restore', { method: 'POST', body: fd })).summary); }
+    setFile(f); setSum(null); setStep(0); setWord(''); setErr(''); setUp(null); setBusy('برفع الملف…');
+    try {
+      const u = await sendParts(f, (i, n) => setBusy(`برفع الملف… ${Math.round((i / n) * 100)}% (${(f.size / 1048576).toFixed(1)} MB)`));
+      setUp(u); setBusy('بفحص الملف…');
+      setSum((await send<{ summary: Summary }>('/api/admin/restore', { method: 'POST', body: form('check', u, f.name) })).summary);
+    }
     catch (e) { setErr((e as Error).message); } finally { setBusy(''); }
   };
   const run = async () => {

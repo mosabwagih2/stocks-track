@@ -59,6 +59,7 @@ try {
     $router->add('GET',  '/api/files',             [FilesController::class, 'index']);
     $router->add('GET',  '/api/files/{id}',        [FilesController::class, 'download']);
     $router->add('POST', '/api/admin/restore',     [RestoreController::class, 'restore']);
+    $router->add('POST', '/api/admin/restore/part', [RestoreController::class, 'part']);
     $router->add('GET',  '/api/admin/restore/points', [RestoreController::class, 'points']);
     $router->add('POST', '/api/admin/restore/undo', [RestoreController::class, 'undo']);
     $router->add('GET',  '/api/admin/restore/points/{name}', [RestoreController::class, 'download']);
