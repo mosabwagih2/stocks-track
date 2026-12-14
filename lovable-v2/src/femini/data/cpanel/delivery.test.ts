@@ -111,4 +111,17 @@ describe('delivery drafts', () => {
     await f.r.deleteDelivery(id);
     expect((await f.r.snapshot()).deliveryDrafts).toEqual([]);
   });
+
+  it('a form saving again and again (or saving, then closing) keeps one draft under the name it chose', async () => {
+    const f = as(boot(), FACTORY); await f.r.snapshot();
+    const name = `FD-${T}-dtest1`;
+    await Promise.all([f.r.saveDeliveryDraft({ id: name, lines: [{ sku: skus[0], q: 1 }] }), f.r.saveDeliveryDraft({ id: name, lines: [{ sku: skus[0], q: 2 }] })]);
+    await f.r.saveDeliveryDraft({ id: name, lines: [{ sku: skus[0], q: 3 }] });
+    let s = await f.r.snapshot();
+    expect(s.deliveryDrafts).toMatchObject([{ id: name, lines: [{ sku: skus[0], q: 3 }] }]);
+    const g = as(f.srv.bootNow(), FACTORY); s = await g.r.snapshot();
+    expect(s.deliveryDrafts.map((x) => x.id)).toEqual([name]);   // one draft on the server too
+    await g.r.sendDelivery({ lines: [{ sku: skus[0], q: 3 }], draft: name });
+    s = await g.r.snapshot(); expect(s.deliveryDrafts).toEqual([]); expect(s.deliveries.map((x) => x.id)).toEqual([name]);
+  });
 });

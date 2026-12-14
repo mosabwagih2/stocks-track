@@ -338,12 +338,13 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const lines = deliveryLines(raw);
       const at = new Date().toISOString(); const day = cairoToday();
       S.fdel ??= [];
-      if (id) {
-        const x = S.fdel.find((d) => d.id === id);
-        if (x?.status !== 'draft') fail('المسودة دي اتبعتت أو اتمسحت؛ حدّث الصفحة.');
-        Object.assign(x!, { at, by: actor(), lines, note: (note ?? '').trim().slice(0, 500) }); save(); return x!.id;
+      const x = id ? S.fdel.find((d) => d.id === id) : undefined;
+      if (x) {
+        if (x.status !== 'draft') fail('المسودة دي اتبعتت أو اتمسحت؛ حدّث الصفحة.');
+        Object.assign(x, { at, by: actor(), lines, note: (note ?? '').trim().slice(0, 500) }); save(); return x.id;
       }
-      const nid = newDeliveryId(day);
+      // the form names its draft when it opens, so saving twice (or saving, then closing) never makes two drafts
+      const nid = id && /^FD-[\w-]{3,60}$/.test(id) ? id : newDeliveryId(day);
       S.fdel.push({ id: nid, day, at, by: actor(), lines, note: (note ?? '').trim().slice(0, 500), status: 'draft', notes: [] });
       save(); return nid;
     },

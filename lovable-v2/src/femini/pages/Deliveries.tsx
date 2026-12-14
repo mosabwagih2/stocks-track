@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { FilePen, FileSpreadsheet, MessageSquare, Save, Search, PackageCheck, PackageX, PackageOpen, Plus, Send, Trash2 } from 'lucide-react';
 import { useAct, useDerived, type Derived } from '@/femini/hooks/data';
 import { repo, serverEdition } from '@/femini/data';
@@ -218,7 +218,11 @@ function NewDelivery({ d, draft, onClose }: { d: Derived; draft: FactoryDelivery
   // a quantity while it is typed: '' is a cleared box
   const [lines, setLines] = useState<{ sku: string; q: number | '' }[]>(() => (draft ? draft.lines.map((l) => ({ ...l })) : []));
   const [note, setNote] = useState(draft?.note ?? '');
-  const [draftId, setDraftId] = useState<string | null>(draft?.id ?? null);
+  // the draft's name is fixed when the form opens: every save of this form updates the same draft
+  const [draftId] = useState(() => draft?.id ?? `FD-${d.today}-d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`);
+  const [stored, setStoredState] = useState(!!draft); const storedRef = useRef(!!draft);
+  const setStored = (v: boolean) => { storedRef.current = v; setStoredState(v); };
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
   const [saved, setSaved] = useState(() => JSON.stringify([draft?.lines ?? [], draft?.note ?? '']));
   const [busy, setBusy] = useState(false);
   const filled = lines.filter((l): l is DeliveryLine => typeof l.q === 'number' && l.q > 0);
@@ -229,18 +233,25 @@ function NewDelivery({ d, draft, onClose }: { d: Derived; draft: FactoryDelivery
   const add = (sku: string, q: number) => setLines((ls) => { const was = ls.find((l) => l.sku === sku); return [{ sku, q: (typeof was?.q === 'number' ? was.q : 0) + q }, ...ls.filter((l) => l.sku !== sku)]; });
   const send = async () => {
     setBusy(true);
-    const id = await act(() => repo.sendDelivery({ lines: filled, note, draft: draftId ?? undefined }), (id) => `اتبعت التوريد ${id}؛ المخزن هيستلمه`);
+    await saving.current;
+    const id = await act(() => repo.sendDelivery({ lines: filled, note, draft: storedRef.current ? draftId : undefined }), (id) => `اتبعت التوريد ${id}؛ المخزن هيستلمه`);
     setBusy(false); if (id) onClose();
   };
-  const keep = async () => {
-    setBusy(true);
-    const id = await act(() => repo.saveDeliveryDraft({ id: draftId ?? undefined, lines: filled, note }), 'اتحفظت المسودة؛ تقدر تكمّلها من «مسودات»');
-    setBusy(false); if (id) { setDraftId(id); setSaved(JSON.stringify([filled, note])); }
-    return id;
+  // saves run one after the other (a second click waits for the first), always on the same draft
+  const keep = () => {
+    const snap = JSON.stringify([filled, note]); const body = { id: draftId, lines: filled, note };
+    const run = saving.current.then(async () => {
+      setBusy(true);
+      const id = await act(() => repo.saveDeliveryDraft(body), 'اتحفظت المسودة؛ تقدر تكمّلها من «مسودات»');
+      setBusy(false); if (id) { setStored(true); setSaved(snap); }
+      return id;
+    });
+    saving.current = run; return run;
   };
-  // closing with unsaved lines asks first: OK keeps them as a draft, Cancel throws them away
+  // closing keeps what was written as a draft, without asking
   const close = async () => {
-    if (dirty && filled.length && confirm('تحفظ اللي كتبته مسودة تكمّلها بعدين؟\n«OK» تتحفظ، «Cancel» تتمسح.')) { if (!(await keep())) return; }
+    await saving.current;
+    if (dirty && filled.length && !(await keep())) return;   // not saved: the form stays open with its lines
     onClose();
   };
   return (
@@ -248,7 +259,7 @@ function NewDelivery({ d, draft, onClose }: { d: Derived; draft: FactoryDelivery
       {empty > 0 && <p className="text-center text-xs text-warn">فيه {fmt(empty)} صنف من غير عدد؛ اكتب العدد أو امسحه.</p>}
       <div className="flex gap-2">
         <Button className="flex-1" variant="primary" disabled={busy || !total || empty > 0} onClick={() => void send()}><Send className="size-4" /> ابعت التوريد ({fmt(total)} قطعة)</Button>
-        <Button disabled={busy || !filled.length || !dirty} onClick={() => void keep()}><Save className="size-4" /> {draftId ? 'احفظ المسودة' : 'احفظ كمسودة'}</Button>
+        <Button disabled={busy || !filled.length || !dirty} onClick={() => void keep()}><Save className="size-4" /> {stored ? 'احفظ المسودة' : 'احفظ كمسودة'}</Button>
       </div></div>}>
       <div className="grid gap-4">
         {draft && <Alert tone="info">مسودة آخر حفظ لها {timeCairo(draft.at)} · {draft.by}. لما تبعتها بتاخد رقم وتتسجل باسمك النهارده.</Alert>}
