@@ -160,6 +160,14 @@ export function createMemoryRepo(backend?: Backend): Repo {
   };
   const agg = (lines: string[]) => { const a: Record<string, number> = {}; for (const s of lines) a[s] = (a[s] ?? 0) + 1; return a; };
   const allSkus = () => baseSkus.concat(S.cat.skus);
+  /** a delivery's lines: whole positive numbers, one line an item, catalog items only */
+  const deliveryLines = (raw: { sku: string; q: number }[]) => {
+    const lines = pieces(raw.map((l) => ({ sku: l.sku, qty: l.q }))).filter((l) => l.qty > 0).map((l) => ({ sku: l.sku, q: l.qty }));
+    if (!lines.length) fail('اكتب القطع اللي اتبعتت.');
+    const known = new Set(allSkus().filter((k) => !S.cat.archived[k.id]).map((k) => k.id)); if (lines.some((l) => !known.has(l.sku))) fail('في صنف مش موجود.');
+    return lines;
+  };
+  const newDeliveryId = (day: string) => { const n = (S.fdel ?? []).filter((x) => x.day === day).length + 1; let id = `FD-${day}-${n}`; while ((S.fdel ?? []).some((x) => x.id === id)) id = `${id}b`; return id; };
   const modelOf = (s: string) => allSkus().find((k) => k.id === s)?.model ?? '';
   const colorCode = (ar: string): string => {
     const f = seed.colors.find((c) => c.ar === ar) ?? S.cat.colors.find((c) => c.ar === ar); if (f) return f.code;
@@ -226,7 +234,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const colors = [...seed.colors, ...S.cat.colors];
       // copies, so React Query's structural sharing can see in-place edits of the demo state
       const c = structuredClone({ drafts: S.drafts ?? [], shops: S.shops ?? [], pickups: S.pickups, orders: S.orders, supplies: S.supplies, supplyLog: S.log, docs: S.docs, moves: S.moves.slice().reverse() });
-      const snap: Snapshot = { today: cairoToday(), models, archivedModels, skus, archivedSkus, archivedSkuBy, balances: bal(), ...c, colors, sizes, files: structuredClone(S.files ?? []), archivedPickups: structuredClone(S.archivedPickups ?? []), archivedDrafts: structuredClone(S.archivedDrafts ?? []), holds: structuredClone(S.holds ?? []), settles: (S.settles ?? []).map((x) => supplyOnly(structuredClone(x))), recipes: structuredClone(S.recipes ?? []), mkposts: structuredClone(S.mkposts ?? []), mfg: structuredClone(S.mfg ?? []), deliveries: structuredClone(S.fdel ?? []), plan: { cover: S.plan?.cover ?? COVER_DEFAULT, target: S.plan?.target ?? TARGET_DEFAULT, lv: { ...(S.levels ?? LEVELS_DEFAULT) } }, closes: structuredClone(S.closes ?? []), autoClose: S.autoClose ?? true, lastBackup: S.lastBackup ?? null, costs: structuredClone(S.costs??{}), ...(backend ? { lock: S.lock ?? '' } : {}) };
+      const snap: Snapshot = { today: cairoToday(), models, archivedModels, skus, archivedSkus, archivedSkuBy, balances: bal(), ...c, colors, sizes, files: structuredClone(S.files ?? []), archivedPickups: structuredClone(S.archivedPickups ?? []), archivedDrafts: structuredClone(S.archivedDrafts ?? []), holds: structuredClone(S.holds ?? []), settles: (S.settles ?? []).map((x) => supplyOnly(structuredClone(x))), recipes: structuredClone(S.recipes ?? []), mkposts: structuredClone(S.mkposts ?? []), mfg: structuredClone(S.mfg ?? []), deliveries: structuredClone((S.fdel ?? []).filter((x) => x.status !== 'draft')), deliveryDrafts: structuredClone((S.fdel ?? []).filter((x) => x.status === 'draft')).sort((a, b) => b.at.localeCompare(a.at)), plan: { cover: S.plan?.cover ?? COVER_DEFAULT, target: S.plan?.target ?? TARGET_DEFAULT, lv: { ...(S.levels ?? LEVELS_DEFAULT) } }, closes: structuredClone(S.closes ?? []), autoClose: S.autoClose ?? true, lastBackup: S.lastBackup ?? null, costs: structuredClone(S.costs??{}), ...(backend ? { lock: S.lock ?? '' } : {}) };
       cached = { stamp: at, today: snap.today, snap }; return snap;
     },
     async importPickup(i) {
@@ -304,23 +312,46 @@ export function createMemoryRepo(backend?: Backend): Repo {
      * zero and no other day changes) and the document is marked reversed; it stays in the ledger. Needs that day open, and the
      * pieces still in stock (a piece already shipped or moved on cannot be taken back).
      */
-    /** The factory writes what it sent (توريدات المصنع); nothing moves until the warehouse receives it. */
-    async sendDelivery({ lines: raw, note }) {
+    /**
+     * The factory writes what it sent (توريدات المصنع); nothing moves until the warehouse receives it. From a draft (`draft`),
+     * the draft itself becomes the delivery: it gets its number, today's day and the sender's name.
+     */
+    async sendDelivery({ lines: raw, note, draft }) {
       guard();
-      const lines = pieces(raw.map((l) => ({ sku: l.sku, qty: l.q }))).filter((l) => l.qty > 0).map((l) => ({ sku: l.sku, q: l.qty }));
-      if (!lines.length) fail('اكتب القطع اللي اتبعتت.');
-      const known = new Set(allSkus().filter((k) => !S.cat.archived[k.id]).map((k) => k.id)); if (lines.some((l) => !known.has(l.sku))) fail('في صنف مش موجود.');
+      const lines = deliveryLines(raw);
       const at = new Date().toISOString(); const day = cairoToday();
-      S.fdel ??= []; const n = S.fdel.filter((x) => x.day === day).length + 1;
-      let id = `FD-${day}-${n}`; while (S.fdel.some((x) => x.id === id)) id = `${id}b`;
-      S.fdel.push({ id, no: nextDeliveryNo(S.fdel), day, at, by: actor(), lines, note: (note ?? '').trim().slice(0, 500), status: 'sent', notes: [] });
+      S.fdel ??= [];
+      const was = draft ? S.fdel.find((x) => x.id === draft) : undefined;
+      if (draft && was?.status !== 'draft') fail('المسودة دي اتبعتت أو اتمسحت؛ حدّث الصفحة.');
+      const no = nextDeliveryNo(S.fdel);
+      if (was) { Object.assign(was, { no, day, at, by: actor(), lines, note: (note ?? '').trim().slice(0, 500), status: 'sent', notes: [] }); save(); return was.id; }
+      const id = newDeliveryId(day);
+      S.fdel.push({ id, no, day, at, by: actor(), lines, note: (note ?? '').trim().slice(0, 500), status: 'sent', notes: [] });
       save(); return id;
+    },
+    /**
+     * Saves what the factory wrote so far as a draft (no number, nothing counts, the warehouse is not told), for anyone who
+     * sends deliveries to carry on later. Saving again over the same draft (`id`) replaces it.
+     */
+    async saveDeliveryDraft({ id, lines: raw, note }) {
+      guard();
+      const lines = deliveryLines(raw);
+      const at = new Date().toISOString(); const day = cairoToday();
+      S.fdel ??= [];
+      if (id) {
+        const x = S.fdel.find((d) => d.id === id);
+        if (x?.status !== 'draft') fail('المسودة دي اتبعتت أو اتمسحت؛ حدّث الصفحة.');
+        Object.assign(x!, { at, by: actor(), lines, note: (note ?? '').trim().slice(0, 500) }); save(); return x!.id;
+      }
+      const nid = newDeliveryId(day);
+      S.fdel.push({ id: nid, day, at, by: actor(), lines, note: (note ?? '').trim().slice(0, 500), status: 'draft', notes: [] });
+      save(); return nid;
     },
     /** The factory takes back a delivery it wrote by mistake, while the warehouse has not answered it. */
     async deleteDelivery(id) {
       guard();
       const x = (S.fdel ?? []).find((d) => d.id === id); if (!x) fail('التوريد ده مش موجود.');
-      if (x!.status !== 'sent') fail('المخزن استلم التوريد ده؛ ما ينفعش يتشال.');
+      if (x!.status !== 'sent' && x!.status !== 'draft') fail('المخزن استلم التوريد ده؛ ما ينفعش يتشال.');
       S.fdel = (S.fdel ?? []).filter((d) => d.id !== id); save();
     },
     /**

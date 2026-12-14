@@ -3,7 +3,8 @@
  * answers one: received all of it, part of it (the pieces counted), or none. Only a received one moves stock (an RCV
  * document, «استلام <id>»). Both sides write notes under each delivery, and its colour says where it stands.
  */
-export type DeliveryStatus = 'sent' | 'full' | 'partial' | 'none';
+/** «draft»: being written by the factory, not sent yet (no number, the warehouse does not see it as waiting, nothing counts) */
+export type DeliveryStatus = 'sent' | 'full' | 'partial' | 'none' | 'draft';
 export interface DeliveryLine { sku: string; q: number }
 export interface DeliveryNote { at: string; by: string; text: string }
 export interface FactoryDelivery {
@@ -15,8 +16,8 @@ export interface FactoryDelivery {
   notes: DeliveryNote[];
 }
 
-export const DELIVERY_AR: Record<DeliveryStatus, string> = { sent: 'مستني الاستلام', full: 'اتستلم كله', partial: 'اتستلم مع تعديل', none: 'ما اتستلمش' };
-export const DELIVERY_TONE: Record<DeliveryStatus, 'info' | 'good' | 'warn' | 'crit'> = { sent: 'info', full: 'good', partial: 'warn', none: 'crit' };
+export const DELIVERY_AR: Record<DeliveryStatus, string> = { sent: 'مستني الاستلام', full: 'اتستلم كله', partial: 'اتستلم مع تعديل', none: 'ما اتستلمش', draft: 'مسودة' };
+export const DELIVERY_TONE: Record<DeliveryStatus, 'info' | 'good' | 'warn' | 'crit'> = { sent: 'info', full: 'good', partial: 'warn', none: 'crit', draft: 'info' };
 
 export const pcs = (ls: DeliveryLine[]) => ls.reduce((a, l) => a + l.q, 0);
 
@@ -47,7 +48,8 @@ export function deliveryDiff(sent: DeliveryLine[], got: DeliveryLine[]): { sku: 
 }
 
 /** Every delivery's number: its own, or for those written before numbers, their place by the time they were written. */
-export function deliveryNumbers(all: FactoryDelivery[]): Map<string, number> {
+export function deliveryNumbers(every: FactoryDelivery[]): Map<string, number> {
+  const all = every.filter((d) => d.status !== 'draft');   // a draft has no number until it is sent
   const old = all.filter((d) => !d.no).sort((a, b) => a.at.localeCompare(b.at));
   return new Map([...old.map((d, i) => [d.id, i + 1] as const), ...all.filter((d) => d.no).map((d) => [d.id, d.no!] as const)]);
 }
@@ -73,14 +75,16 @@ export function deliveryStats(list: FactoryDelivery[]) {
 }
 
 /** every item of a set of deliveries: sent, received (answered only) and the difference (got − sent, answered only) */
-export function deliveryPieceRows(list: FactoryDelivery[]): { sku: string; v: { sent: number; got: number; diff: number } }[] {
-  const m = new Map<string, { sent: number; got: number; diff: number }>();
-  const at = (sku: string) => m.get(sku) ?? m.set(sku, { sent: 0, got: 0, diff: 0 }).get(sku)!;
+export function deliveryPieceRows(list: FactoryDelivery[]): { sku: string; v: { sent: number; got: number; diff: number }; ids: { sent: string[]; got: string[]; diff: string[] } }[] {
+  type Row = { v: { sent: number; got: number; diff: number }; ids: { sent: string[]; got: string[]; diff: string[] } };
+  const m = new Map<string, Row>();
+  const at = (sku: string) => m.get(sku) ?? m.set(sku, { v: { sent: 0, got: 0, diff: 0 }, ids: { sent: [], got: [], diff: [] } }).get(sku)!;
+  const tag = (r: Row, k: keyof Row['ids'], id: string) => { if (!r.ids[k].includes(id)) r.ids[k].push(id); };
   for (const x of list) {
-    for (const l of x.lines) at(l.sku).sent += l.q;
+    for (const l of x.lines) { const r = at(l.sku); r.v.sent += l.q; tag(r, 'sent', x.id); }
     if (x.status === 'sent') continue;
-    for (const l of x.recv?.lines ?? []) at(l.sku).got += l.q;
-    for (const f of deliveryDiff(x.lines, x.recv?.lines ?? [])) at(f.sku).diff += f.got - f.sent;
+    for (const l of x.recv?.lines ?? []) { const r = at(l.sku); r.v.got += l.q; tag(r, 'got', x.id); }
+    for (const f of deliveryDiff(x.lines, x.recv?.lines ?? [])) { const r = at(f.sku); r.v.diff += f.got - f.sent; tag(r, 'diff', x.id); }
   }
-  return [...m].map(([sku, v]) => ({ sku, v }));
+  return [...m].map(([sku, r]) => ({ sku, ...r }));
 }

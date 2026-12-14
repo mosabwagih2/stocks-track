@@ -74,3 +74,41 @@ describe('delivery numbers and who confirms', () => {
     expect((await w.r.snapshot()).deliveries.find((x) => x.id === one)?.status).toBe('full');
   });
 });
+
+describe('delivery drafts', () => {
+  it('a draft is shared, has no number, counts nowhere, and becomes the delivery when sent', async () => {
+    const f = as(boot(), FACTORY); await f.r.snapshot();
+    const a = await f.r.sendDelivery({ lines: [{ sku: skus[0], q: 2 }] });
+    const id = await f.r.saveDeliveryDraft({ lines: [{ sku: skus[1], q: 3 }], note: 'نص الشحنة' });
+    let s = await f.r.snapshot();
+    expect(s.deliveries.map((x) => x.id)).toEqual([a]);   // not a delivery yet
+    expect(s.deliveryDrafts).toMatchObject([{ id, status: 'draft', lines: [{ sku: skus[1], q: 3 }] }]);
+    expect(s.deliveryDrafts[0].no).toBeUndefined();
+
+    // another factory user sees it on the server and carries on from where it stopped
+    const g = as(f.srv.bootNow(), { ...FACTORY, id: 'u5', name: 'محمد' });
+    s = await g.r.snapshot(); expect(s.deliveryDrafts.map((x) => x.id)).toEqual([id]);
+    await g.r.saveDeliveryDraft({ id, lines: [{ sku: skus[2], q: 1 }, { sku: skus[1], q: 3 }], note: 'نص الشحنة' });
+    const w = as(g.srv.bootNow(), SUP); await w.r.snapshot();
+    await expect(w.r.receiveDelivery({ id, kind: 'full' })).rejects.toThrow();   // a draft cannot be received
+    await expect(w.r.saveDeliveryDraft({ lines: [{ sku: skus[0], q: 1 }] })).rejects.toThrow();   // nor written by the warehouse
+
+    const g2 = as(w.srv.bootNow(), { ...FACTORY, id: 'u5', name: 'محمد' }); await g2.r.snapshot();
+    expect(await g2.r.sendDelivery({ lines: [{ sku: skus[2], q: 1 }, { sku: skus[1], q: 3 }], draft: id })).toBe(id);
+    s = await g2.r.snapshot();
+    expect(s.deliveryDrafts).toEqual([]);
+    expect(s.deliveries.find((x) => x.id === id)).toMatchObject({ status: 'sent', no: 2, by: 'محمد' });
+    await expect(g2.r.saveDeliveryDraft({ id, lines: [{ sku: skus[0], q: 1 }] })).rejects.toThrow(/اتبعتت/);   // sent: no longer a draft
+
+    const w2 = as(g2.srv.bootNow(), SUP); await w2.r.snapshot();
+    await w2.r.receiveDelivery({ id, kind: 'full' });
+    expect((await w2.r.snapshot()).balances[skus[1]]?.READY).toBe(23);
+  });
+
+  it('a draft can be deleted', async () => {
+    const f = as(boot(), FACTORY); await f.r.snapshot();
+    const id = await f.r.saveDeliveryDraft({ lines: [{ sku: skus[0], q: 1 }] });
+    await f.r.deleteDelivery(id);
+    expect((await f.r.snapshot()).deliveryDrafts).toEqual([]);
+  });
+});

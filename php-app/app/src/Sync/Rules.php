@@ -148,7 +148,7 @@ final class Rules
         if ($existing === null && $type === 'RCV' && $status === 'done' && !$this->trustActors) {
             // a receipt only answers a delivery the factory sent (the warehouse cannot add one of its own)
             $del = (string)(($doc['hdr'] ?? [])['delivery'] ?? '');
-            if ($del === '' || (!isset($this->deliveriesInPush[$del]) && Database::value("SELECT 1 FROM coll_rows WHERE coll = 'fdel' AND k = ? AND gone = 0", [$del]) === null)) {
+            if ($del === '' || (!isset($this->deliveriesInPush[$del]) && Database::value("SELECT 1 FROM coll_rows WHERE coll = 'fdel' AND k = ? AND gone = 0 AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(payload, '$.status')), '') <> 'draft'", [$del]) === null)) {
                 throw new HttpError(422, 'no_delivery', 'الاستلام لازم يكون على توريد المصنع بعته. افتح «توريدات المصنع».');
             }
         }
@@ -229,7 +229,7 @@ final class Rules
     private function checkDelivery(array $row, ?array $old): void
     {
         $status = (string)($row['status'] ?? '');
-        if (!in_array($status, ['sent', 'full', 'partial', 'none'], true)) {
+        if (!in_array($status, ['sent', 'full', 'partial', 'none', 'draft'], true)) {
             throw new HttpError(422, 'bad_delivery', 'حالة التوريد غلط.');
         }
         $lines = $row['lines'] ?? null;
@@ -250,23 +250,38 @@ final class Rules
         if ($old !== null && $row === $old) {
             // taken away (the only push that sends a row unchanged): whoever sends deliveries, only while it waits
             $this->need('fdsend');
-            if ($status !== 'sent') {
+            if ($status !== 'sent' && $status !== 'draft') {
                 throw new HttpError(409, 'immutable', 'التوريد اتستلم ومش بيتشال.');
             }
             return;
         }
-        if ($old === null) {
+        // a draft (مسودة): written by whoever sends deliveries, shared, with no number and no answer, until it is sent; then it
+        // becomes a new delivery (its number checked, the warehouse told)
+        $sending = $old !== null && ($old['status'] ?? '') === 'draft';
+        if ($old === null || $sending) {
             $this->need('fdsend');
-            $this->checkActorField($row['by'] ?? null, null);
-            if ($status !== 'sent') {
+            $this->checkActorField($row['by'] ?? null, $old['by'] ?? null);
+            if ($status !== 'sent' && $status !== 'draft') {
                 throw new HttpError(422, 'bad_delivery', 'التوريد الجديد لازم يبدأ «مستني الاستلام».');
             }
             $no = $row['no'] ?? null;
-            if ($no !== null && (!is_int($no) || $no < 1 || Database::value("SELECT 1 FROM coll_rows WHERE coll = 'fdel' AND gone = 0 AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.no')) = ?", [(string)$no]) !== null)) {
+            if ($status === 'draft') {
+                if ($no !== null || isset($row['recv'])) {
+                    throw new HttpError(422, 'bad_delivery', 'المسودة ما لهاش رقم ولا استلام.');
+                }
+                return;
+            }
+            if ($no !== null && (!is_int($no) || $no < 1 || Database::value("SELECT 1 FROM coll_rows WHERE coll = 'fdel' AND gone = 0 AND k <> ? AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.no')) = ?", [(string)($row['id'] ?? ''), (string)$no]) !== null)) {
                 throw new HttpError(409, 'stale', 'رقم التوريد اتاخد؛ اتحدّث البيانات وابعته تاني.');
+            }
+            if (isset($row['recv'])) {
+                throw new HttpError(422, 'bad_delivery', 'التوريد الجديد لسه ما اتستلمش.');
             }
             $this->deliveryEvents[] = ['new', $row, null];
             return;
+        }
+        if ($status === 'draft') {
+            throw new HttpError(409, 'immutable', 'التوريد اتبعت؛ ما يرجعش مسودة.');
         }
         $core = static fn(array $r): string => Collections::encode([$r['id'] ?? null, $r['no'] ?? null, $r['by'] ?? null, $r['day'] ?? null, $r['lines'] ?? null, $r['note'] ?? null]);
         if ($core($old) !== $core($row)) {
