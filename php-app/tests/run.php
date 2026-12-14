@@ -866,5 +866,34 @@ ok('the warehouse (role pack, «swap») can swap a size', $s === 200, $j);
 ok('but not more than the size holds', $s === 422 && ($j['error'] ?? '') === 'negative_stock', $j);
 $noSwap = ['id' => 'u', 'name' => 'x', 'role' => 'pack', 'perms' => ['scan', 'returns']];
 ok('without «swap» or «count» the swap is not allowed', !\Femini\Auth\Permissions::can($noSwap, 'swap') && \Femini\Auth\Permissions::can(['perms' => ['count']], 'swap'));
+// ================= a backup bigger than the server's upload limit goes up in parts (a real one holds ~15 MB of photos)
+$bk = ['app' => 'femini-stock', 'v' => 3, 'at' => 1797282263964, 'source' => 'test', 'rev' => 1,
+    'state' => Femini\Sync\Snapshot::build(['id' => $adminId, 'name' => 'المدير', 'perms' => ['*']])['state'], 'photos' => (object)[], 'files' => [],
+    'pad' => str_repeat('x', 3 * 1048576)];   // over PHP's default 2 MB upload limit
+$movesBefore = (int)Database::value('SELECT COUNT(*) FROM moves');
+$raw = json_encode($bk, JSON_UNESCAPED_UNICODE); unset($bk);
+$partsDir = sys_get_temp_dir() . '/femini-parts-' . bin2hex(random_bytes(4)); @mkdir($partsDir);
+$tok = bin2hex(random_bytes(16)); $chunks = str_split($raw, 1048576); $nParts = count($chunks);
+$sent = true;
+foreach ($chunks as $i => $c) {
+    file_put_contents("$partsDir/$i", $c);
+    [$s, $j] = $admin->call('POST', '/api/admin/restore/part', null, ['token' => $tok, 'i' => (string)$i, 'n' => (string)$nParts, 'part' => new CURLFile("$partsDir/$i", 'application/octet-stream', 'part')]);
+    $sent = $sent && $s === 200;
+}
+ok("a backup of " . round(strlen($raw) / 1048576, 1) . " MB goes up in $nParts parts", $sent && $nParts >= 3, $j ?? null);
+[$s] = $sup->call('POST', '/api/admin/restore/part', null, ['token' => $tok, 'i' => '0', 'n' => (string)$nParts, 'part' => new CURLFile("$partsDir/0", 'application/octet-stream', 'part')]);
+ok('only the admin sends backup parts (403)', $s === 403, $s);
+[$s, $j] = $admin->call('POST', '/api/admin/restore/part', null, ['token' => '../../x', 'i' => '0', 'n' => '1', 'part' => new CURLFile("$partsDir/0", 'application/octet-stream', 'part')]);
+ok('a bad upload name is refused (422)', $s === 422, $j);
+[$s, $j] = $admin->call('POST', '/api/admin/restore', null, ['upload' => $tok, 'n' => (string)($nParts + 1), 'mode' => 'check']);
+ok('a missing part is said out loud (422)', $s === 422 && ($j['error'] ?? '') === 'missing_part', $j);
+[$s, $j] = $admin->call('POST', '/api/admin/restore', null, ['upload' => $tok, 'n' => (string)$nParts, 'name' => 'big.json', 'mode' => 'check']);
+ok('the parts are checked as one backup', $s === 200 && ($j['summary']['moves'] ?? -1) === $movesBefore, $j['summary'] ?? $j);
+[$s, $j] = $admin->call('POST', '/api/admin/restore', null, ['upload' => $tok, 'n' => (string)$nParts, 'name' => 'big.json', 'mode' => 'run', 'confirm' => 'استرجاع']);
+ok('and restored from the same upload', $s === 200 && str_starts_with((string)($j['safety'] ?? ''), 'before-') && (int)Database::value('SELECT COUNT(*) FROM moves') === $movesBefore, $j);
+[$s, $j] = $admin->call('POST', '/api/admin/restore', null, ['upload' => $tok, 'n' => (string)$nParts, 'mode' => 'check']);
+ok('the parts are removed after the restore', $s === 422 && ($j['error'] ?? '') === 'no_file', $j);
+array_map('unlink', glob("$partsDir/*") ?: []); @rmdir($partsDir);
+
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);
