@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Paperclip, Plus, RotateCcw, Search, Send } from 'lucide-react';
+import { PageHead } from '@/femini/components/PageHead';
 import { Alert, Button, Card, Empty, Field, Pill, Seg, Sheet, TableWrap, th, td } from '@/femini/components/ui';
 import { useToast } from '@/femini/components/toast';
 import { useSearchParams } from '@/femini/router';
@@ -7,6 +8,16 @@ import { useServer } from '@/femini/hooks/ops';
 import { ApiError, fmtDateTime, opsApi, uploadTicketFile, type Ticket, type TicketsData } from '@/femini/data/cpanel/ops';
 
 const ageDays = (iso: string) => Math.floor((Date.now() - Date.parse(iso)) / 864e5);
+
+/** Server edition: the tickets page (also a tab of Orders, where old links and notifications still open them) */
+export default function TicketsPage() {
+  return (
+    <>
+      <PageHead title="التذاكر" />
+      <TicketsPanel />
+    </>
+  );
+}
 
 /** Server edition: tickets on orders (a return, a shipping problem, a lost or damaged piece …), followed until closed with an outcome. */
 export function TicketsPanel() {

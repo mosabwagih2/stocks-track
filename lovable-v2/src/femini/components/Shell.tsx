@@ -4,7 +4,7 @@ import { Notifications } from '@/femini/components/Notifications';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { whenIdle } from '@/femini/components/Deferred';
-import { AlarmClock, BarChart3, Boxes, Factory, ClipboardList, FileText, Package, ReceiptText, History, Truck, ShoppingBag, Search, Settings as Cog, LayoutGrid, Menu, PanelRightClose, PanelRightOpen, UserCheck, X } from 'lucide-react';
+import { AlarmClock, BarChart3, Boxes, Factory, ClipboardList, FileText, Package, ReceiptText, History, Truck, ShoppingBag, Search, Settings as Cog, LayoutGrid, Menu, PanelRightClose, PanelRightOpen, UserCheck, LifeBuoy, X } from 'lucide-react';
 import { serverEdition } from '@/femini/data';
 import { can } from '@/femini/data/cpanel/ops';
 import { CommandPalette, openPalette } from '@/femini/components/CommandPalette';
@@ -35,19 +35,21 @@ const NAV = [
   { to: '/settings', label: 'الإعدادات', icon: Cog },
 ] as const;
 /** server edition only: pages that need the server (php-app/app/src/Ops) */
-// the decisions sit on top of Insights' summary, tickets are a tab of Orders, and the ledger a tab of Files
+// the decisions sit on top of Insights' summary, and the ledger a tab of Files
 const TEAM_NAV = { to: '/team', label: 'الحضور والفريق', icon: UserCheck } as const;
 /** open orders from an earlier pickup, with their number always in view (the same list as Today's «متأخر من أيام سابقة») */
 const LATE_NAV = { to: '/late', label: 'أوردرات متأخرة', icon: AlarmClock } as const;
 /** production orders: one a day, made by the system after the pickup; the factory's account sees only this page */
 const MFG_NAV = { to: '/mfg', label: 'التصنيع', icon: Factory } as const;
 /** who did what: every opening of the app and what was done in it (admins and the «team» permission) */
+/** tickets on orders with a problem (a return to follow, a shipping problem …) */
+const TICKETS_NAV = { to: '/tickets', label: 'التذاكر', icon: LifeBuoy } as const;
 const ACTIVITY_NAV = { to: '/activity', label: 'سجل النشاط', icon: History } as const;
 type NavItem = { to: string; label: string; icon: typeof TEAM_NAV.icon };
 /** an account that holds only the factory's permission (role «المصنع») */
 const factoryOnly = isFactoryOnly();
 const DELIVERIES_NAV = { to: '/deliveries', label: 'توريدات المصنع', icon: Truck } as const;
-const MENU: NavItem[] = factoryOnly ? [MFG_NAV, DELIVERIES_NAV] : serverEdition ? NAV.flatMap((n): NavItem[] => (n.to === '/files' ? [TEAM_NAV, n] : n.to === '/' ? [n, LATE_NAV] : n.to === '/operations' ? [n, MFG_NAV] : n.to === '/ledger' ? [n, ...(can('team') ? [ACTIVITY_NAV] : [])] : [n])) : [...NAV];
+const MENU: NavItem[] = factoryOnly ? [MFG_NAV, DELIVERIES_NAV] : serverEdition ? NAV.flatMap((n): NavItem[] => (n.to === '/files' ? [TEAM_NAV, n] : n.to === '/orders' ? [n, TICKETS_NAV] : n.to === '/' ? [n, LATE_NAV] : n.to === '/operations' ? [n, MFG_NAV] : n.to === '/ledger' ? [n, ...(can('team') ? [ACTIVITY_NAV] : [])] : [n])) : [...NAV];
 
 export default function Shell({ children }: { children: ReactNode }) {
   useEffect(() => startAccount(), []);   // the signed-in account's name is who did each operation

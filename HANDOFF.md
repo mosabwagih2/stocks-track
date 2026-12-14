@@ -152,6 +152,8 @@ there. `php-app/tests/` has the PHP test scripts (run on a server with PHP).
 | Auto deploy + migrations | `.github/workflows/check-and-deploy.yml`, `app/src/Deploy.php`, `/api/deploy/migrate`, `/api/admin/migrations` |
 | New permissions | `tickets` (all tickets), `team` (attendance report, activity log, hours) in `Auth/Permissions.php` and `ServerAccount.tsx` |
 | Local stand-in for these endpoints | `data/cpanel/fake-ops.ts` (wired in `vite.cpanel-dev.config.ts`) |
+| Customer return answered order by order | `pages/Operations.tsx` (`ReturnLines` pick, `answerPart`, `ticketPart`), `memory.ts` `reviewReturnPart`; sent-back orders become their own RTN draft (`hdr.sheetsFrom` keeps its sheets), tickets per order in `hdr.tickets` |
+| Tickets page | `/tickets` (`pages/Tickets.tsx` default export); `/orders?tab=tickets` still works for old links and notifications |
 
 ## 6. CI and deploy
 - Every push runs `.github/workflows/check-and-deploy.yml`: types, vitest, the cPanel build, `php -l`, `php tests/run.php` and
