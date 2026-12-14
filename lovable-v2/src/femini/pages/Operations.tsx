@@ -441,19 +441,6 @@ function OpForm({ d, type, draft, prefill, onDone, onBack, onOpen }: { d: Derive
     const id = await act(() => repo.submitReturn({ id: draftId, date, hdr, lines, sheets: sheetFiles, note: rnote }), 'اتبعت المرتجع لمدير المخزن يوافق عليه');
     setBusy(false); if (id) { setRnote(''); onBack(); }
   };
-  const approve = async () => {
-    setBusy(true);
-    // what the approver sees is what is confirmed: their own corrections first, then the approval (dated today)
-    const saved = await act(() => repo.saveDraft({ id: draftId, type, date, hdr: { ...hdr, review } as Record<string, unknown>, lines: lines as unknown as Record<string, unknown>[] }), 'اتحفظ');
-    const res = saved ? await act(() => repo.reviewReturn({ id: draftId!, ok: true, note: rnote }), (x) => (x ? `اتوافق على المرتجع واتأكد ${x.doc} (${fmt(x.pieces)} قطعة)` : '')) : undefined;
-    setBusy(false); if (res) onDone(res.doc);
-  };
-  const reject = async () => {
-    if (!rnote.trim()) { alert('اكتب سبب الرجوع في خانة الملاحظة عشان المخزن يعرف يعدّل إيه.'); return; }
-    setBusy(true);
-    const res = await act(() => repo.reviewReturn({ id: draftId!, ok: false, note: rnote }), 'المرتجع رجع للمخزن يعدّله');
-    setBusy(false); if (res !== undefined) { setRnote(''); onBack(); }
-  };
   // the approver's answer on some orders only: the rest of the return keeps waiting (one order with a problem doesn't hold up the others)
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const partial = isRtn && approver && review?.state === 'pending' && !!draftId;
@@ -572,11 +559,10 @@ function OpForm({ d, type, draft, prefill, onDone, onBack, onOpen }: { d: Derive
                     <p className="text-xs text-muted">الباقي بيفضل مستني موافقة. اللي يرجع للمخزن بيبقى مرتجع لوحده بالملاحظة، واللي عليه تذكرة بيفضل هنا لحد ما تقرر.</p>
                   </>}
                 </div>}
-                <Button variant="primary" className="w-full" disabled={!r.ok || busy || dayClosed(d.snap, d.today)} onClick={approve}>وافق على الكل وأكّد {fmt(total)} قطعة</Button>
-                <Button variant="danger" className="w-full" disabled={busy} onClick={reject}>رجّع الكل للمخزن يعدّل</Button>
+                {review?.state === 'rejected' && <p className="text-sm text-muted">رجع للمخزن يعدّله؛ لما يبعته تاني هتقدر توافق عليه.</p>}
               </div>
               : <Button variant="primary" className="mt-4 w-full" disabled={!r.ok || busy || dayClosed(d.snap, date)} onClick={send}>{review ? 'ابعته تاني للموافقة' : 'ابعت لمدير المخزن يوافق'} ({fmt(total)} قطعة)</Button>}
-            <Button className="mt-2 w-full" onClick={saveDraft} disabled={busy}><Save className="size-4" /> حفظ كمسودة</Button>
+            {!(isRtn && approver && review) && <Button className="mt-2 w-full" onClick={saveDraft} disabled={busy}><Save className="size-4" /> حفظ كمسودة</Button>}
           </Card>
         </div>
       </div>
