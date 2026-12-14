@@ -236,6 +236,9 @@ final class Rules
         if (!is_array($lines) || !$lines) {
             throw new HttpError(422, 'bad_delivery', 'التوريد فاضي.');
         }
+        if ($this->trustActors) {
+            return;   // a restore / import puts deliveries back as the backup holds them (received ones included)
+        }
         $notesOld = [];
         foreach ((array)($old['notes'] ?? []) as $n) {
             $notesOld[Collections::encode($n)] = true;
@@ -343,7 +346,7 @@ final class Rules
             case 'closes':
                 if (empty($row['auto'])) {
                     $this->need('close');
-                } elseif (($row['date'] ?? '') >= $this->today) {
+                } elseif (!$this->trustActors && ($row['date'] ?? '') >= $this->today) {
                     throw new HttpError(422, 'bad_close', 'القفل التلقائي لأيام فاتت بس.');
                 }
                 break;

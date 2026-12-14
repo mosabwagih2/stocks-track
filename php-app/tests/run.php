@@ -870,6 +870,10 @@ ok('without «swap» or «count» the swap is not allowed', !\Femini\Auth\Permis
 $bk = ['app' => 'femini-stock', 'v' => 3, 'at' => 1797282263964, 'source' => 'test', 'rev' => 1,
     'state' => Femini\Sync\Snapshot::build(['id' => $adminId, 'name' => 'المدير', 'perms' => ['*']])['state'], 'photos' => (object)[], 'files' => [],
     'pad' => str_repeat('x', 3 * 1048576)];   // over PHP's default 2 MB upload limit
+// deliveries in every state come back as they were (a received one is not a «new» delivery)
+$bk['state']['fdel'][] = ['id' => 'FD-RST-1', 'no' => 901, 'day' => date('Y-m-d'), 'at' => gmdate('c'), 'by' => 'المصنع', 'lines' => [['sku' => 'BR2-BLK-L', 'q' => 2]], 'note' => '', 'status' => 'full', 'notes' => [],
+    'recv' => ['at' => gmdate('c'), 'by' => 'مشرف', 'doc' => 'RCV-X', 'lines' => [['sku' => 'BR2-BLK-L', 'q' => 2]]]];
+$bk['state']['fdel'][] = ['id' => 'FD-RST-2', 'day' => date('Y-m-d'), 'at' => gmdate('c'), 'by' => 'المصنع', 'lines' => [['sku' => 'BR2-BLK-L', 'q' => 1]], 'note' => '', 'status' => 'draft', 'notes' => []];
 $movesBefore = (int)Database::value('SELECT COUNT(*) FROM moves');
 $raw = json_encode($bk, JSON_UNESCAPED_UNICODE); unset($bk);
 $partsDir = sys_get_temp_dir() . '/femini-parts-' . bin2hex(random_bytes(4)); @mkdir($partsDir);
@@ -891,6 +895,8 @@ ok('a missing part is said out loud (422)', $s === 422 && ($j['error'] ?? '') ==
 ok('the parts are checked as one backup', $s === 200 && ($j['summary']['moves'] ?? -1) === $movesBefore, $j['summary'] ?? $j);
 [$s, $j] = $admin->call('POST', '/api/admin/restore', null, ['upload' => $tok, 'n' => (string)$nParts, 'name' => 'big.json', 'mode' => 'run', 'confirm' => 'استرجاع']);
 ok('and restored from the same upload', $s === 200 && str_starts_with((string)($j['safety'] ?? ''), 'before-') && (int)Database::value('SELECT COUNT(*) FROM moves') === $movesBefore, $j);
+$fdStatus = static fn(string $k) => json_decode((string)Database::value("SELECT payload FROM coll_rows WHERE coll = 'fdel' AND k = ? AND gone = 0", [$k]), true)['status'] ?? null;
+ok('a received delivery and a draft come back as they were', $fdStatus('FD-RST-1') === 'full' && $fdStatus('FD-RST-2') === 'draft', [$fdStatus('FD-RST-1'), $fdStatus('FD-RST-2')]);
 [$s, $j] = $admin->call('POST', '/api/admin/restore', null, ['upload' => $tok, 'n' => (string)$nParts, 'mode' => 'check']);
 ok('the parts are removed after the restore', $s === 422 && ($j['error'] ?? '') === 'no_file', $j);
 array_map('unlink', glob("$partsDir/*") ?: []); @rmdir($partsDir);
