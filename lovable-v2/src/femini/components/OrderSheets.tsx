@@ -116,7 +116,7 @@ export function UploadSheet({ d, mode: m0, onClose, manualRefs, date }: { d: Der
   const [fname, setFname] = useState(''); const [err, setErr] = useState(''); const [emp, setEmp] = useState(() => localStorage.getItem('femini-last-emp') ?? '');
   const [original, setOriginal] = useState<File | null>(null);
   const [rows, setRows] = useState<ScanRow[] | null>(null);
-  const scan = useMemo<ScanMatch | null>(() => (manualRefs ? { scans: manualRefs.length, matched: manualRefs.filter((r) => !d.orderMap.get(r)?.unmapped.length), duplicates: [], already: [], unknown: [], unmapped: manualRefs.filter((r) => d.orderMap.get(r)?.unmapped.length) } : rows ? matchScans(rows, d.snap.orders) : null), [manualRefs, rows, d]);
+  const scan = useMemo<ScanMatch | null>(() => (manualRefs ? { scans: manualRefs.length, matched: manualRefs.filter((r) => !d.orderMap.get(r)?.unmapped.length), duplicates: [], already: [], unknown: [], unmapped: manualRefs.filter((r) => d.orderMap.get(r)?.unmapped.length) } : rows ? matchScans(rows, [...d.snap.orders, ...d.archivedOrders.values()]) : null), [manualRefs, rows, d]);   // orders of hidden (archived) pickups are found too, as a return finds them
   const setScan = (x: null) => setRows(x);
   const nav = useNavigate();
   // the rows are kept and matched to the catalog on every change of it: saving a missing model (the «ربط الصنف» buttons)
@@ -129,10 +129,19 @@ export function UploadSheet({ d, mode: m0, onClose, manualRefs, date }: { d: Der
   // the same sheet (by its file name) cannot go in twice, whether its pickup is live or archived
   const usedSheet = mode === 'pickup' && fname ? usedPickupSheet(fname, d.snap.pickups, d.snap.archivedPickups) : null;
   const [channel, setChannel] = useState('VENDOOR'); const [busy, setBusy] = useState(false);
-  const pcs = (refs: string[]) => refs.reduce((a, r) => a + (d.orderMap.get(r)?.lines.length ?? 0), 0);
+  const ordOf = (r: string) => d.orderMap.get(r) ?? d.archivedOrders.get(r);
+  const pcs = (refs: string[]) => refs.reduce((a, r) => a + (ordOf(r)?.lines.length ?? 0), 0);
+  // an order of a pickup archived by «بداية جديدة» was still on the shelf at that day's count: it leaves (and is taken out of
+  // the stock) on that day or after it only. A sheet dated before it would take out pieces that had left before the count.
+  const beforeCount = useMemo(() => {
+    if (!scan || manualRefs) return [] as { ref: string; from: string }[];
+    const from = new Map<string, string>();
+    for (const a of d.snap.archivedPickups) { const m = /(\d{4}-\d{2}-\d{2})/.exec(a.fresh ?? ''); if (m) for (const o of a.orders) from.set(o.ref, m[1]); }
+    return scan.matched.filter((r) => !d.orderMap.has(r) && (from.get(r) ?? '') > day).map((r) => ({ ref: r, from: from.get(r)! }));
+  }, [scan, manualRefs, d, day]);
   const neg = useMemo(() => {
     if (!scan) return [] as { sku: string; ready: number; need: number }[];
-    const a: Record<string, number> = {}; for (const r of scan.matched) for (const s of d.orderMap.get(r)?.lines ?? []) a[s] = (a[s] ?? 0) + 1;
+    const a: Record<string, number> = {}; for (const r of scan.matched) for (const s of ordOf(r)?.lines ?? []) a[s] = (a[s] ?? 0) + 1;
     return Object.keys(a).map((s) => ({ sku: s, ready: qty(d.snap.balances, s, 'READY'), need: a[s] })).filter((x) => x.ready < x.need);
   }, [scan, d]);
 
@@ -189,11 +198,12 @@ export function UploadSheet({ d, mode: m0, onClose, manualRefs, date }: { d: Der
           {scan.already.length > 0 && <Alert tone="warn">{scan.already.length} أوردر سُجّل مسبقًا{scan.already[0].by ? ` (مثلًا بواسطة ${scan.already[0].by})` : ''} ولن يُخصم مرة أخرى.</Alert>}
           {scan.unknown.length > 0 && <Alert tone="crit">أكواد غير موجودة في أي بيك أب: <span className="font-mono">{scan.unknown.slice(0, 12).join('، ')}</span>{scan.unknown.length > 12 ? ' ...' : ''}<br />ارفع البيك أب الخاص بها أولًا.</Alert>}
           {scan.unmapped.length > 0 && <Alert tone="warn"><b>{scan.unmapped.length} أوردر فيه صنف مش مربوط بالكتالوج</b>، ومش هيتشحن غير لما يتربط. اربطه من هنا:
-            <LinkLines d={d} lines={scan.unmapped.flatMap((r) => d.orderMap.get(r)?.unmapped ?? [])} /></Alert>}
+            <LinkLines d={d} lines={scan.unmapped.flatMap((r) => ordOf(r)?.unmapped ?? [])} /></Alert>}
           {neg.length > 0 && <Alert tone="crit"><b>الرصيد لا يسمح</b>. الشيت ده مش هيتسجل، لأن مفيش صنف ينفع رصيده يبقى بالسالب. عدّل المقاسات الأول (تبديل مقاس) وبعدين ارفع الشيت تاني.
             {seesShortDetail() && <ul className="mt-1 list-disc ps-5">{neg.map((x) => <li key={x.sku}>{skuLabel(d.skuMap, x.sku)}: الجاهز {x.ready} والمطلوب يخرج {x.need}</li>)}</ul>}
             <div className="mt-2 flex flex-wrap gap-2">{canSwap() && <Button size="sm" onClick={() => { onClose(); nav('/operations?op=SWP'); }}>تبديل مقاس</Button>}{canCount() && <Button size="sm" onClick={() => { onClose(); nav('/operations?op=CNT'); }}>جرد</Button>}</div></Alert>}
-          <Button variant="primary" disabled={!scan.matched.length || neg.length > 0 || !(account ?? emp).trim() || closed || busy} onClick={async () => {
+          {beforeCount.length > 0 && <Alert tone="crit"><b>{beforeCount.length} أوردر من بيك أب قديم</b> (اتأرشف مع «بداية جديدة» يوم {dmy(beforeCount[0].from)}) وتاريخ الشيت قبل الجرد، يعني قطعه خرجت قبل ما تتعدّ. غيّر تاريخ الشيت ليوم {dmy(beforeCount[0].from)} أو بعده: <span className="font-mono">{beforeCount.slice(0, 12).map((x) => x.ref).join('، ')}</span></Alert>}
+          <Button variant="primary" disabled={!scan.matched.length || neg.length > 0 || beforeCount.length > 0 || !(account ?? emp).trim() || closed || busy} onClick={async () => {
             setBusy(true); if (!account) localStorage.setItem('femini-last-emp', emp.trim());
             const r = await act(() => repo.shipOrders({ refs: scan.matched, employee: (account ?? emp).trim(), source: manualRefs ? 'تسجيل يدوي' : fname, file: manualRefs ? null : original, date: day }), (x) => `تم شحن ${x.shipped} أوردر وخصمها من المخزون`);
             setBusy(false); if (r) onClose();

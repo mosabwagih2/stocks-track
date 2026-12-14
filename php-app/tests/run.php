@@ -787,6 +787,19 @@ ok('an order that already came back keeps that mark', !array_diff(array_column($
 ok('the whole old data is kept on the server, and can be put back', in_array(true, array_map(static fn($p) => str_starts_with($p['name'], 'archive-'), $j['points'] ?? []), true), $j);
 [$s, $j] = $sup->call('POST', '/api/sync/push', ['since' => $revNow(), 'meta' => ['mid' => 999999]]);
 ok('a page opened before it reloads before it can save', $s === 409 && ($j['error'] ?? '') === 'restored', $j);
+// a scan finds an order of a hidden pickup, as a return does: whoever ships by scan (no «pickup») only marks it shipped
+$ep = json_decode((string)Database::value("SELECT v FROM meta WHERE k='epoch'"), true)['id'] ?? null;
+$pq = static fn(array $o, string $id = 'PQ') => ['p' => ['id' => $id, 'label' => 'قديم', 'date' => date('Y-m-d')], 'orders' => [array_merge(['ref' => 'Q1', 'wb' => 'WQ1', 'st' => 'open', 'lines' => ['BR2-BLK-L'], 'pk' => $id, 'sc' => null, 'bad' => []], $o)], 'by' => 'x', 'at' => 1, 'fresh' => 'fresh-' . date('Y-m-d')];
+[$s, $j] = $admin->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'coll' => ['archPk' => ['up' => [$pq([])]]]]);
+ok('(setup) a hidden pickup with an open order', $s === 200, $j);
+[$s, $j] = $packer->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'coll' => ['archPk' => ['up' => [$pq(['lines' => ['BR2-BLK-M']])]]]]);
+ok('whoever ships by scan cannot edit a hidden pickup (403)', $s === 403, $j);
+[$s, $j] = $packer->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'coll' => ['archPk' => ['up' => [$pq([], 'PQ2')]]]]);
+ok('nor add one (403)', $s === 403, $j);
+[$s, $j] = $packer->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'coll' => ['archPk' => ['up' => [$pq(['st' => 'cx'])]]]]);
+ok('nor cancel its order (403)', $s === 403, $j);
+[$s, $j] = $packer->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'coll' => ['archPk' => ['up' => [$pq(['st' => 'done', 'sc' => ['by' => 'موظف شحن', 'at' => 1, 'date' => date('Y-m-d'), 'doc' => 'SCN-Q1']])]]]]);
+ok('but ships its order', $s === 200 && json_decode((string)Database::value("SELECT payload FROM coll_rows WHERE coll = 'archPk' AND k = 'PQ'"), true)['orders'][0]['st'] === 'done', $j);
 
 // ================= Amazon / noon orders kept for good, with their history
 $amz = static fn(string $st) => ['amazon' => [
