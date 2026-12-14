@@ -317,6 +317,38 @@ final class Rules
         }
     }
 
+    /** An archived pickup changed by someone without «pickup»: only its orders' shipping (open <-> shipped, by «scan»). Mirrored in fake-server.ts. */
+    private function checkArchivedShipping(array $row, ?array $old): void
+    {
+        if ($old === null || !Permissions::can($this->user, 'scan')) {
+            $this->need('pickup');
+        }
+        $orders = static fn(array $r): array => array_values(array_map(static fn($o): array => (array)$o, (array)($r['orders'] ?? [])));
+        $rest = static function (array $r) use ($orders): string {
+            $r['orders'] = array_map(static function (array $o): array {
+                unset($o['st'], $o['sc']);
+                return $o;
+            }, $orders($r));
+            return Collections::encode($r);
+        };
+        $now = $orders($row);
+        $was = $orders($old);
+        $ok = count($now) === count($was) && $rest($row) === $rest($old);
+        foreach ($now as $i => $o) {
+            if (!$ok) {
+                break;
+            }
+            $a = (string)($was[$i]['st'] ?? 'open');
+            $b = (string)($o['st'] ?? 'open');
+            if (($a !== $b || Collections::encode($was[$i]['sc'] ?? null) !== Collections::encode($o['sc'] ?? null)) && !(in_array($a, ['open', 'done'], true) && in_array($b, ['open', 'done'], true))) {
+                $ok = false;
+            }
+        }
+        if (!$ok) {
+            throw new HttpError(403, 'forbidden', 'دورك بيسمح بشحن أوردرات البيك أب القديم بس، مش بتعديله.', ['needs' => 'pickup']);
+        }
+    }
+
     public function checkOrder(): void
     {
         if (!Permissions::canAny($this->user, ['scan', 'cancel', 'returns', 'pickup', 'receive'])) {
@@ -354,7 +386,10 @@ final class Rules
                 $this->need('ship');
                 break;
             case 'archPk':
-                $this->need('pickup');
+                // hidden (archived) pickups: «pickup» changes them; whoever ships by scan only ships an order of one (or undoes that)
+                if (!Permissions::can($this->user, 'pickup')) {
+                    $this->checkArchivedShipping($row, $old);
+                }
                 break;
             case 'holds':
                 $this->need('internal');

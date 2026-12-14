@@ -229,13 +229,24 @@ function checkDoc(doc: Row, existing: Row | null, x: { need: (p: string) => void
   x.need(perm); if (status === 'done') x.openDay(String(doc.date ?? ''));
 }
 
+/** without «pickup», an archived pickup changes only by shipping an order of it (open <-> shipped), by «scan» */
+function archivedShipping(row: Row, old: Row | null, x: { need: (p: string) => void; can: (p: string) => boolean }) {
+  if (!old || !x.can('scan')) x.need('pickup');
+  const orders = (r: Row): Row[] => (Array.isArray(r.orders) ? r.orders : []);
+  const rest = (r: Row) => JSON.stringify({ ...r, orders: orders(r).map(({ st: _s, sc: _c, ...o }: Row) => o) });
+  const now = orders(row), was = orders(old!);
+  const both = (a: unknown, b: unknown) => ['open', 'done'].includes(String(a ?? 'open')) && ['open', 'done'].includes(String(b ?? 'open'));
+  const ok = now.length === was.length && rest(row) === rest(old!) && now.every((o, i) => (String(o.st ?? 'open') === String(was[i].st ?? 'open') && JSON.stringify(o.sc ?? null) === JSON.stringify(was[i].sc ?? null)) || both(was[i].st, o.st));
+  if (!ok) throw new HttpError(403, 'forbidden', 'دورك بيسمح بشحن أوردرات البيك أب القديم بس، مش بتعديله.');
+}
+
 function checkRows(coll: string, row: Row, old: Row | null, x: { need: (p: string) => void; can: (p: string) => boolean; actorField: (b: unknown, o: unknown) => void; today: string }) {
   if (['sup_log', 'closes'].includes(coll)) x.actorField(row.by, old?.by);
   if (coll === 'sup_items') x.need('supplies');
   else if (coll === 'sup_log') { if (!['supplies', 'scan'].some(x.can)) throw new HttpError(403, 'forbidden', 'sup_log'); }
   else if (coll === 'closes') { if (!row.auto) x.need('close'); else if (String(row.date ?? '') >= x.today) throw new HttpError(422, 'bad_close', 'القفل التلقائي لأيام فاتت بس.'); }
   else if (coll === 'shops') x.need('ship');
-  else if (coll === 'archPk') x.need('pickup');
+  else if (coll === 'archPk') { if (!x.can('pickup')) archivedShipping(row, old, x); }   // Rules::checkArchivedShipping
   else if (coll === 'holds') x.need('internal');
   else if (coll === 'settles') { if (!x.can('*')) throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بالإجراء ده.'); }   // the admin's alone (Rules.php)
   // production orders: the system makes them from the browser of whoever runs the day (pickup); the factory (mfg) only moves the

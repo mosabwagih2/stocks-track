@@ -254,13 +254,21 @@ export function createMemoryRepo(backend?: Backend): Repo {
     async shipOrders({ refs, employee, source, file, date: day, ...rest }): Promise<ShipResult> {
       // `as`: internal use by redateShipment only (an admin moving a sheet to its real day keeps the original scanner)
       const as = (rest as { as?: { employee: string; redateOf: string } }).as;
-      const today = cairoToday(); const date = day ?? today; if (!as) inWindow(date); unlocked(date);
+      const today = cairoToday(); const date = day ?? today;
+      // an open order of a hidden (archived) pickup ships too, as a return finds it: it is marked in its archive, and taken out
+      // of the stock only on or after the day of the «بداية جديدة» count that archived it (it was still on the shelf then)
+      const live = new Set(S.orders.map((o) => o.ref));
+      const archived = (S.archivedPickups ?? []).flatMap((x) => x.orders.filter((o) => refs.includes(o.ref) && o.status === 'open' && !live.has(o.ref)).map((o) => ({ o, x })));
+      const counted = archived.filter(({ x }) => (/(\d{4}-\d{2}-\d{2})/.exec(x.fresh ?? '')?.[1] ?? '') > date);
+      if (counted.length) fail(`أوردرات من بيك أب قديم اتأرشف مع «بداية جديدة» بعد ${date}، قطعها اتعدّت في الجرد: ${counted.map(({ o }) => o.ref).join('، ')}`);
+      if (!as) inWindow(date); unlocked(date);
       const emp = employee.trim(); if (!emp) fail('أدخل اسم الموظف'); const scanner = as?.employee ?? emp;
-      const os = S.orders.filter((o) => refs.includes(o.ref) && o.status === 'open'); if (!os.length) fail('لا توجد أوردرات مفتوحة ضمن المحدد');
+      const os = [...S.orders.filter((o) => refs.includes(o.ref) && o.status === 'open'), ...archived.map(({ o }) => o)]; if (!os.length) fail('لا توجد أوردرات مفتوحة ضمن المحدد');
       // Pieces that are not in the catalog could never leave the stock: the order would ship with part of it uncounted.
       const bad = os.filter((o) => o.unmapped.length); if (bad.length) fail(`أوردرات فيها أصناف مش متعرّفة، صحّحها الأول: ${bad.map((o) => o.ref).join('، ')}`);
       // an order cannot leave before the day its pickup was requested
-      const early = os.filter((o) => (S.pickups.find((p) => p.id === o.pickupId)?.date ?? '') > date);
+      const pickupOf = (o: Order) => S.pickups.find((p) => p.id === o.pickupId) ?? archived.find((y) => y.o === o)?.x.pickup;
+      const early = os.filter((o) => (pickupOf(o)?.date ?? '') > date);
       if (early.length) fail(`أوردرات البيك أب بتاعها بتاريخ بعد ${date}: ${early.map((o) => o.ref).join('، ')}`);
       // a past day's sheet is stamped at midday Cairo of that day, so every report puts it on the right day
       const at = date === today ? new Date().toISOString() : new Date(`${date}T10:00:00Z`).toISOString();
