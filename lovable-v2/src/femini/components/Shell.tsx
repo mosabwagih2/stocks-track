@@ -115,6 +115,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   if (d) {
     badge['/orders'] = d.blocked.size;
     if (serverEdition && approvesReturns()) badge['/operations'] = (d.snap.drafts ?? []).filter((x) => x.type === 'RTN' && (x.hdr.review as { state?: string } | undefined)?.state === 'pending').length;   // returns waiting for approval
+    if (serverEdition && approvesReturns()) badge['/market'] = (d.snap.mkposts ?? []).filter((p) => !p.ret && p.count?.state === 'pending').length;   // Amazon / noon returns counted, waiting for approval
     badge['/late'] = d.late.length;
     if (!serverEdition || can('receive')) badge['/deliveries'] = (d.snap.deliveries ?? []).filter((x) => x.status === 'sent').length;   // deliveries waiting to be received
     if (serverEdition) badge['/mfg'] = d.snap.mfg.some((o) => o.id === mfgId(d.today) && o.status === 'new') ? 1 : 0;   // today's order, not started yet

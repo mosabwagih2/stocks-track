@@ -367,6 +367,13 @@ export interface MkPost {
   /** it waited before it was confirmed (when it started waiting) */
   waited?: string;
   ret?: { how: 'received' | 'none'; doc: string | null; at: string; by: string; pieces: (PieceQty & { to: string })[]; note: string } | null;
+  /** the warehouse counted the return that came back and it waits for someone who approves returns («retok»); nothing has
+   *  moved yet. Rejected, it goes back to the warehouse with the reason. Gone once the return is received or closed. */
+  count?: MkCount | null;
+}
+export interface MkCount {
+  state: 'pending' | 'rejected'; by: string; at: string; pieces: (PieceQty & { to: string })[]; note: string;
+  notes: { at: string; by: string; kind: 'send' | 'reject'; text: string }[];
 }
 export const postId = (ch: Channel, item: string) => `${ch}|${item}`;
 
@@ -433,6 +440,8 @@ export interface ExpectedReturn {
   pieces: PieceQty[];
   /** where the sheet says it is: still on its way, or back */
   status: string; date: string; reason: string;
+  /** the warehouse's count, waiting for approval (or sent back) */
+  count: MkCount | null;
 }
 
 /**
@@ -449,7 +458,7 @@ export function expectedReturns(lines: MkLine[], refunds: RefundRow[], posts: Ma
     const p = posts.get(postId(l.ch, l.item)); if (!p || p.ret || p.wait) return;   // a waiting line never left the stock
     const q = Math.min(Math.max(1, qty), p.qty);
     const prev = out.get(p.id); if (prev && prev.qty >= q) return;
-    out.set(p.id, { id: p.id, ch: l.ch, order: l.order, code: l.sku, kind, qty: q, of: p.qty, pieces: p.pieces.map((x) => ({ sku: x.sku, qty: Math.round((x.qty * q) / p.qty) })).filter((x) => x.qty > 0), status, date, reason });
+    out.set(p.id, { id: p.id, ch: l.ch, order: l.order, code: l.sku, kind, qty: q, of: p.qty, pieces: p.pieces.map((x) => ({ sku: x.sku, qty: Math.round((x.qty * q) / p.qty) })).filter((x) => x.qty > 0), status, date, reason, count: p.count ?? null });
   };
   for (const l of lines) {
     if (l.state !== 'back') continue;

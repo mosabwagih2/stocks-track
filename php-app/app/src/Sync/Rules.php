@@ -57,8 +57,9 @@ final class Rules
                 throw new HttpError(403, 'forbidden', 'الرصيد الافتتاحي للمدير بس.', ['needs' => 'manager']);
             }
         } else {
-            // a customer return moves stock only once someone who approves returns confirms it (the warehouse sorts it as a draft)
-            $this->need($type === 'RTN' ? 'retok' : Permissions::DOC[$type]);
+            // a customer return (RTN) and an Amazon / noon return (MKR) move stock only once someone who approves returns
+            // confirms them: the warehouse sorts / counts them and they wait (a draft, or the mkpost row's «count»)
+            $this->need(in_array($type, ['RTN', 'MKR'], true) ? 'retok' : Permissions::DOC[$type]);
         }
         $date = (string)($m['date'] ?? '');
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
@@ -125,6 +126,10 @@ final class Rules
         }
         $this->checkDocLog($doc, $existing);
         $status = (string)($doc['status'] ?? '');
+        if ($type === 'MKR') {
+            // an Amazon / noon return is counted by the warehouse and stored only when the approver confirms it
+            $perm = 'retok';
+        }
         if ($type === 'RTN') {
             // the warehouse sorts a return as a draft and sends it for approval; confirming (and undoing) it is the approver's
             if ($status === 'draft') {

@@ -47,21 +47,29 @@ describe.skipIf(!boot)('Amazon / noon stock moves on the live data', () => {
     const stale = createMemoryRepo(createServerBackend(srv.bootNow(), packSrv.transport));
     await expect(stale.postMarketShip({ ch: 'AMAZON', items })).rejects.toThrow();
     expect(toLovable(mirrorFromBoot(packSrv.bootNow())).docs.filter((d) => d.type === 'MKS')).toHaveLength(1);
-    // the return of the 2-unit line: 1 unit came back, black sound, gray to clean, red missing
-    const rr = await pr.receiveMarketReturn({ id: 'AMAZON|i2', pieces: [{ sku: 'SH1-BLK-L', qty: 1, to: 'READY' }, { sku: 'SH1-GRY-L', qty: 1, to: 'DIRTY' }], note: 'الأحمر ما رجعش' });
+    // the return of the 2-unit line: 1 unit came back, black sound, gray to clean, red missing. The packer counts it (nothing
+    // moves, and the packer cannot move it), the admin approves it
+    await expect(pr.receiveMarketReturn({ id: 'AMAZON|i2', pieces: [{ sku: 'SH1-BLK-L', qty: 1, to: 'READY' }], note: '' })).rejects.toThrow();
+    const pr2 = createMemoryRepo(createServerBackend(packSrv.bootNow(), packSrv.transport));
+    expect(await pr2.countMarketReturn({ id: 'AMAZON|i2', pieces: [{ sku: 'SH1-BLK-L', qty: 1, to: 'READY' }, { sku: 'SH1-GRY-L', qty: 1, to: 'DIRTY' }], note: 'الأحمر ما رجعش' })).toEqual({ pieces: 2 });
+    expect(qty(balancesFromMoves(toLovable(mirrorFromBoot(packSrv.bootNow())).moves as never), 'SH1-BLK-L', 'READY')).toBe(before.blk - 3);
+    const adSrv = createFakeServer(packSrv.bootNow(), ADMIN); setActor(ADMIN.name);
+    const ar = createMemoryRepo(createServerBackend(adSrv.bootNow(), adSrv.transport));
+    const rr = await ar.reviewMarketReturn({ id: 'AMAZON|i2', ok: true });
     expect(rr).toEqual({ doc: 'MKR-0001', pieces: 2 });
-    const s2 = toLovable(mirrorFromBoot(packSrv.bootNow())); const b2 = balancesFromMoves(s2.moves as never);
+    const s2 = toLovable(mirrorFromBoot(adSrv.bootNow())); const b2 = balancesFromMoves(s2.moves as never);
     expect(qty(b2, 'SH1-BLK-L', 'READY')).toBe(before.blk - 2);
     expect(qty(b2, 'SH1-GRY-L', 'DIRTY')).toBe(qty(b1, 'SH1-GRY-L', 'DIRTY') + 1);
-    await expect(pr.receiveMarketReturn({ id: 'AMAZON|i2', pieces: [{ sku: 'SH1-BLK-L', qty: 1, to: 'READY' }], note: '' })).rejects.toThrow(/قبل كده/);
+    expect(s2.docs.find((d) => d.no === 'MKR-0001')?.hdr).toMatchObject({ countedBy: PACK.name, approvedBy: ADMIN.name });
+    await expect(ar.receiveMarketReturn({ id: 'AMAZON|i2', pieces: [{ sku: 'SH1-BLK-L', qty: 1, to: 'READY' }], note: '' })).rejects.toThrow(/قبل كده/);
     // the other one will not come back: closed with a reason, no stock moves
     const n = s2.moves.length;
-    await pr.closeMarketReturn({ id: 'AMAZON|i1', note: 'استرداد فلوس بس' });
-    const s3 = toLovable(mirrorFromBoot(packSrv.bootNow()));
+    await ar.closeMarketReturn({ id: 'AMAZON|i1', note: 'استرداد فلوس بس' });
+    const s3 = toLovable(mirrorFromBoot(adSrv.bootNow()));
     expect(s3.moves.length).toBe(n);
     expect(s3.mkposts?.find((p) => p.id === 'AMAZON|i1')?.ret).toMatchObject({ how: 'none', note: 'استرداد فلوس بس' });
     // read-only users can post nothing
-    const viewSrv = createFakeServer(packSrv.bootNow(), VIEW); setActor(VIEW.name);
+    const viewSrv = createFakeServer(adSrv.bootNow(), VIEW); setActor(VIEW.name);
     const vr = createMemoryRepo(createServerBackend(viewSrv.bootNow(), viewSrv.transport));
     await expect(vr.postMarketShip({ ch: 'NOON', items: [{ ...items[0], id: 'NOON|n1', item: 'n1' }] })).rejects.toThrow();
   }, 120_000);

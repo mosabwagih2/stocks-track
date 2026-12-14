@@ -80,6 +80,10 @@ export interface Repo {
   confirmMarketWaiting(i: { id: string }): Promise<{ doc: string; pieces: number }>;
   /** a marketplace return that arrived: the pieces as they came, each to READY, DIRTY or SCRAP */
   receiveMarketReturn(i: { id: string; pieces: (import('@/femini/domain/market').PieceQty & { to: string })[]; note: string }): Promise<{ doc: string; pieces: number }>;
+  /** the warehouse counted a marketplace return that came back: it waits for someone who approves returns (no stock moves) */
+  countMarketReturn(i: { id: string; pieces: (import('@/femini/domain/market').PieceQty & { to: string })[]; note: string }): Promise<{ pieces: number }>;
+  /** the approver's answer on a counted marketplace return: approved, it moves the stock today; rejected, back with the reason */
+  reviewMarketReturn(i: { id: string; ok: boolean; note?: string }): Promise<{ doc: string; pieces: number } | null>;
   /** a marketplace return that will not come (refund only, lost by the courier…): closed without stock moves */
   closeMarketReturn(i: { id: string; note: string }): Promise<void>;
   renameShipmentEmployee(doc: string, name: string): Promise<number>;
