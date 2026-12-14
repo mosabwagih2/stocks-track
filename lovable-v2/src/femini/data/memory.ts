@@ -536,7 +536,8 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const at = new Date().toISOString(); const text = (note ?? '').trim();
       const review: ReturnReview = { state: 'pending', by: actor(), at, notes: [...prev, { at, by: actor(), kind: 'send', text }] };
       const { snap: _s, ...keep } = hdr as typeof hdr & { snap?: unknown };
-      const rec: OpDraft = { id: key, type: 'RTN', date, hdr: { ...(keep as Record<string, unknown>), review }, lines: lines as unknown as Record<string, unknown>[], updatedAt: at };
+      const from = was?.hdr.sheetsFrom;   // orders split off another return keep pointing at its sheets
+      const rec: OpDraft = { id: key, type: 'RTN', date, hdr: { ...(from ? { sheetsFrom: from } : {}), ...(keep as Record<string, unknown>), review }, lines: lines as unknown as Record<string, unknown>[], updatedAt: at };
       const k = S.drafts.findIndex((x) => x.id === key); if (k >= 0) S.drafts[k] = rec; else S.drafts.push(rec);
       for (const f of sheets ?? []) await original(key, 'sheet', f);   // the returns sheets, kept under the draft until it is confirmed
       save(); return key;
@@ -556,9 +557,43 @@ export function createMemoryRepo(backend?: Backend): Repo {
       }
       const { review: _r, ...rest } = x!.hdr as Record<string, unknown> & { review?: unknown };
       const notes = [...(review?.notes ?? []), { at, by: actor(), kind: 'ok' as const, text }];
-      const res = await api.postOp({ type: 'RTN', date: cairoToday(), hdr: { ...(rest as OpHdr), fromDraft: id, sortedBy: review?.by ?? '', sortedOn: x!.date, approvedBy: actor(), reviewNotes: notes }, lines: x!.lines as unknown as OpLine[] });
+      const res = await api.postOp({ type: 'RTN', date: cairoToday(), hdr: { ...(rest as OpHdr), fromDraft: (rest.sheetsFrom as string | undefined) ?? id, sortedBy: review?.by ?? '', sortedOn: x!.date, approvedBy: actor(), reviewNotes: notes }, lines: x!.lines as unknown as OpLine[] });
       S.drafts = (S.drafts ?? []).filter((d) => d.id !== id); save();
       return res;
+    },
+    async reviewReturnPart({ id, refs, ok, note }) {
+      const x = (S.drafts ?? []).find((d) => d.id === id && d.type === 'RTN'); if (!x) fail('المرتجع ده مش موجود (يمكن اتأكد أو اتشال).');
+      const review = x!.hdr.review as ReturnReview | undefined; if (!review || review.state !== 'pending') return fail('المرتجع ده مش مستني موافقة.');
+      const all = (x!.hdr.refs as string[] | undefined) ?? []; const pick = all.filter((r) => refs.includes(r));
+      if (!pick.length) fail('اختار الأوردرات الأول.');
+      const text = (note ?? '').trim(); if (!ok && !text) fail('اكتب سبب الرجوع عشان المخزن يعرف يعدّل إيه.');
+      if (pick.length === all.length) return api.reviewReturn({ id, ok, note });
+      // the orders' lines are rebuilt from their marks, the same way the return screen builds them
+      const orderOf = (ref: string) => S.orders.find((o) => o.ref === ref) ?? (S.archivedPickups ?? []).flatMap((a) => a.orders).find((o) => o.ref === ref);
+      const part = (keep: string[]) => {
+        const only = <T,>(m: Record<string, T> | undefined) => Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => keep.includes(k)));
+        const marks = only(x!.hdr.marks as ReturnMarks | undefined) as ReturnMarks; const extras = only(x!.hdr.extras as ReturnExtras | undefined) as ReturnExtras;
+        const orders = keep.map(orderOf).filter((o): o is NonNullable<typeof o> => !!o).map((o) => ({ ref: o.ref, lines: o.lines }));
+        return { hdr: { ...x!.hdr, refs: keep, marks, extras, tickets: only(x!.hdr.tickets as Record<string, string> | undefined) }, lines: returnLines(orders, marks, extras) as unknown as Record<string, unknown>[] };
+      };
+      const rest = all.filter((r) => !pick.includes(r));
+      const at = new Date().toISOString(); const n = pick.length;
+      const mine = part(pick); const left = part(rest);
+      let res: { doc: string; pieces: number } | null = null;
+      if (ok) {
+        const { review: _r, ...h } = mine.hdr as Record<string, unknown> & { review?: unknown };
+        const notes = [...(review.notes ?? []), { at, by: actor(), kind: 'ok' as const, text }];
+        res = await api.postOp({ type: 'RTN', date: cairoToday(), hdr: { ...(h as OpHdr), fromDraft: (h.sheetsFrom as string | undefined) ?? id, sortedBy: review.by ?? '', sortedOn: x!.date, approvedBy: actor(), reviewNotes: notes }, lines: mine.lines as unknown as OpLine[] });
+      } else {
+        // the orders sent back become their own return, «sent back» with the reason, for the warehouse to correct and send again
+        const back: OpDraft = { id: `D${Date.now().toString(36)}`, type: 'RTN', date: x!.date, hdr: { ...mine.hdr, sheetsFrom: (x!.hdr.sheetsFrom as string | undefined) ?? id, counted: false, review: { state: 'rejected', by: review.by, at, notes: [...review.notes, { at, by: actor(), kind: 'reject', text }] } }, lines: mine.lines, updatedAt: at };
+        S.drafts!.push(back);
+      }
+      // what stays keeps waiting, with a line saying what happened to the others
+      const few = `${pick.slice(0, 5).join('، ')}${n > 5 ? ` و${n - 5} كمان` : ''}`;
+      const said = ok ? `اتوافق على ${n} أوردر${res ? ` (${res.doc})` : ''}: ${few}` : `رجع ${n} أوردر للمخزن يعدّلهم في مرتجع لوحده: ${few}`;
+      x!.hdr = { ...left.hdr, review: { ...review, notes: [...review.notes, { at, by: actor(), kind: 'note', text: said }] } }; x!.lines = left.lines; x!.updatedAt = at;
+      save(); return res;
     },
     /** A note on a return waiting for approval (or sent back), from the warehouse or the approver. */
     async noteReturn(id, text) {

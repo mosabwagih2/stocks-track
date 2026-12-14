@@ -29,6 +29,11 @@ export interface Repo {
   submitReturn(i: { id?: string; date: string; hdr: import('@/femini/domain/ops').OpHdr; lines: import('@/femini/domain/ops').OpLine[]; sheets?: File[]; note?: string }): Promise<string>;
   /** the approver: confirm it (dated today) or send it back to the warehouse with a reason */
   reviewReturn(i: { id: string; ok: boolean; note?: string }): Promise<{ doc: string; pieces: number } | null>;
+  /**
+   * The approver's answer on some orders of a return waiting for approval: approved (ok), they are confirmed today as their
+   * own return; sent back, they become their own return for the warehouse to correct. The other orders stay waiting.
+   */
+  reviewReturnPart(i: { id: string; refs: string[]; ok: boolean; note?: string }): Promise<{ doc: string; pieces: number } | null>;
   noteReturn(id: string, text: string): Promise<void>;
   /** factory deliveries (توريدات المصنع): the factory writes what it sent; the warehouse answers it once */
   /** `draft`: send this saved draft (it becomes the delivery) */

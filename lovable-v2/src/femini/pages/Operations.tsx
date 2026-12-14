@@ -26,7 +26,8 @@ import { OpHistory } from '@/femini/components/OpHistory';
 import { isOverdue } from '@/femini/domain/holds';
 import { useNavigate, useSearchParams } from '@/femini/router';
 import { cn, fmt } from '@/femini/cn';
-import { repo } from '@/femini/data';
+import { repo, serverEdition } from '@/femini/data';
+import { ApiError, opsApi, type Ticket } from '@/femini/data/cpanel/ops';
 import type { Derived } from '@/femini/hooks/data';
 import type { Doc, Loc, OpDraft, ReturnReview } from '@/femini/domain/types';
 import { approvesReturns } from '@/femini/access';
@@ -176,11 +177,24 @@ function SwapLines({ d, lines, set }: { d: Derived; lines: OpLine[]; set: SetLin
   );
 }
 
-function ReturnLines({ d, hdr, setHdr, lines, set, onSheet }: { d: Derived; hdr: OpHdr; setHdr: (h: OpHdr) => void; lines: OpLine[]; set: SetLines; /** a returns sheet that gave orders: its file is kept with the return when it is confirmed */ onSheet: (f: File) => void }) {
+/** what one order of a return came back with: the pieces marked dirty, scrap or lost, the exchanged ones and the extra pieces */
+function orderMarks(lines: string[], m: Record<string, ReturnMark> = {}, ex: ReturnExtra[] = []) {
+  const cnt: Record<string, number> = {}; for (const x of lines) cnt[x] = (cnt[x] ?? 0) + 1;
+  const sum = (k: 'd' | 'x' | 'l') => Object.keys(cnt).reduce((a, sku) => a + (m[sku]?.as && m[sku]?.as !== sku && k === 'l' ? 0 : (m[sku]?.[k] ?? 0)), 0);
+  const md = sum('d') + ex.reduce((a, e) => a + (e.d ?? 0), 0), mx = sum('x') + ex.reduce((a, e) => a + (e.x ?? 0), 0), ml = sum('l');
+  const swaps = Object.keys(cnt).filter((s) => m[s]?.as && m[s]?.as !== s).length; const nEx = ex.reduce((a, e) => a + e.n, 0);
+  return { cnt, md, mx, ml, swaps, nEx, plain: md + mx + ml + swaps + nEx === 0 };
+}
+
+/** the approver's choice of orders on a return waiting for approval (to approve, send back or open tickets on some of them) */
+interface OrderPick { on: Set<string>; set: (s: Set<string>) => void }
+
+function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel }: { d: Derived; hdr: OpHdr; setHdr: (h: OpHdr) => void; lines: OpLine[]; set: SetLines; /** a returns sheet that gave orders: its file is kept with the return when it is confirmed */ onSheet: (f: File) => void; pick?: OrderPick }) {
   const [code, setCode] = useState(''); const [msg, setMsg] = useState<{ tone: 'crit' | 'good'; t: string } | null>(null); const [q, setQ] = useState('');
   /** the variant picker, open on one order: to change what a line came back as (sku), or to add a piece the order never had */
   const [pick, setPick] = useState<{ ref: string; sku?: string } | null>(null);
-  const refs = hdr.refs ?? []; const marks = hdr.marks ?? {}; const extras = hdr.extras ?? {}; const sheets = hdr.sheets ?? [];
+  const refs = hdr.refs ?? []; const marks = hdr.marks ?? {}; const extras = hdr.extras ?? {}; const sheets = hdr.sheets ?? []; const tickets = hdr.tickets ?? {};
+  const [only, setOnly] = useState<'all' | 'bad' | 'ok'>('all');
   // the order of a code: the live orders first, then the orders of archived pickups (a reference for returns only)
   const ordOf = (ref: string) => d.orderMap.get(ref) ?? d.archivedOrders.get(ref);
   const archivedDone = (ref: string) => d.snap.docs.find((x) => x.type === 'RTN' && x.status === 'done' && ((x.hdr.refs as string[] | undefined) ?? []).includes(ref))?.no;
@@ -241,7 +255,14 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet }: { d: Derived; hdr:
     if (!tokens.length) return true; const o = ordOf(ref); if (!o) return false;
     return ref.toLowerCase().includes(codeQ) || o.waybill.replace(/\s/g, '').toLowerCase().includes(codeQ) || [...new Set(o.lines)].some((s) => lineHit(ref, s)) || (extras[ref] ?? []).some((e) => extraHit(ref, e));
   };
-  const shown = refs.filter(orderHit);
+  // each order's marks, once; the orders with a problem (or a ticket) come first and the plain ones last (the return itself keeps its order)
+  const state = new Map(refs.map((r) => { const o = ordOf(r); return [r, orderMarks(o?.lines ?? [], marks[r], extras[r])] as const; }));
+  const bad = (r: string) => !state.get(r)?.plain || !!tickets[r];
+  const nBad = refs.filter(bad).length;
+  const allSwaps = refs.reduce((a, r) => a + (state.get(r)?.swaps ?? 0), 0); const allEx = refs.reduce((a, r) => a + (state.get(r)?.nEx ?? 0), 0);
+  const shown = refs.filter((r) => orderHit(r) && (only === 'all' || (only === 'bad') === bad(r))).map((r, i) => [r, i] as const)
+    .sort((a, b) => Number(bad(b[0])) - Number(bad(a[0])) || a[1] - b[1]).map(([r]) => r);
+  const toggle = (r: string, on: boolean) => { if (!sel) return; const n = new Set(sel.on); if (on) n.add(r); else n.delete(r); sel.set(n); };
   const hitPieces = tokens.length ? shown.reduce((a, r) => { const o = ordOf(r); if (!o) return a; const cnt = o.lines.filter((s) => lineHit(r, s)).length; return a + cnt + (extras[r] ?? []).filter((e) => extraHit(r, e)).reduce((b, e) => b + e.n, 0); }, 0) : 0;
 
   const tot = lines.reduce((a, l) => ({ n: a.n + (l.exp ?? 0), r: a.r + (l.r ?? 0), d: a.d + (l.d ?? 0), x: a.x + (l.x ?? 0) }), { n: 0, r: 0, d: 0, x: 0 });
@@ -260,26 +281,33 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet }: { d: Derived; hdr:
       {refs.length > 0 && <>
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface p-3 text-sm">
           <b className="num">{fmt(refs.length)}</b> بوليصة · <b className="num">{fmt(tot.n)}</b> قطعة:
-          <Pill tone="good">سليم {fmt(tot.r)}</Pill><Pill tone="warn">نضافة {fmt(tot.d)}</Pill><Pill tone="crit">هالك {fmt(tot.x)}</Pill><Pill tone="info">مفقود {fmt(lost)}</Pill>
+          <Pill tone="good">سليم {fmt(tot.r)}</Pill><Pill tone="warn">نضافة {fmt(tot.d)}</Pill><Pill tone="crit">هالك {fmt(tot.x)}</Pill><Pill tone="info">مفقود {fmt(lost)}</Pill><Pill tone="info">رجع مختلف {fmt(allSwaps)}</Pill><Pill tone="info">قطع زيادة {fmt(allEx)}</Pill>
           <span className="text-xs text-muted">الطبيعي كله سليم: افتح البوليصة وزوّد النضافة أو الهالك أو المفقود.</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <Seg value={only} onChange={setOnly} options={[['all', `الكل (${fmt(refs.length)})`], ['bad', `فيه مشكلة (${fmt(nBad)})`], ['ok', `كله سليم (${fmt(refs.length - nBad)})`]]} />
+          {sel && <span className="ms-auto flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-muted">اختار:</span>
+            <Button size="sm" onClick={() => sel.set(new Set(refs.filter((r) => !bad(r))))}>كله سليم ({fmt(refs.length - nBad)})</Button>
+            <Button size="sm" onClick={() => sel.set(new Set(refs.filter(bad)))}>اللي فيه مشكلة ({fmt(nBad)})</Button>
+            {sel.on.size > 0 && <Button size="sm" variant="ghost" onClick={() => sel.set(new Set())}>شيل الاختيار ({fmt(sel.on.size)})</Button>}
+          </span>}
         </div>
         <div className="relative"><Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted" /><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث ببوليصة أو رقم أوردر أو منتج (مثلًا BR2 احمر L)" aria-label="بحث في المرتجعات" className="ps-9" /></div>
         {tokens.length > 0 && <p className="text-xs text-muted"><b className="num text-ink">{fmt(shown.length)}</b> أوردر{hitPieces ? <> · <b className="num text-ink">{fmt(hitPieces)}</b> قطعة من اللي بتدوّر عليه</> : ''}</p>}
         <div className="grid gap-2">
           {!shown.length ? <Empty>مفيش بوليصة أو منتج بالاسم ده في المرتجع.</Empty> : shown.map((ref) => {
             const o = ordOf(ref); if (!o) return null;
-            const cnt: Record<string, number> = {}; for (const x of o.lines) cnt[x] = (cnt[x] ?? 0) + 1;
             const m = marks[ref] ?? {}; const ex = extras[ref] ?? [];
-            const sum = (k: 'd' | 'x' | 'l') => Object.keys(cnt).reduce((a, sku) => a + (m[sku]?.as && m[sku]?.as !== sku && k === 'l' ? 0 : (m[sku]?.[k] ?? 0)), 0);
-            const md = sum('d') + ex.reduce((a, e) => a + (e.d ?? 0), 0), mx = sum('x') + ex.reduce((a, e) => a + (e.x ?? 0), 0), ml = sum('l');
-            const swaps = Object.keys(cnt).filter((s) => m[s]?.as && m[s]?.as !== s).length; const nEx = ex.reduce((a, e) => a + e.n, 0);
-            const plain = md + mx + ml + swaps + nEx === 0;
+            const { cnt, md, mx, ml, swaps, nEx, plain } = state.get(ref)!; const tk = tickets[ref];
             return (
-              <details key={ref} open={tokens.length > 0 && shown.length <= 8} className="group rounded-xl border border-line bg-surface">
+              <details key={ref} open={tokens.length > 0 && shown.length <= 8} className={cn('group rounded-xl border bg-surface', sel?.on.has(ref) ? 'border-accent ring-1 ring-accent' : !plain || tk ? 'border-warn/50' : 'border-line')}>
                 <summary className="flex cursor-pointer flex-wrap items-center gap-2 p-3 text-sm marker:content-none">
+                  {sel && <input type="checkbox" aria-label={`اختار ${ref}`} className="size-4" checked={sel.on.has(ref)} onClick={(e) => e.stopPropagation()} onChange={(e) => toggle(ref, e.target.checked)} />}
                   <ChevronDown className="size-4 shrink-0 text-muted transition group-open:rotate-180" />
                   <b className="font-mono">{ref}</b><span className="font-mono text-xs text-muted">{o.waybill}</span><span className="text-xs text-muted">· {o.gov} · {fmt(o.lines.length)} قطعة</span>
                   <span className="ms-auto flex flex-wrap items-center gap-1.5">
+                    {tk && <a href={`/tickets?q=${encodeURIComponent(ref)}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}><Pill tone="warn">تذكرة {tk}</Pill></a>}
                     {plain ? <Pill tone="good">كله سليم</Pill> : <>{swaps > 0 && <Pill tone="info">رجع مختلف {swaps}</Pill>}{nEx > 0 && <Pill tone="info">قطع زيادة {nEx}</Pill>}{md > 0 && <Pill tone="warn">نضافة {md}</Pill>}{mx > 0 && <Pill tone="crit">هالك {mx}</Pill>}{ml > 0 && <Pill tone="info">مفقود {ml}</Pill>}</>}
                   </span>
                 </summary>
@@ -426,6 +454,55 @@ function OpForm({ d, type, draft, prefill, onDone, onBack, onOpen }: { d: Derive
     const res = await act(() => repo.reviewReturn({ id: draftId!, ok: false, note: rnote }), 'المرتجع رجع للمخزن يعدّله');
     setBusy(false); if (res !== undefined) { setRnote(''); onBack(); }
   };
+  // the approver's answer on some orders only: the rest of the return keeps waiting (one order with a problem doesn't hold up the others)
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const partial = isRtn && approver && review?.state === 'pending' && !!draftId;
+  const ordOf = (ref: string) => d.orderMap.get(ref) ?? d.archivedOrders.get(ref);
+  const partOf = (keep: string[]) => {
+    const only = <T,>(m: Record<string, T> | undefined) => Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => keep.includes(k)));
+    const marks = only(hdr.marks) as ReturnMarks; const extras = only(hdr.extras) as ReturnExtras;
+    const orders = keep.map(ordOf).filter((o): o is NonNullable<typeof o> => !!o);
+    return { hdr: { ...hdr, refs: keep, marks, extras, tickets: only(hdr.tickets) } as OpHdr, lines: returnLines(orders, marks, extras) };
+  };
+  const pickRefs = (hdr.refs ?? []).filter((r) => picked.has(r)); const mine = partOf(pickRefs);
+  const rPick = buildOp('RTN', { ...mine.hdr, counted: true, hasPhoto: false }, mine.lines, d.snap.balances, d.today, d.today, name);
+  const pickPieces = rPick.moves.reduce((a, m) => a + m.qty, 0);
+  const answerPart = async (ok: boolean) => {
+    if (!ok && !rnote.trim()) { alert('اكتب سبب الرجوع في خانة الملاحظة عشان المخزن يعرف يعدّل إيه في الأوردرات دي.'); return; }
+    setBusy(true);
+    // the approver's own corrections are saved first, then the answer on the chosen orders
+    const saved = await act(() => repo.saveDraft({ id: draftId, type, date, hdr: { ...hdr, review } as Record<string, unknown>, lines: lines as unknown as Record<string, unknown>[] }), 'اتحفظ');
+    const n = pickRefs.length; const all = n === (hdr.refs ?? []).length;
+    const res = saved ? await act(() => repo.reviewReturnPart({ id: draftId!, refs: pickRefs, ok, note: rnote }), (x) => (ok ? `اتوافق على ${fmt(n)} أوردر واتأكد ${x?.doc ?? ''} (${fmt(x?.pieces ?? 0)} قطعة)` : `${fmt(n)} أوردر رجعوا للمخزن يعدّلهم`)) : undefined;
+    setBusy(false); if (res === undefined) return;
+    if (all) { if (ok && res) onDone(res.doc); else onBack(); return; }
+    // the form shows what is still waiting
+    const rest = partOf((hdr.refs ?? []).filter((r) => !picked.has(r)));
+    setHdr(rest.hdr); set(() => rest.lines); setPicked(new Set()); setRnote('');
+  };
+  // tickets: one for each chosen order (a ticket holds 20 orders at most), followed on the tickets page; an order that has an open ticket already gets that one
+  const ticketPart = async () => {
+    setBusy(true);
+    const got: Record<string, string> = {}; const bad: string[] = [];
+    for (const ref of pickRefs) {
+      if (hdr.tickets?.[ref]) continue;
+      const o = ordOf(ref); const st = orderMarks(o?.lines ?? [], hdr.marks?.[ref], hdr.extras?.[ref]);
+      const bits = [st.ml && `مفقود ${st.ml}`, st.swaps && `رجع مختلف ${st.swaps}`, st.nEx && `قطع زيادة ${st.nEx}`, st.mx && `هالك ${st.mx}`, st.md && `نضافة ${st.md}`].filter(Boolean).join('، ');
+      const text = [`مرتجع مستني موافقة، جرد ${review?.by ?? ''}${bits ? `: ${bits}` : ''}.`, rnote.trim()].filter(Boolean).join('\n');
+      try {
+        const r = await opsApi<{ ticket: Ticket }>('POST', '/api/tickets', { action: 'create', force: false, t: { type: 'return', refs: ref, title: `مرتجع ${ref}${bits ? `: ${bits}` : ''}`, follow: 'warehouse', text, files: [] } });
+        got[ref] = r.ticket.no;
+      } catch (e) {
+        if (e instanceof ApiError && e.code === 'duplicate') got[ref] = String((e.data.dup as Ticket | undefined)?.no ?? '');
+        else bad.push(`${ref}: ${(e as Error).message}`);
+      }
+    }
+    const tickets = { ...(hdr.tickets ?? {}), ...Object.fromEntries(Object.entries(got).filter(([, v]) => v)) };
+    const nh = { ...hdr, tickets }; setHdr(nh);
+    await act(() => repo.saveDraft({ id: draftId, type, date, hdr: { ...nh, review } as Record<string, unknown>, lines: lines as unknown as Record<string, unknown>[] }), `اتفتح ${fmt(Object.keys(got).length)} تذكرة، والأوردرات دي فاضلة مستنية في المرتجع`);
+    if (bad.length) alert(`مقدرتش أفتح تذكرة لـ:\n${bad.join('\n')}`);
+    setBusy(false); setPicked(new Set());
+  };
   const addNote = async () => { if (await act(() => repo.noteReturn(draftId!, rnote), 'اتكتبت الملاحظة') !== undefined) setRnote(''); };
   const saveDraft = async () => { const id = await act(() => repo.saveDraft({ id: draftId, type, date, hdr: (review ? { ...hdr, review } : hdr) as Record<string, unknown>, lines: lines as unknown as Record<string, unknown>[] }), 'اتحفظت المسودة'); if (id) setDraftId(id); };
   return (
@@ -463,7 +540,7 @@ function OpForm({ d, type, draft, prefill, onDone, onBack, onOpen }: { d: Derive
               onToggle={(s, add) => set((l) => add ? addLine(l, s, 1, { res: 'FOUND' }, from ? qty(d.snap.balances, s, from) : undefined) : l.flatMap((x) => (x.sku !== s ? [x] : x.q > 1 ? [{ ...x, q: x.q - 1 }] : [])))} />
           </Card>}
           <Card title={type === 'RTN' ? 'المرتجعات بالبوليصة' : type === 'CNT' ? 'ورقة الجرد' : type === 'SWP' ? 'التبديلات' : 'الأصناف'}>
-            {type === 'RTN' ? <ReturnLines d={d} hdr={hdr} setHdr={setHdr} lines={lines} set={set} onSheet={(f) => setSheetFiles((x) => [...x, f])} />
+            {type === 'RTN' ? <ReturnLines d={d} hdr={hdr} setHdr={setHdr} lines={lines} set={set} onSheet={(f) => setSheetFiles((x) => [...x, f])} pick={partial ? { on: picked, set: setPicked } : undefined} />
               : type === 'CNT' ? <CountSheet d={d} hdr={hdr} setHdr={setHdr} focus={prefill} />
               : type === 'SWP' ? <SwapLines d={d} lines={lines} set={set} />
               : <div className="grid gap-3"><VariantPicker d={d} from={from} onAdd={(s, q) => set((l) => addLine(l, s, q, type === 'LOS' ? { res: 'FOUND' } : type === 'FRC' ? { rej: 0 } : type === 'SRT' ? { to: 'READY' } : {}, from && !MAY_GO_NEGATIVE.has(type) ? qty(d.snap.balances, s, from) : undefined))} /><SimpleLines d={d} type={type} lines={lines} set={set} from={from} /></div>}
@@ -485,8 +562,18 @@ function OpForm({ d, type, draft, prefill, onDone, onBack, onOpen }: { d: Derive
             {isRtn && <ReturnReviewBox review={review} approver={approver} note={rnote} setNote={setRnote} onNote={draftId && review ? addNote : undefined} />}
             {!isRtn || (approver && !review) ? <Button variant="primary" className="mt-4 w-full" disabled={!r.ok || busy || dayClosed(d.snap, date)} onClick={confirm}>تأكيد وتسجيل {fmt(total)} قطعة</Button>
               : approver ? <div className="mt-4 grid gap-2">
-                <Button variant="primary" className="w-full" disabled={!r.ok || busy || dayClosed(d.snap, d.today)} onClick={approve}>وافق وأكّد {fmt(total)} قطعة</Button>
-                <Button variant="danger" className="w-full" disabled={busy} onClick={reject}>رجّعه للمخزن يعدّل</Button>
+                {partial && <div className="grid gap-2 rounded-xl border border-line bg-lav p-3">
+                  <p className="text-sm font-semibold">{pickRefs.length ? <>اخترت <b className="num">{fmt(pickRefs.length)}</b> أوردر · <b className="num">{fmt(pickPieces)}</b> قطعة</> : 'علّم أوردرات من القايمة (أو «اختار: كله سليم») عشان توافق عليهم لوحدهم'}</p>
+                  {pickRefs.length > 0 && <>
+                    {rPick.err.map((e) => <Alert key={e} tone="crit">{e}</Alert>)}
+                    <Button variant="primary" className="w-full" disabled={!rPick.ok || busy || dayClosed(d.snap, d.today)} onClick={() => void answerPart(true)}>وافق على المختارين ({fmt(pickPieces)} قطعة)</Button>
+                    <Button className="w-full" disabled={busy} onClick={() => void answerPart(false)}>رجّع المختارين للمخزن يعدّل</Button>
+                    {serverEdition && <Button className="w-full" disabled={busy} onClick={() => void ticketPart()}>افتح تذكرة للمختارين</Button>}
+                    <p className="text-xs text-muted">الباقي بيفضل مستني موافقة. اللي يرجع للمخزن بيبقى مرتجع لوحده بالملاحظة، واللي عليه تذكرة بيفضل هنا لحد ما تقرر.</p>
+                  </>}
+                </div>}
+                <Button variant="primary" className="w-full" disabled={!r.ok || busy || dayClosed(d.snap, d.today)} onClick={approve}>وافق على الكل وأكّد {fmt(total)} قطعة</Button>
+                <Button variant="danger" className="w-full" disabled={busy} onClick={reject}>رجّع الكل للمخزن يعدّل</Button>
               </div>
               : <Button variant="primary" className="mt-4 w-full" disabled={!r.ok || busy || dayClosed(d.snap, date)} onClick={send}>{review ? 'ابعته تاني للموافقة' : 'ابعت لمدير المخزن يوافق'} ({fmt(total)} قطعة)</Button>}
             <Button className="mt-2 w-full" onClick={saveDraft} disabled={busy}><Save className="size-4" /> حفظ كمسودة</Button>

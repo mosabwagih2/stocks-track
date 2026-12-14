@@ -48,4 +48,47 @@ describe('customer returns need approval', () => {
     expect((s.drafts ?? []).some((x) => x.id === id)).toBe(false);
     expect(s.orders.find((o) => o.ref === 'A1')?.returned?.doc).toBe(res!.doc);
   });
+
+  it('the approver answers some orders: approved ones move stock, sent-back ones become their own return, the rest keep waiting', async () => {
+    const a = as(boot(), ADMIN); await a.r.snapshot();
+    const ord = (ref: string, lines: string[]) => ({ ref, waybill: `9${ref}`, type: 'new' as const, gov: '', total: 0, lines, unmapped: [] });
+    await a.r.importPickup({ label: 'ب', date: T, channel: 'VENDOOR', source: 'x', orders: [ord('B1', [skus[0]]), ord('B2', [skus[1]]), ord('B3', [skus[2]])] });
+    await a.r.shipOrders({ refs: ['B1', 'B2', 'B3'], employee: ADMIN.name, source: 'scan' });
+    const refs = ['B1', 'B2', 'B3'];
+    const marks = { B2: { [skus[1]]: { l: 1 } } };   // B2's piece never came back
+    const lines = [{ sku: skus[0], q: 0, exp: 1, r: 1, d: 0, x: 0 }, { sku: skus[1], q: 0, exp: 1, r: 0, d: 0, x: 0 }, { sku: skus[2], q: 0, exp: 1, r: 1, d: 0, x: 0 }];
+
+    const p = as(a.srv.bootNow(), PACK); await p.r.snapshot();
+    const id = await p.r.submitReturn({ date: T, hdr: { refs, marks, counted: true }, lines });
+
+    const m = as(p.srv.bootNow(), ADMIN); await m.r.snapshot();
+    await expect(m.r.reviewReturnPart({ id, refs: ['B2'], ok: false, note: '' })).rejects.toThrow(/سبب/);
+    const res = await m.r.reviewReturnPart({ id, refs: ['B1'], ok: true });
+    let s = await m.r.snapshot();
+    expect(res?.doc).toMatch(/^RTN/);
+    expect(s.balances[skus[0]]?.READY).toBe(20);   // B1 came back
+    expect(s.balances[skus[2]]?.READY).toBe(19);   // B3 still waiting
+    expect(s.orders.find((o) => o.ref === 'B1')?.returned?.doc).toBe(res!.doc);
+    expect(s.docs.find((x) => x.no === res!.doc)!.hdr).toMatchObject({ refs: ['B1'], sortedBy: PACK.name, approvedBy: ADMIN.name });
+    let left = (s.drafts ?? []).find((x) => x.id === id)!;
+    expect(left.hdr).toMatchObject({ refs: ['B2', 'B3'], review: { state: 'pending' } });
+
+    await m.r.reviewReturnPart({ id, refs: ['B2'], ok: false, note: 'القطعة دي رجعت فعلا؟' });
+    s = await m.r.snapshot();
+    left = (s.drafts ?? []).find((x) => x.id === id)!;
+    expect(left.hdr.refs).toEqual(['B3']);
+    const back = (s.drafts ?? []).find((x) => x.id !== id && (x.hdr.refs as string[]).includes('B2'))!;
+    expect(back.hdr).toMatchObject({ refs: ['B2'], marks, sheetsFrom: id, review: { state: 'rejected' } });
+
+    // the warehouse corrects B2 and sends it again; the last order is approved (the whole of what is left)
+    const p2 = as(m.srv.bootNow(), PACK); await p2.r.snapshot();
+    await p2.r.submitReturn({ id: back.id, date: T, hdr: { refs: ['B2'], counted: true }, lines: [{ sku: skus[1], q: 0, exp: 1, r: 1, d: 0, x: 0 }] });
+    const m2 = as(p2.srv.bootNow(), ADMIN); await m2.r.snapshot();
+    await m2.r.reviewReturnPart({ id, refs: ['B3'], ok: true });
+    const done = await m2.r.reviewReturnPart({ id: back.id, refs: ['B2'], ok: true });
+    s = await m2.r.snapshot();
+    expect(s.balances[skus[1]]?.READY).toBe(20); expect(s.balances[skus[2]]?.READY).toBe(20);
+    expect(s.docs.find((x) => x.no === done!.doc)!.hdr.fromDraft).toBe(id);   // its sheets are kept under the first draft
+    expect(s.drafts ?? []).toHaveLength(0);
+  });
 });

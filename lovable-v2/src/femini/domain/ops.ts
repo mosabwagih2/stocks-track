@@ -29,6 +29,8 @@ export interface OpHdr {
   from?: Loc; to?: Loc; reason?: string; // CLN
   kind?: 'wash' | 'scrap'; // FSD
   refs?: string[]; counted?: boolean; marks?: ReturnMarks; extras?: ReturnExtras; sheets?: string[]; editOf?: string; // RTN (editOf: the confirmed return this one corrects) (sheets: the names of the returns sheets it was made from)
+  sheetsFrom?: string; // RTN: orders split off a return keep its uploaded sheets, filed under that return's draft id
+  tickets?: Record<string, string>; // RTN waiting for approval: the ticket opened on an order (its number), by the approver
   fromDraft?: string; sortedBy?: string; sortedOn?: string; approvedBy?: string; reviewNotes?: import('./types').ReturnReview['notes']; // RTN approved: the draft it came from, who sorted it (and when), who approved it, and the notes between them
   state?: Loc; cnt?: Record<string, number>; snap?: Record<string, number>; reveal?: boolean; ack?: boolean; // CNT
 }

@@ -259,6 +259,12 @@ $rev7 = $j['rev'] ?? 0;
 ok('a draft can be archived', $s === 200, $j);
 [$s, $j] = $sup->call('GET', "/api/sync/pull?since=$rev7");
 ok('the archived draft arrives as a tombstone (not deleted)', $j['coll']['docs'][0]['gone'] === true && (int)Database::value("SELECT COUNT(*) FROM docs WHERE id='d2'") === 1, $j['coll']['docs']);
+// a customer return answered order by order: the approver splits the orders sent back into a return draft of its own
+$rtnBack = ['id' => 'dRB', 'type' => 'RTN', 'status' => 'draft', 'no' => null, 'date' => date('Y-m-d'), 'by' => 'المدير', 'hdr' => ['refs' => ['B2'], 'sheetsFrom' => 'dR1', 'review' => ['state' => 'rejected', 'by' => 'مشرف', 'at' => gmdate('c'), 'notes' => []]], 'lines' => [], 'log' => []];
+[$s, $j] = $admin->call('POST', '/api/sync/push', ['since' => (int)Database::value('SELECT rev FROM sync_state'), 'coll' => ['docs' => ['up' => [$rtnBack]]]]);
+ok('the approver can split orders off a return into a draft of their own', $s === 200, $j);
+[$s, $j] = $admin->call('POST', '/api/sync/push', ['since' => (int)Database::value('SELECT rev FROM sync_state'), 'coll' => ['docs' => ['up' => [array_merge($rtnBack, ['id' => 'dRB2', 'by' => 'مشرف'])]]]]);
+ok('but not under somebody else\'s name (403)', $s === 403, $j);
 
 // ================= day close
 $today = date('Y-m-d');

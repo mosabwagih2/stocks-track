@@ -20,6 +20,7 @@ import Files from '@/femini/pages/Files';
 import Settings from '@/femini/pages/Settings';
 import Team, { Activity } from '@/femini/pages/Team';
 import Late from '@/femini/pages/Late';
+import TicketsPage from '@/femini/pages/Tickets';
 import Mfg from '@/femini/pages/Mfg';
 import Deliveries from '@/femini/pages/Deliveries';
 import MarketPage from '@/femini/pages/MarketPage';
@@ -50,10 +51,9 @@ const routeTree = root.addChildren([
   page('/ledger', Ledger, 'السجل'),
   page('/insights', Insights, 'التحليلات'), page('/files', Files, 'الملفات'), page('/settings', Settings, 'الإعدادات'),
   // server-only pages (php-app/app/src/Ops)
-  page('/team', Team, 'الحضور والفريق'), page('/late', Late, 'أوردرات متأخرة'), page('/mfg', Mfg, 'التصنيع'), page('/deliveries', Deliveries, 'توريدات المصنع'), page('/market', MarketPage, 'أمازون ونون'), page('/activity', Activity, 'سجل النشاط'),
-  // old addresses (and links already sent in notifications): the decisions are on Insights, tickets in Orders, the ledger in Files
+  page('/team', Team, 'الحضور والفريق'), page('/late', Late, 'أوردرات متأخرة'), page('/mfg', Mfg, 'التصنيع'), page('/deliveries', Deliveries, 'توريدات المصنع'), page('/market', MarketPage, 'أمازون ونون'), page('/activity', Activity, 'سجل النشاط'), page('/tickets', TicketsPage, 'التذاكر'),
+  // old addresses (and links already sent in notifications): the decisions are on Insights, the ledger in Files (tickets: their own page, and still a tab of Orders)
   createRoute({ getParentRoute: () => root, path: '/desk', beforeLoad: () => { throw redirect({ href: '/insights' }); } }),
-  createRoute({ getParentRoute: () => root, path: '/tickets', beforeLoad: ({ location }) => { const q = new URLSearchParams(location.searchStr); q.set('tab', 'tickets'); throw redirect({ href: `/orders?${q}` }); } }),
   createRoute({ getParentRoute: () => root, path: '/supplies', beforeLoad: () => { throw redirect({ to: '/stock', search: { view: 'supplies' } as never }); } }),
 ]);
 const router = createRouter({ routeTree, scrollRestoration: true, defaultPreloadStaleTime: 0 });
