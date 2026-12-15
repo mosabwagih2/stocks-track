@@ -28,6 +28,8 @@ import { useNavigate, useSearchParams } from '@/femini/router';
 import { cn, fmt } from '@/femini/cn';
 import { repo, serverEdition } from '@/femini/data';
 import { ApiError, opsApi, type Ticket } from '@/femini/data/cpanel/ops';
+import { returnTicket } from '@/femini/domain/returnTicket';
+import { actor } from '@/femini/data/repo';
 import type { Derived } from '@/femini/hooks/data';
 import type { Doc, Loc, OpDraft, ReturnReview } from '@/femini/domain/types';
 import { approvesReturns } from '@/femini/access';
@@ -426,8 +428,35 @@ function OpForm({ d, type, draft, prefill, onDone, onBack, onOpen }: { d: Derive
   const r = buildOp(type, { ...hdr, hasPhoto: !!photo }, lines, d.snap.balances, date, d.today, name);
   const eff = effects(r.moves, d.snap.balances);
   const total = r.moves.reduce((a, m) => a + m.qty, 0) / (type === 'SWP' ? 2 : 1);
+  // a ticket for each order of a customer return that came back with a problem, opened as soon as the return is counted (and
+  // by the approver for the orders they choose). An order that already has an open ticket keeps that one. Tickets move no stock.
+  const ordOfRef = (ref: string) => d.orderMap.get(ref) ?? d.archivedOrders.get(ref);
+  const openTickets = async (h: OpHdr, refs: string[], at: { by: string; when?: string; link?: string; note?: string }, any = false) => {
+    const got: Record<string, string> = {}; const bad: string[] = [];
+    if (!serverEdition) return { got, bad };
+    for (const ref of refs) {
+      if (h.tickets?.[ref]) continue;
+      const o = ordOfRef(ref); if (!o) continue;
+      const t = returnTicket(o, h.marks?.[ref], h.extras?.[ref], name, at); if (!t.problem && !any) continue;
+      try {
+        const res = await opsApi<{ ticket: Ticket }>('POST', '/api/tickets', { action: 'create', force: false, t: { type: 'return', refs: ref, title: t.title, follow: 'warehouse', text: t.text, files: [] } });
+        got[ref] = res.ticket.no;
+      } catch (e) {
+        if (e instanceof ApiError && e.code === 'duplicate') got[ref] = String((e.data.dup as Ticket | undefined)?.no ?? '');
+        else bad.push(`${ref}: ${(e as Error).message}`);
+      }
+    }
+    for (const k of Object.keys(got)) if (!got[k]) delete got[k];
+    return { got, bad };
+  };
+  const returnLink = (id: string) => `${location.origin}/operations?op=RTN&draft=${encodeURIComponent(id)}`;
   const confirm = async () => {
     setBusy(true);
+    if (type === 'RTN') {   // the approver counts and confirms at once: the problem orders get their tickets first
+      const { got, bad } = await openTickets(hdr, hdr.refs ?? [], { by: actor(), when: new Date().toISOString() });
+      if (Object.keys(got).length) { hdr.tickets = { ...(hdr.tickets ?? {}), ...got }; setHdr({ ...hdr }); }
+      if (bad.length) alert(`مقدرتش أفتح تذكرة لـ:\n${bad.join('\n')}`);
+    }
     const res = await act(() => repo.postOp({ type, date, hdr, lines, photo, sheets: type === 'RTN' ? sheetFiles : undefined }), (x) => `اتأكدت ${x.doc} (${fmt(x.pieces)} قطعة)`);
     if (res && draftId) await repo.deleteDraft(draftId);
     setBusy(false); if (res) onDone(res.doc);
@@ -438,7 +467,12 @@ function OpForm({ d, type, draft, prefill, onDone, onBack, onOpen }: { d: Derive
   const [rnote, setRnote] = useState('');
   const send = async () => {
     setBusy(true);
-    const id = await act(() => repo.submitReturn({ id: draftId, date, hdr, lines, sheets: sheetFiles, note: rnote }), 'اتبعت المرتجع لمدير المخزن يوافق عليه');
+    // counted: every order that came back with a problem gets its ticket now, with the details, before the approver even looks
+    const key = draftId ?? `D${Date.now().toString(36)}`;
+    const { got, bad } = await openTickets(hdr, hdr.refs ?? [], { by: actor(), when: new Date().toISOString(), link: returnLink(key), note: rnote });
+    const h = Object.keys(got).length ? { ...hdr, tickets: { ...(hdr.tickets ?? {}), ...got } } : hdr;
+    if (bad.length) alert(`مقدرتش أفتح تذكرة لـ:\n${bad.join('\n')}`);
+    const id = await act(() => repo.submitReturn({ id: key, date, hdr: h, lines, sheets: sheetFiles, note: rnote }), Object.keys(got).length ? `اتبعت المرتجع لمدير المخزن يوافق عليه، واتفتح ${fmt(Object.keys(got).length)} تذكرة للأوردرات اللي فيها مشكلة` : 'اتبعت المرتجع لمدير المخزن يوافق عليه');
     setBusy(false); if (id) { setRnote(''); onBack(); }
   };
   // the approver's answer on some orders only: the rest of the return keeps waiting (one order with a problem doesn't hold up the others)
@@ -470,20 +504,7 @@ function OpForm({ d, type, draft, prefill, onDone, onBack, onOpen }: { d: Derive
   // tickets: one for each chosen order (a ticket holds 20 orders at most), followed on the tickets page; an order that has an open ticket already gets that one
   const ticketPart = async () => {
     setBusy(true);
-    const got: Record<string, string> = {}; const bad: string[] = [];
-    for (const ref of pickRefs) {
-      if (hdr.tickets?.[ref]) continue;
-      const o = ordOf(ref); const st = orderMarks(o?.lines ?? [], hdr.marks?.[ref], hdr.extras?.[ref]);
-      const bits = [st.ml && `مفقود ${st.ml}`, st.swaps && `رجع مختلف ${st.swaps}`, st.nEx && `قطع زيادة ${st.nEx}`, st.mx && `هالك ${st.mx}`, st.md && `نضافة ${st.md}`].filter(Boolean).join('، ');
-      const text = [`مرتجع مستني موافقة، جرد ${review?.by ?? ''}${bits ? `: ${bits}` : ''}.`, rnote.trim()].filter(Boolean).join('\n');
-      try {
-        const r = await opsApi<{ ticket: Ticket }>('POST', '/api/tickets', { action: 'create', force: false, t: { type: 'return', refs: ref, title: `مرتجع ${ref}${bits ? `: ${bits}` : ''}`, follow: 'warehouse', text, files: [] } });
-        got[ref] = r.ticket.no;
-      } catch (e) {
-        if (e instanceof ApiError && e.code === 'duplicate') got[ref] = String((e.data.dup as Ticket | undefined)?.no ?? '');
-        else bad.push(`${ref}: ${(e as Error).message}`);
-      }
-    }
+    const { got, bad } = await openTickets(hdr, pickRefs, { by: review?.by ?? actor(), when: review?.notes.find((n) => n.kind === 'send')?.at, link: draftId ? returnLink(draftId) : undefined, note: rnote }, true);
     const tickets = { ...(hdr.tickets ?? {}), ...Object.fromEntries(Object.entries(got).filter(([, v]) => v)) };
     const nh = { ...hdr, tickets }; setHdr(nh);
     await act(() => repo.saveDraft({ id: draftId, type, date, hdr: { ...nh, review } as Record<string, unknown>, lines: lines as unknown as Record<string, unknown>[] }), `اتفتح ${fmt(Object.keys(got).length)} تذكرة، والأوردرات دي فاضلة مستنية في المرتجع`);
@@ -556,7 +577,7 @@ function OpForm({ d, type, draft, prefill, onDone, onBack, onOpen }: { d: Derive
                     <Button variant="primary" className="w-full" disabled={!rPick.ok || busy || dayClosed(d.snap, d.today)} onClick={() => void answerPart(true)}>وافق على المختارين ({fmt(pickPieces)} قطعة)</Button>
                     <Button className="w-full" disabled={busy} onClick={() => void answerPart(false)}>رجّع المختارين للمخزن يعدّل</Button>
                     {serverEdition && <Button className="w-full" disabled={busy} onClick={() => void ticketPart()}>افتح تذكرة للمختارين</Button>}
-                    <p className="text-xs text-muted">الباقي بيفضل مستني موافقة. اللي يرجع للمخزن بيبقى مرتجع لوحده بالملاحظة، واللي عليه تذكرة بيفضل هنا لحد ما تقرر.</p>
+                    <p className="text-xs text-muted">الباقي بيفضل مستني موافقة. اللي يرجع للمخزن بيبقى مرتجع لوحده بالملاحظة. الأوردر اللي عليه تذكرة تقدر توافق عليه وقطعه تدخل المخزن، والتذكرة بتفضل مفتوحة لحد ما تقفلها.</p>
                   </>}
                 </div>}
                 {review?.state === 'rejected' && <p className="text-sm text-muted">رجع للمخزن يعدّله؛ لما يبعته تاني هتقدر توافق عليه.</p>}
