@@ -12,7 +12,10 @@ import type { Order } from './types';
  * Return rows that match no order come back in `missing`, so the form can say why nothing was added (typically: orders
  * from before the system started, or whose pickup was never uploaded). Each one carries the courier's serial, the
  * order's own code (the «xx0000» at the end of the customer's name, the same code the system calls البوليصة) and the
- * day it was ordered (the «Order date» column). Pure.
+ * day it was ordered (the «Order date» column).
+ * A row whose cells match no order is tried once more: a customer return the courier opened as its own shipment has a
+ * new serial, so its order is found by the waybill in «استرجاع اوردر 24775344», or by the code at the end of the
+ * customer's name («… - bu6238»). Pure.
  */
 export interface ReturnsSheet {
   /** orders found, once each, in the sheet's order */
@@ -32,6 +35,8 @@ const TYPE_HEAD = new Set(['type', 'النوع', 'نوعالحركة']);
 const SERIAL_HEAD = new Set(['serial', 'waybill', 'البوليصة', 'بوليصة', 'رقمالبوليصة']);
 const DATE_HEAD = new Set(['orderdate', 'تاريخالأوردر', 'تاريخالاوردر', 'تاريخالطلب']);
 const REF_IN_NAME = /-\s*([a-z]{2}\d{4})\s*$/i;
+/** a customer return the courier opened as its own shipment: «استرجاع اوردر 24775344» names the original order's waybill */
+const BACK_OF = /استرجاع\s*(?:ال)?(?:اوردر|أوردر|طلب|شحنة)?\s*(?:رقم)?\s*#?\s*(\d{6,})/;
 const isoDay = (v: unknown): string => {
   if (typeof v === 'number' && v > 20000 && v < 80000) return new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10);   // an Excel date
   const m = /(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? '')); return m ? m[0] : '';
@@ -57,10 +62,17 @@ export function returnCodesFromSheet(aoa: unknown[][], orders: Order[]): Returns
       const ref = by.get(c);
       if (ref) { hit = true; if (!seen.has(ref)) { seen.add(ref); refs.push(ref); } }
     }
+    const nameRef = r.map((c) => REF_IN_NAME.exec(String(c ?? ''))?.[1]?.toLowerCase()).find(Boolean) ?? '';
+    if (!hit) {
+      // a customer return opened as its own shipment has a new serial: find its order by the original waybill in
+      // «استرجاع اوردر …», then by the order code at the end of the customer's name
+      const back = r.map((c) => BACK_OF.exec(String(c ?? ''))?.[1]).find(Boolean) ?? '';
+      const ref = by.get(back) ?? (nameRef ? by.get(nameRef) : undefined);
+      if (ref) { hit = true; if (!seen.has(ref)) { seen.add(ref); refs.push(ref); } }
+    }
     if (filtered && !hit) {
       const serial = serialCol >= 0 && key(r[serialCol]) ? key(r[serialCol]) : r.map(key).find(Boolean) ?? '?';
-      const ref = r.map((c) => REF_IN_NAME.exec(String(c ?? ''))?.[1]?.toLowerCase()).find(Boolean) ?? '';
-      missing.push({ serial, ref, date: dateCol >= 0 ? isoDay(r[dateCol]) : '' });
+      missing.push({ serial, ref: nameRef, date: dateCol >= 0 ? isoDay(r[dateCol]) : '' });
     }
   }
   return { refs, cells, returnRows, skippedRows, missing };
