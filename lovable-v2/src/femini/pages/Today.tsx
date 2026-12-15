@@ -30,7 +30,6 @@ import { dailyUse, supplyBalance, supplyStatus } from '@/femini/domain/supplies'
 import { cellInfo } from '@/femini/domain/stock';
 import type { Derived } from '@/femini/hooks/data';
 import type { Order } from '@/femini/domain/types';
-import { backupDue } from '@/femini/domain/reports';
 import { DayCloseReport } from '@/femini/components/DayCloseReport';
 import { Deferred } from '@/femini/components/Deferred';
 
@@ -177,7 +176,6 @@ export default function Today() {
         </div>
       </section>
       <div className="grid gap-4">
-        {backupDue(d.snap.lastBackup) && <Alert tone="warn" className="flex flex-wrap items-center justify-between gap-2"><span>{d.snap.lastBackup ? 'مرّ أكثر من أسبوع على آخر نسخة احتياطية؛ حان وقت نسخة حديثة.' : 'لم تؤخذ نسخة احتياطية بعد؛ احمِ شغلك بنسخة الآن.'}</span><Button size="sm" onClick={()=>nav('/settings')}>النسخ الاحتياطي</Button></Alert>}
         {!historical && <MarketWaiting d={d} onOpen={() => nav('/market')} />}
         {!historical && <MarketShort d={d} />}
         {dayClosed(d.snap,selected) && <Alert>اليوم مقفول؛ لا يمكن تسجيل عمليات بتاريخ هذا اليوم قبل فتحه من التقرير.</Alert>}

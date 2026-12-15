@@ -26,6 +26,9 @@ import Deliveries from '@/femini/pages/Deliveries';
 import MarketPage from '@/femini/pages/MarketPage';
 import { serverEdition } from '@/femini/data';
 import { initInstall } from '@/femini/components/InstallApp';
+import { installLatinDigits } from '@/femini/digits';
+
+installLatinDigits();   // digits typed in Arabic go in as English (0-9), in every field
 
 initInstall();
 

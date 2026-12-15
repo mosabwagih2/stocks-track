@@ -173,16 +173,18 @@ final class Restore
     }
 
     /**
-     * The daily automatic backup: once per Cairo day, the same kind of copy as the safety copies (every data table,
-     * gzipped), named daily-YYYY-MM-DD-….json.gz, so it shows in Settings › نسخ الأمان and can be put back from there.
-     * Keeps the newest backup.keep daily copies (30 by default); safety copies taken before a restore are never removed here.
+     * The automatic backup: four times a Cairo day (one in each 6 hours: 00, 06, 12, 18), the same kind of copy as the
+     * safety copies (every data table, gzipped), named daily-YYYY-MM-DD-hHH-….json.gz, so it shows in Settings › نسخ الأمان
+     * and can be put back from there. Keeps backup.keep days of them (30 by default: 4 copies a day); safety copies taken
+     * before a restore are never removed here.
      * Attached files stay on the server's disk as they are (the copy keeps their list). Returns the new file name, or null when today's exists.
      */
     public static function daily(): ?string
     {
-        $day = (new \DateTimeImmutable('now', new \DateTimeZone('Africa/Cairo')))->format('Y-m-d');
-        $name = glob(self::dir() . "/daily-$day-*.json.gz") ? null : self::safetyCopy("daily-$day");
-        $keep = max(3, (int)Config::get('backup.keep', 30));
+        $now = new \DateTimeImmutable('now', new \DateTimeZone('Africa/Cairo'));
+        $slot = $now->format('Y-m-d') . '-h' . str_pad((string)(intdiv((int)$now->format('G'), 6) * 6), 2, '0', STR_PAD_LEFT);
+        $name = glob(self::dir() . "/daily-$slot-*.json.gz") ? null : self::safetyCopy("daily-$slot");
+        $keep = 4 * max(3, (int)Config::get('backup.keep', 30));   // days → copies
         $all = glob(self::dir() . '/daily-*.json.gz') ?: [];
         rsort($all);
         foreach (array_slice($all, $keep) as $old) {

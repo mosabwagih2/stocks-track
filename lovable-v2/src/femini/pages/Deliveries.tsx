@@ -14,6 +14,7 @@ import { skuLabel } from '@/femini/domain/orders';
 import { DELIVERY_AR, DELIVERY_TONE, deliveryDiff, deliveryLabel, deliveryNumbers, deliveryPieceRows, deliveryStats, pcs, type DeliveryLine, type DeliveryStatus, type FactoryDelivery } from '@/femini/domain/delivery';
 import { actor } from '@/femini/data/repo';
 import { deliveriesExcel } from '@/femini/components/deliveriesExcel';
+import { DeliveryTemplate } from '@/femini/components/DeliveryTemplate';
 import { PeriodPicker } from '@/femini/components/PeriodPicker';
 import { PiecesSheet, type PieceCol } from '@/femini/components/ModelPieces';
 import { useRangeParam } from '@/femini/hooks/range';
@@ -50,6 +51,7 @@ export default function Deliveries() {
   const [filter, setFilter] = useState<Filter>('all');
   // the new-delivery form: closed, a new one (true), or a draft carried on
   const [newOpen, setNewOpen] = useState<boolean | FactoryDelivery>(false);
+  const [tplOpen, setTplOpen] = useState(false);
   const [q, setQ] = useState('');
   const [card, setCard] = useState<CardKey | null>(null);
   const { range, setRange, label } = useRangeParam(d?.today);
@@ -75,6 +77,7 @@ export default function Deliveries() {
       <PageHead title="توريدات المصنع" sub="المصنع بيكتب اللي بعته، والمخزن بيستلم. اللي اتستلم بس هو اللي بيدخل المخزون.">
         <PeriodPicker value={range} today={d.today} first={first} onChange={setRange} />
         <Button variant="ghost" disabled={!all.length} title="Excel: ورقة للكل وورقة لكل حالة (التوريدات اللي ظاهرة)" onClick={() => void deliveriesExcel(d, all, `${d.today} ${new Date().toTimeString().slice(0, 5)}`)}><FileSpreadsheet className="size-4" /> Excel</Button>
+        {canSend() && <Button variant="ghost" title="نزّل تمبليت Excel واملاه، أو ارفعه بعد ما تملاه" onClick={() => setTplOpen(true)}><FileSpreadsheet className="size-4" /> توريد من شيت</Button>}
         {canSend() && <Button onClick={() => setNewOpen(true)}><Plus className="size-4" /> توريد جديد</Button>}
       </PageHead>
       <div className="grid gap-3 sm:grid-cols-3">
@@ -95,6 +98,7 @@ export default function Deliveries() {
         ['partial', `${DELIVERY_AR.partial} (${fmt(count('partial'))})`], ['none', `${DELIVERY_AR.none} (${fmt(count('none'))})`]]} />
       {shown.length ? shown.map((x) => <DeliveryCard key={x.id} d={d} x={x} no={nos.get(x.id)} />)
         : <Card><Empty>{every.length ? (q.trim() ? 'مفيش توريدات بالبحث ده في الفترة دي.' : all.length ? 'مفيش توريدات بالحالة دي.' : `مفيش توريدات في ${label}.`) : canSend() ? 'لسه مفيش توريدات. دوس «توريد جديد» واكتب اللي بعته.' : 'لسه المصنع ما بعتش توريدات.'}</Empty></Card>}
+      {tplOpen && <DeliveryTemplate d={d} onClose={() => setTplOpen(false)} />}
       {newOpen && <NewDelivery key={newOpen === true ? 'new' : newOpen.id} d={d} draft={newOpen === true ? null : newOpen} onClose={() => setNewOpen(false)} />}
       {card && <PiecesSheet d={d} title={card === 'sent' ? 'المصنع بعت' : card === 'got' ? 'دخل المخزن' : 'فرق الاستلام'}
         sub={`${label} · ${fmt(st.n)} توريد${q.trim() ? ` · بحث «${q.trim()}»` : ''}. الفرق = اللي اتستلم − اللي اتبعت، على التوريدات اللي اترد عليها بس.`}

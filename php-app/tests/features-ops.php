@@ -387,14 +387,14 @@ ok('a packer cannot download backups', $s === 403, $s);
 [$s] = $admin->call('GET', '/api/admin/restore/points/' . rawurlencode('../config.php'));
 ok('a name outside the backups is refused', $s === 404 || $s === 422, $s);
 $restoreDir = dirname(\Femini\Sync\Restore::pointPath((string)($daily[0]['name'] ?? '')));
-for ($i = 1; $i <= 5; $i++) {
-    file_put_contents("$restoreDir/daily-2000-01-0$i-000000.json.gz", gzencode('{}'));
+for ($i = 10; $i <= 24; $i++) {   // keep = 3 days: 12 copies (4 a day)
+    file_put_contents("$restoreDir/daily-2000-01-$i-000000.json.gz", gzencode('{}'));
 }
 \Femini\Sync\Restore::daily();
 $left = array_filter(\Femini\Sync\Restore::points(), static fn($p) => str_starts_with($p['name'], 'daily-'));
-ok('old daily copies beyond the limit are removed', count($left) === 3, array_column($left, 'name'));
+ok('old automatic copies beyond the limit are removed', count($left) === 12, array_column($left, 'name'));
 [$s, $j] = $admin->call('GET', '/api/overview');
-ok('the overview: tickets, backup, pending updates', $s === 200 && $j['tickets']['open'] === 2 && $j['tickets']['stale'] === 1 && $j['admin']['pending'] === [] && $j['admin']['backup']['daily'] === 3, $j);
+ok('the overview: tickets, backup, pending updates', $s === 200 && $j['tickets']['open'] === 2 && $j['tickets']['stale'] === 1 && $j['admin']['pending'] === [] && $j['admin']['backup']['daily'] === 12, $j);
 [$s, $j] = $packer->call('GET', '/api/overview');
 ok('a packer\'s overview has no admin part', $s === 200 && !isset($j['admin']) && !isset($j['team']), $j);
 [$s, $j] = $admin->call('POST', '/api/overview/targets', ['targets' => ['ordersMonth' => 1500, 'bad key' => 1, 'returnsPct' => '8.5']]);

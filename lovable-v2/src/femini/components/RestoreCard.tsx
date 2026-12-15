@@ -96,7 +96,7 @@ export function RestoreCard() {
       {!!points?.length && (
         <details className="mt-4 rounded-xl border border-line p-3">
           <summary className="cursor-pointer text-sm font-semibold"><History className="me-1 inline size-4" />نسخ الأمان على السيرفر ({points.length})</summary>
-          <p className="mt-2 text-xs text-muted">السيرفر بيحفظ نسخة كل يوم لوحده (daily-…)، ونسخة قبل كل استرجاع. لو حاجة طلعت غلط، رجّع للنسخة اللي قبلها. تقدر تنزّل أي نسخة على جهازك.</p>
+          <p className="mt-2 text-xs text-muted">السيرفر بيحفظ نسخة لوحده 4 مرات في اليوم، كل 6 ساعات (daily-…)، ونسخة قبل كل استرجاع. لو حاجة طلعت غلط، رجّع للنسخة اللي قبلها. تقدر تنزّل أي نسخة على جهازك.</p>
           <div className="mt-2 grid gap-2">{points.map((p) => (
             <div key={p.name} className="rounded-lg border border-line p-2 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-mono text-xs">{p.name}</span><span className="text-xs text-muted">{when(Date.parse(p.at))} · {Math.ceil(p.size / 1024)} KB</span>
