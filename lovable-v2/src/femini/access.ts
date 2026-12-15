@@ -25,14 +25,14 @@ export const approvesReturns = () => !serverEdition || can('retok');
  */
 export const seesShortDetail = () => !serverEdition || isManagerUser() || can('negdetail');
 
-/** the size swap (SWP): «swap», or «count» (a stocktake can always fix sizes too). Mirrors Permissions::DOC on the server. */
-export const canSwap = () => !serverEdition || can('swap') || can('count');
-
 /**
- * The size-swap button on a scan upload refused for «الرصيد لا يسمح» (OrderSheets `UploadSheet`): the admin or a manager only.
- * Everyone sees which variants are short there; the warehouse tells the manager, who fixes the sizes.
+ * The size swap (SWP) is the admin's / a manager's alone, whatever «swap» or «count» a user holds (Rules.php checkMove /
+ * checkDoc refuse anyone else). Everyone sees which variants block a scan upload; the warehouse tells the manager.
  */
-export const swapsFromScan = () => !serverEdition || isManagerUser();
+export const canSwap = () => !serverEdition || isManagerUser();
+
+/** The size-swap button on a scan upload refused for «الرصيد لا يسمح» (OrderSheets `UploadSheet`). */
+export const swapsFromScan = canSwap;
 
 /** the stocktake (CNT) */
 export const canCount = () => !serverEdition || can('count');

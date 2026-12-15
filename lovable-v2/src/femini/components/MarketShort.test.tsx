@@ -23,11 +23,11 @@ async function renderAs(user: { role: string; perms: string[] }) {
 afterEach(() => { cleanup(); vi.resetModules(); });
 
 describe('MarketShort', () => {
-  it('the warehouse sees the order, «الرصيد لا يسمح» and the size swap, without the variants or the numbers', async () => {
-    await renderAs({ role: 'pack', perms: ['scan', 'returns', 'swap'] });
+  it('the warehouse sees the order and «الرصيد لا يسمح», without the variants, the numbers or the size swap (the manager\'s)', async () => {
+    await renderAs({ role: 'pack', perms: ['scan', 'returns', 'swap', 'count'] });
     expect(screen.getByText(/403-777/)).toBeTruthy();
     expect(screen.getByText('الرصيد لا يسمح')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'تبديل مقاس' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'تبديل مقاس' })).toBeNull();
     expect(screen.queryByText(/الجاهز/)).toBeNull();
     expect(screen.queryByText(/FC-BR2-L/)).toBeNull();
     expect((screen.getByRole('button', { name: 'الرصيد لسه لا يسمح' }) as HTMLButtonElement).disabled).toBe(true);
@@ -35,10 +35,11 @@ describe('MarketShort', () => {
   it('the manager sees which variant is short and by how much', async () => {
     await renderAs({ role: 'manager', perms: ['scan', 'count'] });
     expect(screen.getByText(/الجاهز 1 والمطلوب 3/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'تبديل مقاس' })).toBeTruthy();
   });
   it('«negdetail» shows the details to any role', async () => {
     await renderAs({ role: 'pack', perms: ['scan', 'negdetail'] });
     expect(screen.getByText(/الجاهز 1 والمطلوب 3/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'تبديل مقاس' })).toBeNull();   // no «swap», no «count»: no swap button
+    expect(screen.queryByRole('button', { name: 'تبديل مقاس' })).toBeNull();   // not a manager: no swap button
   });
 });

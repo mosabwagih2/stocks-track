@@ -88,14 +88,15 @@ describe('Amazon / noon: a line the shelf does not hold waits open for the emplo
   });
 });
 
-describe('the size swap has its own permission', () => {
+describe('the size swap is the manager\'s alone', () => {
   const swap = async (u: FakeUser) => { const a = as(boot(), u); await a.r.snapshot(); return a.r.postOp({ type: 'SWP', date: T, hdr: {}, lines: [{ sku: skus[0], q: 2, to: skus[1] }] }); };
-  it('«swap» alone allows it, and «count» includes it', async () => {
-    await expect(swap({ id: 'p', name: 'Ali', role: 'pack', perms: ['scan', 'returns', 'swap'] })).resolves.toBeTruthy();
-    await expect(swap({ id: 's', name: 'Sara', role: 'sup', perms: ['count'] })).resolves.toBeTruthy();
+  it('the admin and a manager may swap', async () => {
+    await expect(swap(ADMIN)).resolves.toBeTruthy();
+    await expect(swap({ id: 'm', name: 'Abdallah', role: 'manager', perms: ['scan'] })).resolves.toBeTruthy();
   });
-  it('without either it is refused', async () => {
-    await expect(swap({ id: 'p', name: 'Ali', role: 'pack', perms: ['scan', 'returns'] })).rejects.toThrow();
+  it('anyone else is refused, even with «swap» or «count»', async () => {
+    await expect(swap({ id: 'p', name: 'Ali', role: 'pack', perms: ['scan', 'returns', 'swap'] })).rejects.toThrow();
+    await expect(swap({ id: 's', name: 'Sara', role: 'sup', perms: ['count', 'swap'] })).rejects.toThrow();
   });
   it('a swap cannot take more than the size holds', async () => {
     const a = as(boot(), ADMIN); await a.r.snapshot();
