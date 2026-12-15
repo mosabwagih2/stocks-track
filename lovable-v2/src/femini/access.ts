@@ -28,5 +28,11 @@ export const seesShortDetail = () => !serverEdition || isManagerUser() || can('n
 /** the size swap (SWP): «swap», or «count» (a stocktake can always fix sizes too). Mirrors Permissions::DOC on the server. */
 export const canSwap = () => !serverEdition || can('swap') || can('count');
 
+/**
+ * The size-swap button on a scan upload refused for «الرصيد لا يسمح» (OrderSheets `UploadSheet`): the admin or a manager only.
+ * Everyone sees which variants are short there; the warehouse tells the manager, who fixes the sizes.
+ */
+export const swapsFromScan = () => !serverEdition || isManagerUser();
+
 /** the stocktake (CNT) */
 export const canCount = () => !serverEdition || can('count');

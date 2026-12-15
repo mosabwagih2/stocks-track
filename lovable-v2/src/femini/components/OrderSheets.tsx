@@ -1,4 +1,4 @@
-import { canCount, canSwap, seesShortDetail } from '@/femini/access';
+import { swapsFromScan } from '@/femini/access';
 import { dayClosed } from '@/femini/domain/reports';
 import { nextPickupLabel, usedPickupSheet } from '@/femini/domain/sheetNames';
 import { DateField } from '@/femini/components/DateField';
@@ -199,9 +199,9 @@ export function UploadSheet({ d, mode: m0, onClose, manualRefs, date }: { d: Der
           {scan.unknown.length > 0 && <Alert tone="crit">أكواد غير موجودة في أي بيك أب: <span className="font-mono">{scan.unknown.slice(0, 12).join('، ')}</span>{scan.unknown.length > 12 ? ' ...' : ''}<br />ارفع البيك أب الخاص بها أولًا.</Alert>}
           {scan.unmapped.length > 0 && <Alert tone="warn"><b>{scan.unmapped.length} أوردر فيه صنف مش مربوط بالكتالوج</b>، ومش هيتشحن غير لما يتربط. اربطه من هنا:
             <LinkLines d={d} lines={scan.unmapped.flatMap((r) => ordOf(r)?.unmapped ?? [])} /></Alert>}
-          {neg.length > 0 && <Alert tone="crit"><b>الرصيد لا يسمح</b>. الشيت ده مش هيتسجل، لأن مفيش صنف ينفع رصيده يبقى بالسالب. عدّل المقاسات الأول (تبديل مقاس) وبعدين ارفع الشيت تاني.
-            {seesShortDetail() && <ul className="mt-1 list-disc ps-5">{neg.map((x) => <li key={x.sku}>{skuLabel(d.skuMap, x.sku)}: الجاهز {x.ready} والمطلوب يخرج {x.need}</li>)}</ul>}
-            <div className="mt-2 flex flex-wrap gap-2">{canSwap() && <Button size="sm" onClick={() => { onClose(); nav('/operations?op=SWP'); }}>تبديل مقاس</Button>}{canCount() && <Button size="sm" onClick={() => { onClose(); nav('/operations?op=CNT'); }}>جرد</Button>}</div></Alert>}
+          {neg.length > 0 && <Alert tone="crit"><b>الرصيد لا يسمح</b>. الشيت ده مش هيتسجل، لأن مفيش صنف ينفع رصيده يبقى بالسالب. {swapsFromScan() ? 'عدّل المقاسات الأول (تبديل مقاس) وبعدين ارفع الشيت تاني.' : 'دي القطع اللي موقفاه، بلّغ المدير يعدّل المقاسات وبعدين ارفع الشيت تاني.'}
+            <ul className="mt-1 list-disc ps-5">{neg.map((x) => <li key={x.sku}>{skuLabel(d.skuMap, x.sku)}: الجاهز {x.ready} والمطلوب يخرج {x.need}</li>)}</ul>
+            {swapsFromScan() && <div className="mt-2 flex flex-wrap gap-2"><Button size="sm" onClick={() => { onClose(); nav('/operations?op=SWP'); }}>تبديل مقاس</Button></div>}</Alert>}
           {beforeCount.length > 0 && <Alert tone="crit"><b>{beforeCount.length} أوردر من بيك أب قديم</b> (اتأرشف مع «بداية جديدة» يوم {dmy(beforeCount[0].from)}) وتاريخ الشيت قبل الجرد، يعني قطعه خرجت قبل ما تتعدّ. غيّر تاريخ الشيت ليوم {dmy(beforeCount[0].from)} أو بعده: <span className="font-mono">{beforeCount.slice(0, 12).map((x) => x.ref).join('، ')}</span></Alert>}
           <Button variant="primary" disabled={!scan.matched.length || neg.length > 0 || beforeCount.length > 0 || !(account ?? emp).trim() || closed || busy} onClick={async () => {
             setBusy(true); if (!account) localStorage.setItem('femini-last-emp', emp.trim());
