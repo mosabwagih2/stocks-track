@@ -32,7 +32,7 @@ import { returnTicket } from '@/femini/domain/returnTicket';
 import { actor } from '@/femini/data/repo';
 import type { Derived } from '@/femini/hooks/data';
 import type { Doc, Loc, OpDraft, ReturnReview } from '@/femini/domain/types';
-import { approvesReturns, canSwap } from '@/femini/access';
+import { approvesReturns, canSwap, swapNeedsApproval, swapSide } from '@/femini/access';
 
 const ICON: Record<string, typeof Truck> = { RCV: ArrowDownToLine, RTN: RotateCcw, SRT: Undo2, SHP: Store, CLN: Shuffle, FSD: Factory, FRC: Recycle, CNT: ClipboardCheck, LOS: Search, SWP: ArrowLeftRight, SCN: ScanLine };
 const GROUP_TONE: Record<OpGroup, string> = { in: 'text-good bg-good/10', out: 'text-info bg-info/10', internal: 'text-warn bg-warn/10', control: 'text-accent bg-accent/10' };
@@ -131,6 +131,16 @@ function SimpleLines({ d, type, lines, set, from }: { d: Derived; type: OpType; 
           {type === 'LOS' && <td className={td}><Seg value={l.res ?? 'FOUND'} onChange={(res) => upd(set, i, { res })} options={[['FOUND', 'لقيناه'], ['COMP', 'اتعوّض'], ['OFF', 'مفقود نهائي']]} /></td>}
           <td className={td}><Button size="sm" variant="ghost" aria-label="حذف" onClick={() => set((ls) => ls.filter((_, j) => j !== i))}><Trash2 className="size-4" /></Button></td>
         </tr>))}</tbody></table></TableWrap>
+  );
+}
+
+/** A size-swap request as the other side sees it before answering (read only: they approve it as it was sent). */
+function SwapView({ d, lines }: { d: Derived; lines: OpLine[] }) {
+  return (
+    <TableWrap><table className="w-full text-sm">
+      <thead><tr><th className={th}>من</th><th className={th}>إلى</th><th className={th}>العدد</th></tr></thead>
+      <tbody>{lines.map((l, i) => <tr key={i}><td className={td}>{skuLabel(d.skuMap, l.sku)}</td><td className={td}>{l.to ? skuLabel(d.skuMap, l.to) : ''}</td><td className={cn(td, 'num')}>{fmt(l.q)}</td></tr>)}</tbody>
+    </table></TableWrap>
   );
 }
 
@@ -465,6 +475,23 @@ function OpForm({ d, type, draft, prefill, onDone, onBack, onOpen }: { d: Derive
   const isRtn = type === 'RTN'; const approver = approvesReturns();
   const review = isRtn && draftId ? ((d.snap.drafts ?? []).find((x) => x.id === draftId)?.hdr.review as ReturnReview | undefined) : undefined;
   const [rnote, setRnote] = useState('');
+  // a size swap (on the server) is a request of one side approved by the other: the warehouse approves the manager's, the
+  // manager the warehouse's. Whoever opens the other side's pending request answers it; the sender can edit and send again.
+  const isSwp = type === 'SWP' && swapNeedsApproval(); const mySide = swapSide(); const swapOther = mySide === 'mgr' ? 'المخزن' : 'المدير';
+  const swapReview = isSwp && draftId ? ((d.snap.drafts ?? []).find((x) => x.id === draftId)?.hdr.review as ReturnReview | undefined) : undefined;
+  const swapApprover = !!swapReview && swapReview.state === 'pending' && !!swapReview.side && swapReview.side !== mySide;
+  const sendSwap = async () => {
+    setBusy(true);
+    const id = await act(() => repo.submitSwap({ id: draftId, date, hdr, lines, note: rnote, side: mySide }), `اتبعت طلب التبديل؛ ${swapOther} هيوافق عليه`);
+    setBusy(false); if (id) { setRnote(''); onBack(); }
+  };
+  const answerSwap = async (ok: boolean) => {
+    if (!ok && !rnote.trim()) { alert('اكتب سبب الرجوع عشان صاحب الطلب يعرف يعدّل إيه.'); return; }
+    setBusy(true);
+    const res = await act(() => repo.reviewSwap({ id: draftId!, ok, note: rnote, side: mySide }), (x) => (ok ? `اتوافق واتأكد ${x?.doc ?? ''} (${fmt(x?.pieces ?? 0)} قطعة)` : 'رجع لصاحب الطلب يعدّله'));
+    setBusy(false);
+    if (ok && res) onDone(res.doc); else if (!ok && res !== undefined) onBack();
+  };
   const send = async () => {
     setBusy(true);
     // counted: every order that came back with a problem gets its ticket now, with the details, before the approver even looks
@@ -550,7 +577,7 @@ function OpForm({ d, type, draft, prefill, onDone, onBack, onOpen }: { d: Derive
           <Card title={type === 'RTN' ? 'المرتجعات بالبوليصة' : type === 'CNT' ? 'ورقة الجرد' : type === 'SWP' ? 'التبديلات' : 'الأصناف'}>
             {type === 'RTN' ? <ReturnLines d={d} hdr={hdr} setHdr={setHdr} lines={lines} set={set} onSheet={(f) => setSheetFiles((x) => [...x, f])} pick={partial ? { on: picked, set: setPicked } : undefined} />
               : type === 'CNT' ? <CountSheet d={d} hdr={hdr} setHdr={setHdr} focus={prefill} />
-              : type === 'SWP' ? <SwapLines d={d} lines={lines} set={set} />
+              : type === 'SWP' ? (swapApprover ? <SwapView d={d} lines={lines} /> : <SwapLines d={d} lines={lines} set={set} />)
               : <div className="grid gap-3"><VariantPicker d={d} from={from} onAdd={(s, q) => set((l) => addLine(l, s, q, type === 'LOS' ? { res: 'FOUND' } : type === 'FRC' ? { rej: 0 } : type === 'SRT' ? { to: 'READY' } : {}, from && !MAY_GO_NEGATIVE.has(type) ? qty(d.snap.balances, s, from) : undefined))} /><SimpleLines d={d} type={type} lines={lines} set={set} from={from} /></div>}
           </Card>
         </div>
@@ -567,6 +594,17 @@ function OpForm({ d, type, draft, prefill, onDone, onBack, onOpen }: { d: Derive
             <div className="grid gap-1.5 text-sm">{r.checks.map((c) => <div key={c.t} className="flex items-start gap-2"><span className={c.ok ? 'text-good' : 'text-crit'}>{c.ok ? '✓' : '●'}</span><span>{c.t}</span></div>)}</div>
             {r.err.map((e) => <Alert key={e} tone="crit" className="mt-2">{e}</Alert>)}
             {r.warn.map((w) => <Alert key={w} tone="warn" className="mt-2">{w}</Alert>)}
+            {isSwp ? <div className="mt-4 grid gap-2">
+              {swapReview && <div className="flex flex-wrap items-center gap-2">{swapReview.state === 'pending' ? <Pill tone="warn">مستني موافقة {swapReview.side === 'mgr' ? 'المخزن' : 'المدير'}</Pill> : <Pill tone="crit">رجع للتعديل</Pill>}<span className="text-xs text-muted">طلبه {swapReview.by}</span></div>}
+              {swapReview && swapReview.notes.some((n) => n.text) && <ul className="grid max-h-40 gap-1 overflow-auto text-xs">{swapReview.notes.filter((n) => n.text).map((n, i) => <li key={i}><b>{n.by}</b>{n.kind === 'reject' ? ' (رجّعه)' : ''}: {n.text}</li>)}</ul>}
+              <NoteBox value={rnote} onChange={setRnote} placeholder={swapApprover ? 'ملاحظة (لازم لو هترجّعه)' : `ملاحظة لـ${swapOther} (اختياري)`} className="w-full" />
+              {swapApprover ? <>
+                <Button variant="primary" className="w-full" disabled={!r.ok || busy || dayClosed(d.snap, d.today)} onClick={() => void answerSwap(true)}>وافق وسجّل التبديل ({fmt(total)} قطعة)</Button>
+                <Button className="w-full" disabled={busy} onClick={() => void answerSwap(false)}>رجّعه لـ{swapReview!.side === 'mgr' ? 'المدير' : 'المخزن'} يعدّل</Button>
+              </> : <Button variant="primary" className="w-full" disabled={!r.ok || busy || dayClosed(d.snap, date)} onClick={() => void sendSwap()}>{swapReview?.state === 'pending' ? 'ابعت التعديل للموافقة' : swapReview ? 'ابعته تاني للموافقة' : `ابعت لـ${swapOther} يوافق`} ({fmt(total)} قطعة)</Button>}
+              {!swapApprover && <Button className="w-full" onClick={saveDraft} disabled={busy}><Save className="size-4" /> حفظ كمسودة</Button>}
+              <p className="text-xs text-muted">{swapApprover ? 'لما توافق، القطع بتتبدّل في المخزون على طول، بالظبط زي الطلب.' : `التبديل مش بيحرّك المخزون غير لما ${swapOther} يوافق عليه.`}</p>
+            </div> : <>
             {isRtn && <ReturnReviewBox review={review} approver={approver} note={rnote} setNote={setRnote} onNote={draftId && review ? addNote : undefined} />}
             {!isRtn || (approver && !review) ? <Button variant="primary" className="mt-4 w-full" disabled={!r.ok || busy || dayClosed(d.snap, date)} onClick={confirm}>تأكيد وتسجيل {fmt(total)} قطعة</Button>
               : approver ? <div className="mt-4 grid gap-2">
@@ -584,6 +622,7 @@ function OpForm({ d, type, draft, prefill, onDone, onBack, onOpen }: { d: Derive
               </div>
               : <Button variant="primary" className="mt-4 w-full" disabled={!r.ok || busy || dayClosed(d.snap, date)} onClick={send}>{review ? 'ابعته تاني للموافقة' : 'ابعت لمدير المخزن يوافق'} ({fmt(total)} قطعة)</Button>}
             {!(isRtn && approver && review) && <Button className="mt-2 w-full" onClick={saveDraft} disabled={busy}><Save className="size-4" /> حفظ كمسودة</Button>}
+            </>}
           </Card>
         </div>
       </div>

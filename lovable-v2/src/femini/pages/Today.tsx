@@ -4,6 +4,7 @@ import { dayClosed } from '@/femini/domain/reports';
 import { useMemo, useState } from 'react';
 import { MarketWaiting } from '@/femini/components/Market';
 import { MarketShort } from '@/femini/components/MarketShort';
+import { WaitingApproval } from '@/femini/components/WaitingApproval';
 import { useMarketData } from '@/femini/hooks/market';
 import { storeDaily } from '@/femini/domain/shop';
 import { marketDaily, marketDayFlow, MK_NAME, type Channel, type Recipe } from '@/femini/domain/market';
@@ -176,6 +177,7 @@ export default function Today() {
         </div>
       </section>
       <div className="grid gap-4">
+        {!historical && <WaitingApproval d={d} />}
         {!historical && <MarketWaiting d={d} onOpen={() => nav('/market')} />}
         {!historical && <MarketShort d={d} />}
         {dayClosed(d.snap,selected) && <Alert>اليوم مقفول؛ لا يمكن تسجيل عمليات بتاريخ هذا اليوم قبل فتحه من التقرير.</Alert>}

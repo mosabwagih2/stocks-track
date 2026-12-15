@@ -85,7 +85,8 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
       for (const m of (body.moves ?? []) as Row[]) {
         const type = String(m.type ?? '');
         if (!MOVE_TYPES.includes(type)) throw new HttpError(422, 'bad_move', `نوع حركة غير معروف: ${type}`);
-        if (type === 'OPN' || type === 'SWP') { if (user.role !== 'admin' && user.role !== 'manager') throw new HttpError(403, 'forbidden', type === 'SWP' ? 'تبديل المقاس للمدير بس.' : 'OPN admin'); } else need(type === 'RTN' || type === 'MKR' ? 'retok' : DOC_PERM[type]);   // Rules::checkMove: a return (shop or Amazon / noon) moves stock once approved
+        if (type === 'OPN') { if (user.role !== 'admin' && user.role !== 'manager') throw new HttpError(403, 'forbidden', 'OPN admin'); }
+        else if (type === 'SWP') { if (user.role !== 'admin' && user.role !== 'manager' && !can('swap')) throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بتبديل المقاس.'); }   // Rules::checkMove: either side, approval in checkSwapDoc else need(type === 'RTN' || type === 'MKR' ? 'retok' : DOC_PERM[type]);   // Rules::checkMove: a return (shop or Amazon / noon) moves stock once approved
         if (!/^\d{4}-\d{2}-\d{2}$/.test(String(m.date))) throw new HttpError(422, 'bad_move', 'تاريخ الحركة غلط.');
         if (type !== 'OPN') openDay(m.date);
         for (const f of ['from', 'to']) if (!LOCATIONS.includes(m[f])) throw new HttpError(422, 'bad_move', `مكان الحركة غلط: ${m[f]}`);
@@ -112,7 +113,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
           if (ex && ex.rev > since) { if (ex.payload !== payload || ex.gone) conflicts.push({ coll: name, k: key }); continue; }
           if (ex && ex.payload === payload && !ex.gone) continue;
           const old = ex ? JSON.parse(ex.payload) : null;
-          if (name === 'docs') checkDoc(row, old, { need, can, actorField, openDay, user, hasDelivery: (k) => (body.coll?.fdel?.up ?? []).some((r: Row) => String(r.id) === k) || (R.fdel.has(k) && !R.fdel.get(k)!.gone && JSON.parse(R.fdel.get(k)!.payload).status !== 'draft') });
+          if (name === 'docs') checkDoc(row, old, { need, can, actorField, openDay, user, docs: () => [...R.docs.values()].map((e) => ({ ...JSON.parse(e.payload), _gone: e.gone })), hasDelivery: (k) => (body.coll?.fdel?.up ?? []).some((r: Row) => String(r.id) === k) || (R.fdel.has(k) && !R.fdel.get(k)!.gone && JSON.parse(R.fdel.get(k)!.payload).status !== 'draft') });
           else if (name === 'orders') { if (!['scan', 'cancel', 'returns', 'pickup', 'receive'].some(can)) throw new HttpError(403, 'forbidden', 'orders'); pushedOrders.push(JSON.parse(payload)); }
           else if (name === 'pickups') need('pickup');
           else checkRows(name, row, old, { need, can, actorField, today });
@@ -164,6 +165,13 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
         // a reversal may come in parts (e.g. orders moved later): count its distinct lines, each must mirror one of the original
         const total = isRev ? new Set(M.filter((x) => x.doc === doc).map((x) => `${x.sku}|${x.from}|${x.to}`)).size : M.filter((x) => x.doc === doc).length;
         if (Number.isInteger(d.nMoves) && (isRev ? total > d.nMoves : d.nMoves !== total)) throw failM(`عدد الحركات (${total}) مش زي اللي المستند معلنه (${d.nMoves})`);
+        if (!isRev && type === 'SWP') {   // SyncService::checkSwapMatchesRequest: exactly what the approved request asked
+          const req = R.docs.get(String(d.hdr?.fromDraft ?? '')); const rq0 = req ? JSON.parse(req.payload) : null; const rq = rq0?.type === 'SWP' && rq0.status === 'draft' ? rq0 : null; const want: Record<string, number> = {}; const got: Record<string, number> = {};
+          for (const l of (rq?.lines ?? []) as Row[]) { want[l.sku] = (want[l.sku] ?? 0) - Number(l.q); want[l.to] = (want[l.to] ?? 0) + Number(l.q); }
+          for (const x of M) if (x.doc === doc) got[x.sku] = (got[x.sku] ?? 0) + (x.to === 'READY' ? x.q : 0) - (x.from === 'READY' ? x.q : 0);
+          const clean = (o: Record<string, number>) => JSON.stringify(Object.entries(o).filter(([, v]) => v !== 0).sort(([a], [b]) => (a < b ? -1 : 1)));
+          if (!rq || clean(want) !== clean(got)) throw failM('التبديل لازم يكون زي الطلب اللي اتوافق عليه بالظبط');
+        }
         if (isRev) {   // SyncService::checkReversalMirrorsOriginal: a reversal only undoes what the document moved, at most as much
           const sum = (docNo: string) => { const g: Record<string, number> = {}; for (const x of M) if (x.doc === docNo) g[`${x.sku}|${x.from}|${x.to}`] = (g[`${x.sku}|${x.from}|${x.to}`] ?? 0) + x.q; return g; };
           const orig = sum(no);
@@ -209,10 +217,33 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
   }
 }
 
-function checkDoc(doc: Row, existing: Row | null, x: { need: (p: string) => void; can: (p: string) => boolean; actorField: (b: unknown, o: unknown) => void; openDay: (d: string) => void; user: FakeUser; hasDelivery: (k: string) => boolean }) {
+/** Rules::checkSwapDoc. */
+function checkSwapDoc(doc: Row, existing: Row | null, x: { can: (p: string) => boolean; user: FakeUser; docs: () => Row[] }) {
+  const mgr = x.user.role === 'admin' || x.user.role === 'manager'; const mine = mgr ? 'mgr' : 'wh';
+  if (!mgr && !x.can('swap')) throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بتبديل المقاس.');
+  const status = String(doc.status ?? ''); const sideOf = (d: Row | null) => (d?.hdr?.review?.side as string | undefined) || null;
+  if (status === 'reversed' && existing?.status !== 'reversed' && !mgr) throw new HttpError(403, 'forbidden', 'عكس تبديل المقاس للمدير بس.');
+  if (status === 'draft') {
+    const changed = !existing || encode(doc.lines ?? []) !== encode(existing.lines ?? []);
+    if (changed || sideOf(doc) !== sideOf(existing)) {
+      if (sideOf(doc) !== null && sideOf(doc) !== mine) throw new HttpError(403, 'forbidden', 'طلب التبديل بيتبعت من جهة اللي كتبه: اللي بيعدّل الأصناف هو صاحب الطلب.');
+      if (doc.by !== x.user.name) throw new HttpError(403, 'forged_actor', 'طلب التبديل لازم يكون باسمك. حدّث الصفحة.');
+    }
+    return;
+  }
+  if (status !== 'done') return;
+  if (existing) { if (existing.status === 'draft') throw new HttpError(422, 'swap_unapproved', 'تبديل المقاس بيتسجل لما الطرف التاني يوافق على الطلب.'); return; }
+  const id = String(doc.hdr?.fromDraft ?? ''); const all = x.docs();
+  const req = all.find((d) => d.id === id && d.type === 'SWP' && d.status === 'draft' && !d._gone); const review = req?.hdr?.review;
+  if (!review || review.state !== 'pending' || !['mgr', 'wh'].includes(review.side)) throw new HttpError(422, 'swap_unapproved', 'تبديل المقاس بيتسجل لما الطرف التاني يوافق على الطلب: المخزن يوافق على طلب المدير، والمدير يوافق على طلب المخزن.');
+  if (review.side === mine) throw new HttpError(403, 'forbidden', review.side === 'mgr' ? 'طلب المدير بيوافق عليه المخزن، مش مدير.' : 'طلب المخزن بيوافق عليه المدير، مش المخزن.');
+  if (all.some((d) => d.type === 'SWP' && d.status !== 'draft' && d.hdr?.fromDraft === id)) throw new HttpError(409, 'swap_done', 'طلب التبديل ده اتوافق عليه قبل كده.');
+}
+
+function checkDoc(doc: Row, existing: Row | null, x: { need: (p: string) => void; can: (p: string) => boolean; actorField: (b: unknown, o: unknown) => void; openDay: (d: string) => void; user: FakeUser; hasDelivery: (k: string) => boolean; docs: () => Row[] }) {
   const type = String(doc.type ?? ''); let perm = DOC_PERM[type];
   if (!perm) throw new HttpError(422, 'bad_doc', `نوع مستند غير معروف: ${type}`);
-  if (type === 'SWP' && x.user.role !== 'admin' && x.user.role !== 'manager') throw new HttpError(403, 'forbidden', 'تبديل المقاس للمدير بس.');   // Rules::checkDoc: the size swap is the manager's
+  if (type === 'SWP') checkSwapDoc(doc, existing, x);   // Rules::checkSwapDoc: a request of one side, approved by the other
   if (type === 'MKR') perm = 'retok';   // Rules::checkDoc: an Amazon / noon return is stored when the approver confirms it
   if (type === 'RTN') {   // Rules::checkDoc: the warehouse drafts a return, the approver confirms (and undoes) it
     if (String(doc.status ?? '') === 'draft') { if (!['returns', 'retok'].some(x.can)) throw new HttpError(403, 'forbidden', 'returns'); perm = x.can('returns') ? 'returns' : 'retok'; } else perm = 'retok';
@@ -227,7 +258,7 @@ function checkDoc(doc: Row, existing: Row | null, x: { need: (p: string) => void
   if (!existing) { if (type !== 'SWP') x.need(perm); if (doc.by !== x.user.name) throw new HttpError(403, 'forged_actor', 'اسم منفّذ المستند لازم يكون اسمك.'); if (status === 'done') x.openDay(String(doc.date ?? '')); return; }
   if (existing.status === 'done' && status === 'reversed' && (isAdmin || x.can(perm))) { if (core({ ...existing, status: 'reversed' }) === core(doc)) return; }
   if (['done', 'reversed'].includes(existing.status)) { if (status !== existing.status || core(existing) !== core(doc)) throw new HttpError(409, 'immutable', `المستند اتأكد ومش بيتعدّل (${doc.no}).`); return; }
-  x.need(perm); if (status === 'done') x.openDay(String(doc.date ?? ''));
+  if (type !== 'SWP') x.need(perm); if (status === 'done') x.openDay(String(doc.date ?? ''));   // a size swap: checkSwapDoc
 }
 
 /** without «pickup», an archived pickup changes only by shipping an order of it (open <-> shipped), by «scan» */

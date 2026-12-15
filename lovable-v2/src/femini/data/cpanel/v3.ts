@@ -172,7 +172,11 @@ function docV(x: Doc, orig: Row | undefined, ctx: { id: string; actor: string; n
 const draftL = (d: Row): OpDraft => ({ id: String(d.id), type: String(d.type), date: String(d.date), hdr: structuredClone(d.hdr ?? {}), lines: structuredClone(Array.isArray(d.lines) ? d.lines : []), updatedAt: iso(Array.isArray(d.log) && d.log.length ? d.log[d.log.length - 1].t : Date.parse(`${d.date}T10:00:00Z`)) });
 function draftV(x: OpDraft, orig: Row | undefined, ctx: { actor: string; now: number }): Row {
   if (!orig) return { id: x.id, type: x.type, status: 'draft', no: null, date: x.date, by: ctx.actor, hdr: structuredClone(x.hdr), lines: structuredClone(x.lines), log: [{ t: ctx.now, by: ctx.actor, m: 'اتفتحت مسودة' }] };
-  return patch(orig, draftL(orig), x, [[['date'], (r, v) => { r.date = v.date; }], [['hdr'], (r, v) => { r.hdr = structuredClone(v.hdr); }], [['lines'], (r, v) => { r.lines = structuredClone(v.lines); }]]);
+  const row = patch(orig, draftL(orig), x, [[['date'], (r, v) => { r.date = v.date; }], [['hdr'], (r, v) => { r.hdr = structuredClone(v.hdr); }], [['lines'], (r, v) => { r.lines = structuredClone(v.lines); }]]);
+  // a size-swap request belongs to whoever writes its lines or sends it (Rules::checkSwapDoc): their name, their side
+  const side = (h: unknown) => ((h as { review?: { side?: string } } | undefined)?.review?.side ?? null);
+  if (x.type === 'SWP' && (!same(row.lines, orig.lines) || side(row.hdr) !== side(orig.hdr))) row.by = ctx.actor;
+  return row;
 }
 
 const supplyL = (i: Row): Supply => ({ id: String(i.id), name: String(i.name ?? ''), unit: String(i.unit ?? ''), pack: Number(i.pack) || 1, packName: String(i.packName ?? ''), minAlert: Number(i.min) || 0, note: String(i.note ?? ''), archived: !!i.arch, ...(i.archBy ? { archivedBy: String(i.archBy) } : {}), rule: (i.auto ?? { kind: 'none' }) as Supply['rule'] });

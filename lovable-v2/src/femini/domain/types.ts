@@ -101,5 +101,5 @@ export interface Snapshot {
 }
 
 /** A customer return waiting for approval (in its draft's hdr.review): who sent it, and the notes both ways. */
-export interface ReturnReview { state: 'pending' | 'rejected'; by: string; at: string; notes: { at: string; by: string; kind: 'send' | 'ok' | 'reject' | 'note'; text: string }[] }
+export interface ReturnReview { state: 'pending' | 'rejected'; by: string; at: string; /** a size-swap request: the side that sent it (the other side approves it) */ side?: 'mgr' | 'wh'; notes: { at: string; by: string; kind: 'send' | 'ok' | 'reject' | 'note'; text: string }[] }
 export interface OpDraft { id: string; type: string; date: string; hdr: Record<string, unknown>; lines: Record<string, unknown>[]; updatedAt: string; archivedBy?: string; archivedAt?: string }

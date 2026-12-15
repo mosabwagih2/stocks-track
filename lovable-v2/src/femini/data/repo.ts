@@ -29,6 +29,9 @@ export interface Repo {
   submitReturn(i: { id?: string; date: string; hdr: import('@/femini/domain/ops').OpHdr; lines: import('@/femini/domain/ops').OpLine[]; sheets?: File[]; note?: string }): Promise<string>;
   /** the approver: confirm it (dated today) or send it back to the warehouse with a reason */
   reviewReturn(i: { id: string; ok: boolean; note?: string }): Promise<{ doc: string; pieces: number } | null>;
+  /** A size-swap request for the other side to approve (side: the sender's), and that side's answer. */
+  submitSwap(i: { id?: string; date: string; hdr: import('@/femini/domain/ops').OpHdr; lines: import('@/femini/domain/ops').OpLine[]; note?: string; side: 'mgr' | 'wh' }): Promise<string>;
+  reviewSwap(i: { id: string; ok: boolean; note?: string; side: 'mgr' | 'wh' }): Promise<{ doc: string; pieces: number } | null>;
   /**
    * The approver's answer on some orders of a return waiting for approval: approved (ok), they are confirmed today as their
    * own return; sent back, they become their own return for the warehouse to correct. The other orders stay waiting.

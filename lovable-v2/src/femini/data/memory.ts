@@ -552,6 +552,44 @@ export function createMemoryRepo(backend?: Backend): Repo {
       save(); return key;
     },
     /**
+     * A size-swap request: kept as a draft for the other side to approve (the warehouse approves the manager's, the manager the
+     * warehouse's). Nothing moves until then; sent again after a rejection, it keeps the notes.
+     */
+    async submitSwap({ id, date, hdr, lines, note, side }) {
+      unlocked(date);
+      const skuMap = new Map(allSkus().map((k) => [k.id, k]));
+      const r = buildOp('SWP', { ...hdr, hasPhoto: false }, lines, bal(), date, cairoToday(), (s) => skuLabel(skuMap, s));
+      if (!r.ok) fail(r.err[0] ?? r.checks.find((c) => !c.ok)?.t ?? 'التبديل ناقص');
+      S.drafts = S.drafts ?? []; const key = id ?? `D${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      const was = S.drafts.find((x) => x.id === key); const prev = (was?.hdr.review as ReturnReview | undefined)?.notes ?? [];
+      const at = new Date().toISOString(); const text = (note ?? '').trim();
+      const review: ReturnReview = { state: 'pending', by: actor(), side, at, notes: [...prev, { at, by: actor(), kind: 'send', text }] };
+      const { snap: _s, review: _r, ...keep } = hdr as typeof hdr & { snap?: unknown; review?: unknown };
+      const rec: OpDraft = { id: key, type: 'SWP', date, hdr: { ...(keep as Record<string, unknown>), review }, lines: lines as unknown as Record<string, unknown>[], updatedAt: at };
+      const k = S.drafts.findIndex((x) => x.id === key); if (k >= 0) S.drafts[k] = rec; else S.drafts.push(rec);
+      save(); return key;
+    },
+    /**
+     * The other side's answer on a size-swap request: approved, it is confirmed today exactly as asked (who asked and who
+     * approved are kept on it); rejected, it goes back with the reason and nothing moves.
+     */
+    async reviewSwap({ id, ok, note, side }) {
+      const x = (S.drafts ?? []).find((d) => d.id === id && d.type === 'SWP'); if (!x) fail('طلب التبديل ده مش موجود (يمكن اتأكد أو اتشال).');
+      const review = x!.hdr.review as ReturnReview | undefined; if (!review || review.state !== 'pending') return fail('الطلب ده مش مستني موافقة.');
+      if (review.side === side) fail(side === 'mgr' ? 'طلب المدير بيوافق عليه المخزن، مش مدير.' : 'طلب المخزن بيوافق عليه المدير، مش المخزن.');
+      const at = new Date().toISOString(); const text = (note ?? '').trim();
+      if (!ok) {
+        if (!text) fail('اكتب سبب الرجوع عشان صاحب الطلب يعرف يعدّل إيه.');
+        x!.hdr = { ...x!.hdr, review: { ...review, state: 'rejected', notes: [...review.notes, { at, by: actor(), kind: 'reject', text }] } };
+        x!.updatedAt = at; save(); return null;
+      }
+      const { review: _r, ...rest } = x!.hdr as Record<string, unknown> & { review?: unknown };
+      const notes = [...review.notes, { at, by: actor(), kind: 'ok' as const, text }];
+      const res = await api.postOp({ type: 'SWP', date: cairoToday(), hdr: { ...(rest as OpHdr), fromDraft: id, requestedBy: review.by, requestedOn: x!.date, approvedBy: actor(), reviewNotes: notes } as OpHdr, lines: x!.lines as unknown as OpLine[] });
+      S.drafts = (S.drafts ?? []).filter((d) => d.id !== id); save();
+      return res;
+    },
+    /**
      * The approver's answer on a return the warehouse sent: approved, it is confirmed today (its pieces go where the warehouse
      * sorted them) as a return document that keeps who sorted it, who approved it and the notes; rejected, it goes back to the
      * warehouse with the reason, and nothing moves.
