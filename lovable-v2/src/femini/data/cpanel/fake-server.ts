@@ -85,7 +85,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
       for (const m of (body.moves ?? []) as Row[]) {
         const type = String(m.type ?? '');
         if (!MOVE_TYPES.includes(type)) throw new HttpError(422, 'bad_move', `نوع حركة غير معروف: ${type}`);
-        if (type === 'OPN') { if (user.role !== 'admin' && user.role !== 'manager') throw new HttpError(403, 'forbidden', 'OPN admin'); } else need(type === 'RTN' || type === 'MKR' ? 'retok' : DOC_PERM[type]);   // Rules::checkMove: a return (shop or Amazon / noon) moves stock once approved
+        if (type === 'OPN' || type === 'SWP') { if (user.role !== 'admin' && user.role !== 'manager') throw new HttpError(403, 'forbidden', type === 'SWP' ? 'تبديل المقاس للمدير بس.' : 'OPN admin'); } else need(type === 'RTN' || type === 'MKR' ? 'retok' : DOC_PERM[type]);   // Rules::checkMove: a return (shop or Amazon / noon) moves stock once approved
         if (!/^\d{4}-\d{2}-\d{2}$/.test(String(m.date))) throw new HttpError(422, 'bad_move', 'تاريخ الحركة غلط.');
         if (type !== 'OPN') openDay(m.date);
         for (const f of ['from', 'to']) if (!LOCATIONS.includes(m[f])) throw new HttpError(422, 'bad_move', `مكان الحركة غلط: ${m[f]}`);
@@ -212,6 +212,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
 function checkDoc(doc: Row, existing: Row | null, x: { need: (p: string) => void; can: (p: string) => boolean; actorField: (b: unknown, o: unknown) => void; openDay: (d: string) => void; user: FakeUser; hasDelivery: (k: string) => boolean }) {
   const type = String(doc.type ?? ''); let perm = DOC_PERM[type];
   if (!perm) throw new HttpError(422, 'bad_doc', `نوع مستند غير معروف: ${type}`);
+  if (type === 'SWP' && x.user.role !== 'admin' && x.user.role !== 'manager') throw new HttpError(403, 'forbidden', 'تبديل المقاس للمدير بس.');   // Rules::checkDoc: the size swap is the manager's
   if (type === 'MKR') perm = 'retok';   // Rules::checkDoc: an Amazon / noon return is stored when the approver confirms it
   if (type === 'RTN') {   // Rules::checkDoc: the warehouse drafts a return, the approver confirms (and undoes) it
     if (String(doc.status ?? '') === 'draft') { if (!['returns', 'retok'].some(x.can)) throw new HttpError(403, 'forbidden', 'returns'); perm = x.can('returns') ? 'returns' : 'retok'; } else perm = 'retok';
@@ -223,7 +224,7 @@ function checkDoc(doc: Row, existing: Row | null, x: { need: (p: string) => void
   if (!allowed.includes(status)) throw new HttpError(422, 'bad_doc', 'حالة المستند غير مسموحة.');
   // Rules::checkDoc: a receipt only answers a delivery the factory sent
   if (!existing && type === 'RCV' && String(doc.status ?? '') === 'done' && !x.hasDelivery(String(doc.hdr?.delivery ?? ''))) throw new HttpError(422, 'no_delivery', 'الاستلام لازم يكون على توريد المصنع بعته.');
-  if (!existing) { x.need(perm); if (doc.by !== x.user.name) throw new HttpError(403, 'forged_actor', 'اسم منفّذ المستند لازم يكون اسمك.'); if (status === 'done') x.openDay(String(doc.date ?? '')); return; }
+  if (!existing) { if (type !== 'SWP') x.need(perm); if (doc.by !== x.user.name) throw new HttpError(403, 'forged_actor', 'اسم منفّذ المستند لازم يكون اسمك.'); if (status === 'done') x.openDay(String(doc.date ?? '')); return; }
   if (existing.status === 'done' && status === 'reversed' && (isAdmin || x.can(perm))) { if (core({ ...existing, status: 'reversed' }) === core(doc)) return; }
   if (['done', 'reversed'].includes(existing.status)) { if (status !== existing.status || core(existing) !== core(doc)) throw new HttpError(409, 'immutable', `المستند اتأكد ومش بيتعدّل (${doc.no}).`); return; }
   x.need(perm); if (status === 'done') x.openDay(String(doc.date ?? ''));

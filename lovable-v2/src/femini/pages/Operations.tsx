@@ -32,7 +32,7 @@ import { returnTicket } from '@/femini/domain/returnTicket';
 import { actor } from '@/femini/data/repo';
 import type { Derived } from '@/femini/hooks/data';
 import type { Doc, Loc, OpDraft, ReturnReview } from '@/femini/domain/types';
-import { approvesReturns } from '@/femini/access';
+import { approvesReturns, canSwap } from '@/femini/access';
 
 const ICON: Record<string, typeof Truck> = { RCV: ArrowDownToLine, RTN: RotateCcw, SRT: Undo2, SHP: Store, CLN: Shuffle, FSD: Factory, FRC: Recycle, CNT: ClipboardCheck, LOS: Search, SWP: ArrowLeftRight, SCN: ScanLine };
 const GROUP_TONE: Record<OpGroup, string> = { in: 'text-good bg-good/10', out: 'text-info bg-info/10', internal: 'text-warn bg-warn/10', control: 'text-accent bg-accent/10' };
@@ -74,7 +74,7 @@ function Launcher({ d, onPick, onDraft, onHold }: { d: Derived; onPick: (t: OpTy
                 <span className={cn('grid size-11 shrink-0 place-items-center rounded-xl', GROUP_TONE.out)}><ScanLine className="size-5" /></span>
                 <span className="min-w-0 flex-1"><b className="block">أوردرات اتشحنت</b><span className="text-sm text-muted">الخروج الفعلي من ملف الإسكان — من صفحة الأوردرات</span>{hint.SCN && <span className="mt-1.5 block text-xs font-semibold text-warn">{hint.SCN}</span>}</span>
               </button>)}
-            {OPS.filter((o) => o.grp === g).map((o) => { const I = ICON[o.type]; return (
+            {OPS.filter((o) => o.grp === g && (o.type !== 'SWP' || canSwap())).map((o) => { const I = ICON[o.type]; return (
               <button key={o.type} onClick={() => onPick(o.type)} className="group flex items-start gap-3 rounded-2xl border border-line bg-surface p-4 text-start shadow-sm transition hover:-translate-y-0.5 hover:border-accent/50 hover:shadow-md">
                 <span className={cn('grid size-11 shrink-0 place-items-center rounded-xl', GROUP_TONE[g])}><I className="size-5" /></span>
                 <span className="min-w-0 flex-1"><b className="block">{o.ar}</b><span className="text-sm text-muted">{o.desc}</span>{hint[o.type] && <span className="mt-1.5 block text-xs font-semibold text-warn">{hint[o.type]}</span>}</span>
@@ -715,7 +715,7 @@ export default function Operations() {
     <>
       <PageHead title="العمليات" sub="أي حركة بتغيّر المخزون بتتسجل هنا. الشحن بالإسكان من صفحة الأوردرات." />
       <Tabs value={tab} onChange={(t) => go({ tab: t === 'new' ? null : t, op: null, draft: null, new: null })} tabs={[['new', 'عملية جديدة'], ['docs', `آخر العمليات (${d.snap.docs.length})`], ['shops', `توريدات المحل${pendingShop ? ` · ${pendingShop}` : ''}`], ['counts', 'تقرير الجرد']]} />
-      {tab === 'new' && (op && OPS.some((o) => o.type === op)
+      {tab === 'new' && (op && OPS.some((o) => o.type === op) && (op !== 'SWP' || canSwap())
         ? <OpForm key={`${op}-${draftId ?? ''}-${skusP}`} d={d} type={op} draft={draft} prefill={prefill} onBack={() => go({ op: null, draft: null })} onDone={(no) => go({ op: null, draft: null, ...(op === 'SHP' ? { tab: 'shops', doc: no } : {}) })} onOpen={(no) => go({ doc: no })} />
         : <Launcher d={d} onPick={(t) => t === 'RCV' ? nav('/deliveries') : go({ op: t, draft: null })} onDraft={(x) => go({ op: x.type, draft: x.id })} onHold={() => go({ tab: 'holds', new: null })} />)}
       {tab === 'docs' && <Docs d={d} onOpen={(no) => go({ doc: no })} />}

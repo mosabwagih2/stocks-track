@@ -12,7 +12,7 @@ import { FreshStartCard, RestoreCard } from './RestoreCard';
  * Everything goes through the server API; the server checks every permission again. */
 const PERMS: [string, string][] = [
   ['money', 'يشوف الفلوس والأسعار'], ['scan', 'شحن بالإسكان'], ['returns', 'فرز المرتجع وإرساله'], ['retok', 'موافقة المرتجعات'], ['fdsend', 'إرسال توريدات المصنع'], ['receive', 'تأكيد استلام توريدات المصنع'],
-  ['internal', 'هالك / غسيل / مفقود / هولد'], ['ship', 'توريد للمحل'], ['count', 'الجرد'], ['swap', 'تبديل مقاس'], ['negdetail', 'يشوف تفاصيل «الرصيد لا يسمح»'], ['pickup', 'رفع بيك أب'], ['cancel', 'إلغاء أوردر'],
+  ['internal', 'هالك / غسيل / مفقود / هولد'], ['ship', 'توريد للمحل'], ['count', 'الجرد'],['negdetail', 'يشوف تفاصيل «الرصيد لا يسمح»'], ['pickup', 'رفع بيك أب'], ['cancel', 'إلغاء أوردر'],
   ['catalog', 'تعديل الأصناف والموديلات'], ['supplies', 'المستلزمات'], ['close', 'قفل اليوم وفتحه'], ['settings', 'الإعدادات'], ['users', 'المستخدمين والصلاحيات'],
   ['tickets', 'متابعة كل تذاكر الأوردرات'], ['team', 'الحضور وسجل النشاط'], ['mfg', 'أوردرات التصنيع (المصنع)'],
 ];

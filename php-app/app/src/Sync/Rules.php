@@ -56,6 +56,11 @@ final class Rules
             if (!Permissions::isManager($this->user)) {
                 throw new HttpError(403, 'forbidden', 'الرصيد الافتتاحي للمدير بس.', ['needs' => 'manager']);
             }
+        } elseif ($type === 'SWP') {
+            // the size swap is the admin's / a manager's alone, whatever «swap» or «count» a user holds
+            if (!Permissions::isManager($this->user)) {
+                throw new HttpError(403, 'forbidden', 'تبديل المقاس للمدير بس.', ['needs' => 'manager']);
+            }
         } else {
             // a customer return (RTN) and an Amazon / noon return (MKR) move stock only once someone who approves returns
             // confirms them: the warehouse sorts / counts them and they wait (a draft, or the mkpost row's «count»)
@@ -124,6 +129,10 @@ final class Rules
         if ($perm === null) {
             throw new HttpError(422, 'bad_doc', "نوع مستند غير معروف: $type");
         }
+        if ($type === 'SWP' && !Permissions::isManager($this->user)) {
+            // a size swap (draft, confirmed or reversed) is written by the admin or a manager only (as checkMove)
+            throw new HttpError(403, 'forbidden', 'تبديل المقاس للمدير بس.', ['needs' => 'manager']);
+        }
         $this->checkDocLog($doc, $existing);
         $status = (string)($doc['status'] ?? '');
         if ($type === 'MKR') {
@@ -153,7 +162,9 @@ final class Rules
             }
         }
         if ($existing === null) {
-            $this->need($perm);
+            if ($type !== 'SWP') {   // a size swap was checked above: the admin / a manager, with or without «swap»
+                $this->need($perm);
+            }
             // A document is signed by whoever creates it: it cannot be filed under somebody else's name.
             if (!$this->trustActors && ($doc['by'] ?? null) !== $this->user['name']) {
                 throw new HttpError(403, 'forged_actor', 'اسم منفّذ المستند لازم يكون اسمك. حدّث الصفحة.');
