@@ -58,6 +58,22 @@ describe('returns sheet with a Type column', () => {
       { serial: '23536902', ref: '', date: '2026-10-28' },
     ]);
   });
+  it('a customer return opened as its own shipment is found by «استرجاع اوردر <waybill>» or the code in the name', () => {
+    const h = [...head, 'Shipment contents'];
+    const back = (serial: number, name: string, contents: string) => [...row(serial, 'return', name, '2026-12-10'), contents];
+    const aoa = [h,
+      back(24877137, 'هاني امام - zz0001', 'استرجاع اوردر 23807113'),   // by the original waybill
+      back(24877138, 'منى - AB1234', 'استرجاع'),                          // by the order code in the name
+      back(24877139, 'سارة - qq9999', 'استرجاع اوردر 99999999'),          // neither is known: still missing
+    ];
+    const r = returnCodesFromSheet(aoa, orders);
+    expect(r.refs).toEqual(['ef9012', 'ab1234']);
+    expect(r.missing).toEqual([{ serial: '24877139', ref: 'qq9999', date: '2026-12-10' }]);
+  });
+  it('the second try never reads a collect row', () => {
+    const aoa = [[...head, 'Shipment contents'], [...row(24877137, 'collect', 'x - ab1234'), 'استرجاع اوردر 23807113']];
+    expect(returnCodesFromSheet(aoa, orders).refs).toEqual([]);
+  });
   it('Arabic headers and values work too', () => {
     const aoa = [['البوليصة', 'النوع'], [23807114, 'تحصيل'], [23807113, 'مرتجع']];
     expect(returnCodesFromSheet(aoa, orders).refs).toEqual(['ef9012']);
