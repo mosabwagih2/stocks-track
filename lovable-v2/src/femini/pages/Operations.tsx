@@ -59,7 +59,7 @@ function Launcher({ d, onPick, onDraft, onHold }: { d: Derived; onPick: (t: OpTy
             return (
               <div key={x.id} className="flex items-center gap-3 rounded-xl border border-warn/40 bg-warn/5 p-3">
                 <I className="size-5 text-warn" />
-                <button className="min-w-0 flex-1 text-start" onClick={() => onDraft(x)}><b className="flex flex-wrap items-center gap-1.5">{TYPE_AR[x.type]}{(x.hdr.review as ReturnReview | undefined)?.state === 'pending' ? <Pill tone="warn">مستني موافقة</Pill> : (x.hdr.review as ReturnReview | undefined)?.state === 'rejected' ? <Pill tone="crit">رجع للتعديل</Pill> : null}</b><span className="text-xs text-muted">{x.lines.length} صنف · {x.updatedAt.slice(0, 16).replace('T', ' ')}{(x.hdr.review as ReturnReview | undefined)?.by ? ` · فرزه ${(x.hdr.review as ReturnReview).by}` : ''}</span></button>
+                <button className="min-w-0 flex-1 text-start" onClick={() => onDraft(x)}><b className="flex flex-wrap items-center gap-1.5">{TYPE_AR[x.type]}{(x.hdr.review as ReturnReview | undefined)?.state === 'pending' ? <Pill tone="warn">مستني موافقة</Pill> : (x.hdr.review as ReturnReview | undefined)?.state === 'rejected' ? <Pill tone="crit">رجع للتعديل</Pill> : null}</b><span className="text-xs text-muted">{x.lines.length} صنف · {x.updatedAt.slice(0, 16).replace('T', ' ')}{(x.hdr.review as ReturnReview | undefined)?.by ? ` · ${x.type === 'SWP' ? 'طلبه' : 'فرزه'} ${(x.hdr.review as ReturnReview).by}` : ''}</span></button>
                 <Button size="sm" variant="ghost" aria-label="أرشفة المسودة" onClick={() => act(() => repo.deleteDraft(x.id), 'تمت أرشفة المسودة؛ يمكن استرجاعها من السجل')}><Trash2 className="size-4" /></Button>
               </div>);
           })}</div>
@@ -477,7 +477,7 @@ function OpForm({ d, type, draft, prefill, onDone, onBack, onOpen }: { d: Derive
   const [rnote, setRnote] = useState('');
   // a size swap (on the server) is a request of one side approved by the other: the warehouse approves the manager's, the
   // manager the warehouse's. Whoever opens the other side's pending request answers it; the sender can edit and send again.
-  const isSwp = type === 'SWP' && swapNeedsApproval(); const mySide = swapSide(); const swapOther = mySide === 'mgr' ? 'المخزن' : 'المدير';
+  const isSwp = type === 'SWP' && swapNeedsApproval(); const mySide = swapSide(); const swapOther = mySide === 'mgr' ? 'المخزن' : 'المدير'; const toOther = mySide === 'mgr' ? 'للمخزن' : 'للمدير';
   const swapReview = isSwp && draftId ? ((d.snap.drafts ?? []).find((x) => x.id === draftId)?.hdr.review as ReturnReview | undefined) : undefined;
   const swapApprover = !!swapReview && swapReview.state === 'pending' && !!swapReview.side && swapReview.side !== mySide;
   const sendSwap = async () => {
@@ -597,11 +597,11 @@ function OpForm({ d, type, draft, prefill, onDone, onBack, onOpen }: { d: Derive
             {isSwp ? <div className="mt-4 grid gap-2">
               {swapReview && <div className="flex flex-wrap items-center gap-2">{swapReview.state === 'pending' ? <Pill tone="warn">مستني موافقة {swapReview.side === 'mgr' ? 'المخزن' : 'المدير'}</Pill> : <Pill tone="crit">رجع للتعديل</Pill>}<span className="text-xs text-muted">طلبه {swapReview.by}</span></div>}
               {swapReview && swapReview.notes.some((n) => n.text) && <ul className="grid max-h-40 gap-1 overflow-auto text-xs">{swapReview.notes.filter((n) => n.text).map((n, i) => <li key={i}><b>{n.by}</b>{n.kind === 'reject' ? ' (رجّعه)' : ''}: {n.text}</li>)}</ul>}
-              <NoteBox value={rnote} onChange={setRnote} placeholder={swapApprover ? 'ملاحظة (لازم لو هترجّعه)' : `ملاحظة لـ${swapOther} (اختياري)`} className="w-full" />
+              <NoteBox value={rnote} onChange={setRnote} placeholder={swapApprover ? 'ملاحظة (لازم لو هترجّعه)' : `ملاحظة ${toOther} (اختياري)`} className="w-full" />
               {swapApprover ? <>
                 <Button variant="primary" className="w-full" disabled={!r.ok || busy || dayClosed(d.snap, d.today)} onClick={() => void answerSwap(true)}>وافق وسجّل التبديل ({fmt(total)} قطعة)</Button>
-                <Button className="w-full" disabled={busy} onClick={() => void answerSwap(false)}>رجّعه لـ{swapReview!.side === 'mgr' ? 'المدير' : 'المخزن'} يعدّل</Button>
-              </> : <Button variant="primary" className="w-full" disabled={!r.ok || busy || dayClosed(d.snap, date)} onClick={() => void sendSwap()}>{swapReview?.state === 'pending' ? 'ابعت التعديل للموافقة' : swapReview ? 'ابعته تاني للموافقة' : `ابعت لـ${swapOther} يوافق`} ({fmt(total)} قطعة)</Button>}
+                <Button className="w-full" disabled={busy} onClick={() => void answerSwap(false)}>رجّعه {swapReview!.side === 'mgr' ? 'للمدير' : 'للمخزن'} يعدّل</Button>
+              </> : <Button variant="primary" className="w-full" disabled={!r.ok || busy || dayClosed(d.snap, date)} onClick={() => void sendSwap()}>{swapReview?.state === 'pending' ? 'ابعت التعديل للموافقة' : swapReview ? 'ابعته تاني للموافقة' : `ابعت ${toOther} يوافق`} ({fmt(total)} قطعة)</Button>}
               {!swapApprover && <Button className="w-full" onClick={saveDraft} disabled={busy}><Save className="size-4" /> حفظ كمسودة</Button>}
               <p className="text-xs text-muted">{swapApprover ? 'لما توافق، القطع بتتبدّل في المخزون على طول، بالظبط زي الطلب.' : `التبديل مش بيحرّك المخزون غير لما ${swapOther} يوافق عليه.`}</p>
             </div> : <>

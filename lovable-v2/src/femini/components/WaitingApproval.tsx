@@ -11,7 +11,7 @@ import { waitingItems, type Waiting } from '@/femini/domain/waiting';
 
 const ICON = { RTN: RotateCcw, MKR: RotateCcw, SWP: Shuffle } as const;
 
-/** The home page's «مستني موافقتك»: returns and size swaps waiting for the user's approval, one click away; and what they sent. */
+/** The home page's «مستني موافقتك»: returns and size swaps waiting for the user's approval, one click away; and what they sent (waiting, or sent back to fix). */
 export function WaitingApproval({ d }: { d: Derived }) {
   const nav = useNavigate();
   if (!serverEdition) return null;
@@ -22,13 +22,13 @@ export function WaitingApproval({ d }: { d: Derived }) {
       <I className={act ? 'size-5 shrink-0 text-warn' : 'size-5 shrink-0 text-muted'} />
       <span className="min-w-0 flex-1"><b className="block truncate">{x.title}</b><span className="text-xs text-muted">{x.by} · {fmtDateTime(x.at)}</span></span>
       <span className="num text-sm">{x.size}</span>
-      {act ? <Pill tone="warn">راجع ووافق</Pill> : <Pill>مستني الطرف التاني</Pill>}
+      {act ? <Pill tone="warn">راجع ووافق</Pill> : x.back ? <Pill tone="crit">رجع للتعديل</Pill> : <Pill>مستني الطرف التاني</Pill>}
     </button>); };
   return (
-    <Card title={todo.length ? `مستني موافقتك (${fmt(todo.length)})` : `طلباتك المستنية موافقة (${fmt(mine.length)})`} hint={todo.length ? 'المرتجعات وتبديل المقاس اللي مستنيين ردّك. دوس على أي واحد تفتحه.' : undefined}>
+    <Card title={todo.length ? `مستني موافقتك (${fmt(todo.length)})` : `طلباتك (${fmt(mine.length)})`} hint={todo.length ? 'المرتجعات وتبديل المقاس اللي مستنيين ردّك. دوس على أي واحد تفتحه.' : undefined}>
       <div className="grid gap-2">
         {todo.map((x) => row(x, true))}
-        {todo.length > 0 && mine.length > 0 && <p className="mt-1 flex items-center gap-1.5 text-xs text-muted"><ClipboardCheck className="size-3.5" /> طلباتك المستنية موافقة ({fmt(mine.length)})</p>}
+        {todo.length > 0 && mine.length > 0 && <p className="mt-1 flex items-center gap-1.5 text-xs text-muted"><ClipboardCheck className="size-3.5" /> طلباتك ({fmt(mine.length)})</p>}
         {mine.map((x) => row(x, false))}
       </div>
     </Card>

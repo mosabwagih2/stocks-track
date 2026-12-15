@@ -23,6 +23,7 @@ describe('what waits for approval on the home page', () => {
   it('the warehouse: the manager\'s swap requests; its own returns and requests wait', () => {
     const { todo, mine } = waitingItems(drafts, posts, { approvesReturns: false, swaps: true, side: 'wh', name: 'عبدالله' });
     expect(todo.map((x) => x.key)).toEqual(['s1']);
-    expect(mine.map((x) => x.key)).toEqual(['AMAZON|1', 'r1', 's2']);
+    expect(mine.map((x) => x.key)).toEqual(['AMAZON|1', 'r1', 's2', 's3']);
+    expect(mine.find((x) => x.key === 's3')?.back).toBe(true);   // sent back to fix
   });
 });
