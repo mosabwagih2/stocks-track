@@ -875,7 +875,7 @@ ok('009 leaves a role without the scan alone', $permsOf('factory') === ['mfg'], 
 [$s, $j] = $admin->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'moves' => [mv($nm + 5, 'OPN', 'NEG-BLK-M', 4, 'EXT_OPEN', 'READY')], 'meta' => ['mid' => $nm + 6]]);
 [$s, $j] = $packer->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'moves' => [mv($nm + 6, 'SWP', 'NEG-BLK-M', 1, 'READY', 'EXT_ADJ'), mv($nm + 7, 'SWP', 'NEG-BLK-L', 1, 'EXT_ADJ', 'READY')], 'meta' => ['mid' => $nm + 8]]);
 ok('the warehouse (role pack, «swap») cannot swap a size', $s === 403 && ($j['needs'] ?? '') === 'manager', $j);
-[$s, $j] = $packer->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['docs' => ['up' => [['id' => 'dSWP1', 'no' => 'SWP-T1', 'type' => 'SWP', 'status' => 'draft', 'date' => date('Y-m-d'), 'by' => 'x', 'hdr' => (object)[], 'lines' => []]]]]]);
+[$s, $j] = $packer->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'coll' => ['docs' => ['up' => [['id' => 'dSWP1', 'no' => 'SWP-T1', 'type' => 'SWP', 'status' => 'draft', 'date' => date('Y-m-d'), 'by' => 'x', 'hdr' => (object)[], 'lines' => []]]]]]);
 ok('nor save a size-swap document', $s === 403 && ($j['needs'] ?? '') === 'manager', $j);
 [$s, $j] = $admin->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'moves' => [mv($nm + 6, 'SWP', 'NEG-BLK-M', 1, 'READY', 'EXT_ADJ'), mv($nm + 7, 'SWP', 'NEG-BLK-L', 1, 'EXT_ADJ', 'READY')], 'meta' => ['mid' => $nm + 8]]);
 ok('the admin can swap a size', $s === 200, $j);
