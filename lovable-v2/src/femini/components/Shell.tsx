@@ -6,7 +6,8 @@ import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { whenIdle } from '@/femini/components/Deferred';
 import { AlarmClock, BarChart3, Boxes, Factory, ClipboardList, FileText, Package, ReceiptText, History, Truck, ShoppingBag, Search, Settings as Cog, LayoutGrid, Menu, PanelRightClose, PanelRightOpen, UserCheck, LifeBuoy, X } from 'lucide-react';
 import { serverEdition } from '@/femini/data';
-import { can } from '@/femini/data/cpanel/ops';
+import { can, type TicketsData } from '@/femini/data/cpanel/ops';
+import { useServer } from '@/femini/hooks/ops';
 import { CommandPalette, openPalette } from '@/femini/components/CommandPalette';
 import { useActivityReport } from '@/femini/components/ActivityReport';
 import { useSwipeMenu } from '@/femini/components/useSwipeMenu';
@@ -112,6 +113,8 @@ export default function Shell({ children }: { children: ReactNode }) {
     document.documentElement.classList.remove('dark');
     try { localStorage.removeItem('femini-theme'); } catch { /* private mode */ }
   }, []);
+  // open tickets the user can see (the server lists only theirs, all for a manager): a count on التذاكر, every 2 minutes
+  const openTickets = useServer<TicketsData>(serverEdition && !factoryOnly ? '/api/tickets?status=open' : null, 120000).data?.list.filter((t) => t.status === 'open').length ?? 0;
   const late = useMemo(() => (d && seesCollections() ? lateDays(d.snap, d.today) : null), [d]);   // days that stayed open too long: a dot on التحليلات
   const badge: Record<string, number> = {};
   if (d) {
@@ -120,6 +123,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     if (serverEdition) badge['/operations'] = (d.snap.drafts ?? []).filter((x) => { const r = x.hdr.review as { state?: string; side?: string } | undefined; return r?.state === 'pending' && (x.type === 'RTN' ? approvesReturns() : x.type === 'SWP' && canSwap() && !!r.side && r.side !== swapSide()); }).length;
     if (serverEdition && approvesReturns()) badge['/market'] = (d.snap.mkposts ?? []).filter((p) => !p.ret && p.count?.state === 'pending').length;   // Amazon / noon returns counted, waiting for approval
     badge['/late'] = d.late.length;
+    if (serverEdition) badge['/tickets'] = openTickets;
     if (!serverEdition || can('receive')) badge['/deliveries'] = (d.snap.deliveries ?? []).filter((x) => x.status === 'sent').length;   // deliveries waiting to be received
     if (serverEdition) badge['/mfg'] = d.snap.mfg.some((o) => o.id === mfgId(d.today) && o.status === 'new') ? 1 : 0;   // today's order, not started yet
     badge['/stock'] = d.snap.skus.filter((s) => qty(d.snap.balances, s.id, 'READY') < 0).length;
