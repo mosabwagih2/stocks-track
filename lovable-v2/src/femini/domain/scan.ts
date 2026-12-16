@@ -1,4 +1,5 @@
 import type { Order } from './types';
+import { refuseOtherSheet } from './sheetKind';
 
 export interface ScanRow { code: string; time: string; name: string }
 
@@ -24,6 +25,7 @@ export function parseCsv(text: string): string[][] {
  * random order code.
  */
 export function parseScan(rows: string[][]): ScanRow[] {
+  refuseOtherSheet(rows, 'scan');
   const codeRe = /codecontent|^code$|content|^text$|^barcode$|الكود|^كود/;
   let hi = -1; let head: string[] = [];
   for (let i = 0; i < Math.min(rows.length, 6); i++) {
