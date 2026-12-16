@@ -1,4 +1,4 @@
-// «الرصيد لا يسمح» on Amazon / noon: the warehouse sees the order and the way to the size swap, not WHICH variants are short;
+// «الرصيد لا يسمح» on Amazon / noon: the warehouse sees the order and the way to the size swap (a request the manager approves), not WHICH variants are short;
 // the admin, the manager and «negdetail» see the details.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
@@ -23,11 +23,11 @@ async function renderAs(user: { role: string; perms: string[] }) {
 afterEach(() => { cleanup(); vi.resetModules(); });
 
 describe('MarketShort', () => {
-  it('the warehouse sees the order and «الرصيد لا يسمح», without the variants, the numbers or the size swap (the manager\'s)', async () => {
+  it('the warehouse sees the order and «الرصيد لا يسمح», and the size-swap request, without the variants or the numbers', async () => {
     await renderAs({ role: 'pack', perms: ['scan', 'returns', 'swap', 'count'] });
     expect(screen.getByText(/403-777/)).toBeTruthy();
     expect(screen.getByText('الرصيد لا يسمح')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'تبديل مقاس' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'تبديل مقاس' })).toBeTruthy();
     expect(screen.queryByText(/الجاهز/)).toBeNull();
     expect(screen.queryByText(/FC-BR2-L/)).toBeNull();
     expect((screen.getByRole('button', { name: 'الرصيد لسه لا يسمح' }) as HTMLButtonElement).disabled).toBe(true);

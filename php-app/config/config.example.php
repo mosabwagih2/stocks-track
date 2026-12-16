@@ -39,7 +39,7 @@ return [
     ],
     // Daily automatic backup into storage/restore (made by tools/tick.php). How many daily copies to keep.
     'backup' => [
-        'keep' => 30,
+        'keep' => 30,   // days of automatic copies kept (4 copies a day)
     ],
     // Telegram notifications and check in / out from Telegram. Make a bot with @BotFather and paste its token here,
     // then press "تفعيل البوت" in Settings once. Empty = Telegram switched off.

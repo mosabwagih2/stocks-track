@@ -12,7 +12,6 @@ import { useDerived } from '@/femini/hooks/data';
 import { downloadBlob } from '@/femini/data/backup';
 import { previewBackup, type ImportPreview } from '@/femini/data/legacy-backup';
 import { LOC_AR } from '@/femini/domain/constants';
-import { backupDue } from '@/femini/domain/reports';
 import { friendlyError } from '@/femini/data/errors';
 // the cloud sign-in is only for the browser edition: loaded on demand, never in the server edition
 const AccountPanel = lazy(() => import('@/femini/components/AccountPanel').then((m) => ({ default: m.AccountPanel })));
@@ -58,7 +57,6 @@ export default function Settings() {
     <>
       <PageHead title="الإعدادات" sub="النسخ الاحتياطي وسلامة البيانات." />
       {error && <div role="alert" className="mb-4"><Alert tone="crit">{error}</Alert></div>}
-      {d && backupDue(d.snap.lastBackup) && <Alert tone="warn" className="mb-4">{d.snap.lastBackup ? 'مرّ أكثر من أسبوع على آخر نسخة احتياطية؛ نزّل نسخة حديثة لحماية شغلك.' : 'لم تؤخذ نسخة احتياطية بعد؛ نزّل نسخة لحماية شغلك.'}</Alert>}
       <div className="grid gap-4 md:grid-cols-2">
         <Suspense fallback={null}><AccountPanel /></Suspense>
         <ModelCosts />

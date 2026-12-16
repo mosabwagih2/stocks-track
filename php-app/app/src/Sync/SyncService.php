@@ -313,7 +313,39 @@ final class SyncService
             }
             if ($isRev) {
                 $this->checkReversalMirrorsOriginal($no, $doc, $fail);
+            } elseif ($type === 'SWP') {
+                $this->checkSwapMatchesRequest($doc, (array)json_decode($row['payload'], true), $fail);
             }
+        }
+    }
+
+    /**
+     * A size swap moves exactly what the approved request asked (Rules::checkSwapDoc): per sku, the same pieces out of and
+     * into «ready».
+     * @param callable(string):\Throwable $fail
+     */
+    private function checkSwapMatchesRequest(string $doc, array $payload, callable $fail): void
+    {
+        $id = (string)(($payload['hdr'] ?? [])['fromDraft'] ?? '');
+        $req = $id === '' ? null : json_decode((string)Database::value("SELECT payload FROM docs WHERE id = ? AND type = 'SWP' AND status = 'draft'", [$id]), true);
+        $want = [];
+        foreach ((array)($req['lines'] ?? []) as $l) {
+            $q = (int)($l['q'] ?? 0);
+            $want[(string)($l['sku'] ?? '')] = ($want[(string)($l['sku'] ?? '')] ?? 0) - $q;
+            $want[(string)($l['to'] ?? '')] = ($want[(string)($l['to'] ?? '')] ?? 0) + $q;
+        }
+        $got = [];
+        foreach (Database::all('SELECT sku, from_loc, to_loc, SUM(q) AS q FROM moves WHERE doc = ? GROUP BY sku, from_loc, to_loc', [$doc]) as $r) {
+            $q = (int)$r['q'];
+            $got[$r['sku']] = ($got[$r['sku']] ?? 0) + ($r['to_loc'] === 'READY' ? $q : 0) - ($r['from_loc'] === 'READY' ? $q : 0);
+        }
+        $clean = static function (array $x): array {
+            $x = array_filter($x, static fn($v) => $v !== 0);
+            ksort($x);
+            return $x;
+        };
+        if (!is_array($req) || $clean($want) !== $clean($got)) {
+            throw $fail('التبديل لازم يكون زي الطلب اللي اتوافق عليه بالظبط');
         }
     }
 

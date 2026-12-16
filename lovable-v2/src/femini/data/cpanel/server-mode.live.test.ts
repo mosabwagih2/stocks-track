@@ -89,7 +89,9 @@ describe.skipIf(!boot)('server edition on the live data', () => {
     await r.confirmShopDelivery(shp.doc, photo()); await consistent(srv, r);
     s = await r.snapshot(); const now = qty(s.balances, ready[6] ?? k, 'READY');
     await r.postOp({ type: 'CNT', date: T, hdr: { state: 'READY', cnt: { [ready[6] ?? k]: now - 1 }, snap: { [ready[6] ?? k]: now }, reveal: true }, lines: [] }); await consistent(srv, r);
-    await r.postOp({ type: 'SWP', date: T, hdr: {}, lines: [{ sku: ready[7], q: 1, to: ready[8] }] }); await consistent(srv, r);
+    // a size swap is a request the other side approves: one user can send it, never approve their own
+    const swq = await r.submitSwap({ date: T, hdr: {}, lines: [{ sku: ready[7], q: 1, to: ready[8] }], side: 'mgr' }); await consistent(srv, r);
+    await expect(r.reviewSwap({ id: swq, ok: true, side: 'mgr' })).rejects.toThrow(); await r.deleteDraft(swq); await consistent(srv, r);
     await r.postOp({ type: 'RCV', date: T, hdr: { ref: 'F-1', declared: 2 }, lines: [{ sku: k, q: 2 }], photo: photo() }); await consistent(srv, r);
     await r.moveState({ lines: [{ sku: ready[9], qty: 1 }], from: 'READY', to: 'DIRTY', reason: 'اختبار' }); await consistent(srv, r);
     // holds

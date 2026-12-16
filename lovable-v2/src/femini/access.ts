@@ -26,10 +26,14 @@ export const approvesReturns = () => !serverEdition || can('retok');
 export const seesShortDetail = () => !serverEdition || isManagerUser() || can('negdetail');
 
 /**
- * The size swap (SWP) is the admin's / a manager's alone, whatever «swap» or «count» a user holds (Rules.php checkMove /
- * checkDoc refuse anyone else). Everyone sees which variants block a scan upload; the warehouse tells the manager.
+ * The size swap (SWP): the admin / a manager and the warehouse (with «swap» or «count») each send a request, and the other
+ * side approves it: the warehouse approves the manager's, the manager the warehouse's (Rules.php checkSwapDoc).
  */
-export const canSwap = () => !serverEdition || isManagerUser();
+export const canSwap = () => !serverEdition || isManagerUser() || can('swap') || can('count');
+/** Which side of a size-swap request the user is on. */
+export const swapSide = (): 'mgr' | 'wh' => (isManagerUser() ? 'mgr' : 'wh');
+/** Size swaps need the other side's approval on the server; the local edition (one user) records them at once. */
+export const swapNeedsApproval = () => serverEdition;
 
 /** The size-swap button on a scan upload refused for «الرصيد لا يسمح» (OrderSheets `UploadSheet`). */
 export const swapsFromScan = canSwap;

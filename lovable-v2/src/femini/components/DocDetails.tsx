@@ -36,8 +36,9 @@ function facts(d: Derived, doc: Doc, pieces: number, varieties: number): [string
   if (doc.type === 'RTN' && Array.isArray(h.sheets) && h.sheets.length) out.push(['الشيت', <span className="break-all text-sm">{(h.sheets as string[]).join('، ')}</span>]);
   if (doc.type === 'RTN' && s('editOf')) out.push(['تعديل على', <span className="num">{s('editOf')}</span>]);
   if (doc.type === 'RTN' && s('sortedBy')) out.push(['فرزه', `${s('sortedBy')}${s('sortedOn') ? ` · ${dmy(s('sortedOn')!)}` : ''}`]);
-  if (doc.type === 'RTN' && s('approvedBy')) out.push(['وافق عليه', s('approvedBy')]);
-  if (doc.type === 'RTN' && Array.isArray(h.reviewNotes)) { const ns = (h.reviewNotes as { by: string; text: string }[]).filter((n) => n.text); if (ns.length) out.push(['الملاحظات', <span className="grid gap-0.5 text-sm">{ns.map((n, i) => <span key={i}><b>{n.by}:</b> {n.text}</span>)}</span>]); }
+  if (doc.type === 'SWP' && s('requestedBy')) out.push(['طلبه', `${s('requestedBy')}${s('requestedOn') ? ` · ${dmy(s('requestedOn')!)}` : ''}`]);
+  if ((doc.type === 'RTN' || doc.type === 'SWP') && s('approvedBy')) out.push(['وافق عليه', s('approvedBy')]);
+  if ((doc.type === 'RTN' || doc.type === 'SWP') && Array.isArray(h.reviewNotes)) { const ns = (h.reviewNotes as { by: string; text: string }[]).filter((n) => n.text); if (ns.length) out.push(['الملاحظات', <span className="grid gap-0.5 text-sm">{ns.map((n, i) => <span key={i}><b>{n.by}:</b> {n.text}</span>)}</span>]); }
   if (doc.type === 'SCN' && list('refs')) out.push(['الأوردرات', <span className="num">{fmt(list('refs'))}</span>]);
   if (s('emp')) out.push(['الموظف', s('emp')]);
   if (doc.type === 'FSD') out.push(['نوع الإرسال', h.kind === 'scrap' ? 'تسليم هالك' : 'غسيل (هيرجع)']);

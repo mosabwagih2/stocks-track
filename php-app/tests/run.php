@@ -871,16 +871,58 @@ $permsOf = static fn(string $id) => json_decode((string)Database::value('SELECT 
 ok('009 gives «swap» to the scan roles, once', $permsOf('pack') === ['scan', 'returns', 'swap'] && $permsOf('manager') === ['money', 'scan', 'count', 'swap', 'negdetail'], [$permsOf('pack'), $permsOf('manager')]);
 ok('009 leaves a role without the scan alone', $permsOf('factory') === ['mfg'], $permsOf('factory'));
 
-// ================= the size swap is the admin's / a manager's alone, whatever «swap» or «count» a user holds
+// ================= the size swap: one side asks, the other approves (the warehouse the manager's request, the manager the warehouse's)
 [$s, $j] = $admin->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'moves' => [mv($nm + 5, 'OPN', 'NEG-BLK-M', 4, 'EXT_OPEN', 'READY')], 'meta' => ['mid' => $nm + 6]]);
-[$s, $j] = $packer->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'moves' => [mv($nm + 6, 'SWP', 'NEG-BLK-M', 1, 'READY', 'EXT_ADJ'), mv($nm + 7, 'SWP', 'NEG-BLK-L', 1, 'EXT_ADJ', 'READY')], 'meta' => ['mid' => $nm + 8]]);
-ok('the warehouse (role pack, «swap») cannot swap a size', $s === 403 && ($j['needs'] ?? '') === 'manager', $j);
-[$s, $j] = $packer->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'coll' => ['docs' => ['up' => [['id' => 'dSWP1', 'no' => 'SWP-T1', 'type' => 'SWP', 'status' => 'draft', 'date' => date('Y-m-d'), 'by' => 'x', 'hdr' => (object)[], 'lines' => []]]]]]);
-ok('nor save a size-swap document', $s === 403 && ($j['needs'] ?? '') === 'manager', $j);
-[$s, $j] = $admin->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'moves' => [mv($nm + 6, 'SWP', 'NEG-BLK-M', 1, 'READY', 'EXT_ADJ'), mv($nm + 7, 'SWP', 'NEG-BLK-L', 1, 'EXT_ADJ', 'READY')], 'meta' => ['mid' => $nm + 8]]);
-ok('the admin can swap a size', $s === 200, $j);
-[$s, $j] = $admin->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'moves' => [mv($nm + 8, 'SWP', 'NEG-BLK-M', 9, 'READY', 'EXT_ADJ'), mv($nm + 9, 'SWP', 'NEG-BLK-L', 9, 'EXT_ADJ', 'READY')], 'meta' => ['mid' => $nm + 10]]);
-ok('but not more than the size holds', $s === 422 && ($j['error'] ?? '') === 'negative_stock', $j);
+foreach ([$admin, $packer, $mgr] as $c) {
+    $c->autoDoc = false;
+}
+$swId = $nm + 6;
+$swReq = static fn(string $id, string $by, string $side, int $q = 1): array => ['id' => $id, 'no' => null, 'type' => 'SWP', 'status' => 'draft', 'date' => date('Y-m-d'), 'by' => $by,
+    'hdr' => ['review' => ['state' => 'pending', 'by' => $by, 'side' => $side, 'at' => gmdate('c'), 'notes' => []]], 'lines' => [['sku' => 'NEG-BLK-M', 'to' => 'NEG-BLK-L', 'q' => $q]], 'log' => []];
+// the approval: a new confirmed document naming the request, with its two moves (out of one size, into the other)
+$swApprove = function (Client $c, string $no, string $from, int $q = 1, ?array $asDoc = null) use (&$swId, $revNow, $ep): array {
+    $a = mv($swId, 'SWP', 'NEG-BLK-M', $q, 'READY', 'EXT_ADJ'); $b = mv($swId + 1, 'SWP', 'NEG-BLK-L', $q, 'EXT_ADJ', 'READY');
+    $a['doc'] = $no; $b['doc'] = $no;
+    $doc = $asDoc ?? ['id' => "d$no", 'no' => $no, 'type' => 'SWP', 'status' => 'done', 'date' => date('Y-m-d'), 'by' => $c->userName, 'hdr' => ['fromDraft' => $from], 'lines' => [], 'log' => [], 'nMoves' => 2];
+    $r = $c->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'moves' => [$a, $b], 'coll' => ['docs' => ['up' => [$doc]]], 'meta' => ['mid' => $swId + 2]]);
+    if ($r[0] === 200) {
+        $swId += 2;
+    }
+    return $r;
+};
+$swSend = static fn(Client $c, array $row): array => $c->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'coll' => ['docs' => ['up' => [$row]]]]);
+[$s, $j] = $swApprove($admin, 'SWP-T1', '');
+ok('a size swap is never recorded straight away, not even by the admin', $s === 422 && ($j['error'] ?? '') === 'swap_unapproved' && $readyOf('NEG-BLK-M') === 4, $j);
+[$s, $j] = $swSend($mgr, $swReq('rqM', $mgr->userName, 'mgr'));
+ok('the manager sends a size-swap request', $s === 200, $j);
+[$s, $j] = $swApprove($mgr, 'SWP-T2', 'rqM');
+ok('the manager cannot approve the manager\'s own request', $s === 403, $j);
+[$s, $j] = $swApprove($admin, 'SWP-T2', 'rqM');
+ok('nor can the admin (the same side)', $s === 403, $j);
+[$s, $j] = $swApprove($packer, 'SWP-T2', 'rqM', 2);
+ok('the warehouse cannot approve something other than what was asked', $s === 409 && ($j['error'] ?? '') === 'orphan_moves' && $readyOf('NEG-BLK-M') === 4, $j);
+[$s, $j] = $swApprove($packer, 'SWP-T2', 'rqM');
+ok('the warehouse (pack, «swap») approves the manager\'s request: the stock moves', $s === 200 && $readyOf('NEG-BLK-M') === 3, $j);
+[$s, $j] = $swApprove($packer, 'SWP-T3', 'rqM');
+ok('a request is approved once only', $s === 409 && ($j['error'] ?? '') === 'swap_done' && $readyOf('NEG-BLK-M') === 3, $j);
+[$s, $j] = $swSend($packer, $swReq('rqX', $packer->userName, 'mgr'));
+ok('the warehouse cannot send a request as the manager\'s side', $s === 403, $j);
+[$s, $j] = $swSend($packer, $swReq('rqW', $packer->userName, 'wh'));
+ok('the warehouse sends its own request', $s === 200, $j);
+[$s, $j] = $swApprove($packer, 'SWP-T4', 'rqW');
+ok('the warehouse cannot approve its own request', $s === 403 && $readyOf('NEG-BLK-M') === 3, $j);
+[$s, $j] = $swApprove($mgr, 'SWP-T4', 'rqW');
+ok('the manager approves the warehouse\'s request', $s === 200 && $readyOf('NEG-BLK-M') === 2, $j);
+[$s, $j] = $swSend($mgr, $swReq('rqSelf', $mgr->userName, 'mgr'));
+$self = array_merge($swReq('rqSelf', $mgr->userName, 'mgr'), ['no' => 'SWP-T5', 'status' => 'done', 'hdr' => ['fromDraft' => 'rqSelf'], 'nMoves' => 2]);
+[$s, $j] = $swApprove($packer, 'SWP-T5', 'rqSelf', 1, $self);
+ok('a request cannot turn itself into a confirmed swap', $s === 422 && ($j['error'] ?? '') === 'swap_unapproved' && $readyOf('NEG-BLK-M') === 2, $j);
+[$s, $j] = $swSend($mgr, $swReq('rqBig', $mgr->userName, 'mgr', 9));
+[$s, $j] = $swApprove($packer, 'SWP-T6', 'rqBig', 9);
+ok('but not more than the size holds when it is approved', $s === 422 && ($j['error'] ?? '') === 'negative_stock', $j);
+foreach ([$admin, $packer, $mgr] as $c) {
+    $c->autoDoc = true;
+}
 // ================= a backup bigger than the server's upload limit goes up in parts (a real one holds ~15 MB of photos)
 $bk = ['app' => 'femini-stock', 'v' => 3, 'at' => 1797282263964, 'source' => 'test', 'rev' => 1,
     'state' => Femini\Sync\Snapshot::build(['id' => $adminId, 'name' => 'المدير', 'perms' => ['*']])['state'], 'photos' => (object)[], 'files' => [],

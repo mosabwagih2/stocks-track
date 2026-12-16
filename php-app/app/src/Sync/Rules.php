@@ -57,9 +57,10 @@ final class Rules
                 throw new HttpError(403, 'forbidden', 'الرصيد الافتتاحي للمدير بس.', ['needs' => 'manager']);
             }
         } elseif ($type === 'SWP') {
-            // the size swap is the admin's / a manager's alone, whatever «swap» or «count» a user holds
-            if (!Permissions::isManager($this->user)) {
-                throw new HttpError(403, 'forbidden', 'تبديل المقاس للمدير بس.', ['needs' => 'manager']);
+            // a size swap moves stock only when it answers the other side's request (checkSwapDoc): the admin / a manager
+            // and the warehouse (with «swap») may each post one, never on their own request
+            if (!Permissions::isManager($this->user) && !Permissions::can($this->user, 'swap')) {
+                throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بتبديل المقاس.', ['needs' => 'swap']);
             }
         } else {
             // a customer return (RTN) and an Amazon / noon return (MKR) move stock only once someone who approves returns
@@ -129,9 +130,8 @@ final class Rules
         if ($perm === null) {
             throw new HttpError(422, 'bad_doc', "نوع مستند غير معروف: $type");
         }
-        if ($type === 'SWP' && !Permissions::isManager($this->user)) {
-            // a size swap (draft, confirmed or reversed) is written by the admin or a manager only (as checkMove)
-            throw new HttpError(403, 'forbidden', 'تبديل المقاس للمدير بس.', ['needs' => 'manager']);
+        if ($type === 'SWP') {
+            $this->checkSwapDoc($doc, $existing);
         }
         $this->checkDocLog($doc, $existing);
         $status = (string)($doc['status'] ?? '');
@@ -162,7 +162,7 @@ final class Rules
             }
         }
         if ($existing === null) {
-            if ($type !== 'SWP') {   // a size swap was checked above: the admin / a manager, with or without «swap»
+            if ($type !== 'SWP') {   // a size swap was checked above (checkSwapDoc): the admin / a manager, or «swap»
                 $this->need($perm);
             }
             // A document is signed by whoever creates it: it cannot be filed under somebody else's name.
@@ -190,7 +190,9 @@ final class Rules
             }
             return;
         }
-        $this->need($perm);
+        if ($type !== 'SWP') {   // a size swap: checkSwapDoc
+            $this->need($perm);
+        }
         if ($status === 'done') {
             $this->assertOpenDay((string)($doc['date'] ?? ''));
         }
@@ -204,6 +206,68 @@ final class Rules
         }
         if ($by !== $this->user['name'] && !in_array($by, ['النظام', 'تلقائي'], true)) {
             throw new HttpError(403, 'forged_actor', 'اسم المنفّذ لازم يكون اسمك. حدّث الصفحة.');
+        }
+    }
+
+    /** The side of a size swap a user is on: «mgr» (the admin / a manager) or «wh» (the warehouse, anyone else with «swap»). */
+    private function swapSide(): string
+    {
+        return Permissions::isManager($this->user) ? 'mgr' : 'wh';
+    }
+
+    /**
+     * A size swap is a request of one side approved by the other: the warehouse approves the manager's request, the manager
+     * the warehouse's. The request is a draft whose hdr.review.side is its writer's side (whoever writes its lines owns it);
+     * it is confirmed by a new document whose hdr.fromDraft names a pending request of the other side, once, and that moves
+     * exactly what the request asked (SyncService::checkSwapMatchesRequest). Undoing a confirmed swap is a manager's.
+     */
+    private function checkSwapDoc(array $doc, ?array $existing): void
+    {
+        if (!Permissions::isManager($this->user) && !Permissions::can($this->user, 'swap')) {
+            throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بتبديل المقاس.', ['needs' => 'swap']);
+        }
+        if ($this->trustActors) {
+            return;
+        }
+        $status = (string)($doc['status'] ?? '');
+        $sideOf = static fn(?array $d): ?string => is_array($d['hdr']['review'] ?? null) ? (($d['hdr']['review']['side'] ?? null) ?: null) : null;
+        if ($status === 'reversed' && ($existing['status'] ?? '') !== 'reversed' && !Permissions::isManager($this->user)) {
+            throw new HttpError(403, 'forbidden', 'عكس تبديل المقاس للمدير بس.', ['needs' => 'manager']);
+        }
+        if ($status === 'draft') {
+            $linesChanged = $existing === null || Collections::encode($doc['lines'] ?? []) !== Collections::encode($existing['lines'] ?? []);
+            $side = $sideOf($doc);
+            if ($linesChanged || $side !== $sideOf($existing)) {
+                if ($side !== null && $side !== $this->swapSide()) {
+                    throw new HttpError(403, 'forbidden', 'طلب التبديل بيتبعت من جهة اللي كتبه: اللي بيعدّل الأصناف هو صاحب الطلب.', ['needs' => 'swap']);
+                }
+                if (($doc['by'] ?? null) !== $this->user['name']) {
+                    throw new HttpError(403, 'forged_actor', 'طلب التبديل لازم يكون باسمك. حدّث الصفحة.');
+                }
+            }
+            return;
+        }
+        if ($status !== 'done') {
+            return;
+        }
+        if ($existing !== null) {
+            if (($existing['status'] ?? '') === 'draft') {   // a request never confirms itself: the approval is a new document
+                throw new HttpError(422, 'swap_unapproved', 'تبديل المقاس بيتسجل لما الطرف التاني يوافق على الطلب.');
+            }
+            return;
+        }
+        $id = (string)(($doc['hdr'] ?? [])['fromDraft'] ?? '');
+        $row = $id === '' ? null : Database::one("SELECT status, payload FROM docs WHERE id = ? AND type = 'SWP' AND gone = 0", [$id]);
+        $req = $row !== null && $row['status'] === 'draft' ? json_decode($row['payload'], true) : null;
+        $review = is_array($req) ? ($req['hdr']['review'] ?? null) : null;
+        if (!is_array($review) || ($review['state'] ?? '') !== 'pending' || !in_array($review['side'] ?? '', ['mgr', 'wh'], true)) {
+            throw new HttpError(422, 'swap_unapproved', 'تبديل المقاس بيتسجل لما الطرف التاني يوافق على الطلب: المخزن يوافق على طلب المدير، والمدير يوافق على طلب المخزن.');
+        }
+        if ($review['side'] === $this->swapSide()) {
+            throw new HttpError(403, 'forbidden', $review['side'] === 'mgr' ? 'طلب المدير بيوافق عليه المخزن، مش مدير.' : 'طلب المخزن بيوافق عليه المدير، مش المخزن.', ['needs' => $review['side'] === 'mgr' ? 'swap' : 'manager']);
+        }
+        if (Database::value("SELECT 1 FROM docs WHERE type = 'SWP' AND status <> 'draft' AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.hdr.fromDraft')) = ?", [$id]) !== null) {
+            throw new HttpError(409, 'swap_done', 'طلب التبديل ده اتوافق عليه قبل كده.');
         }
     }
 

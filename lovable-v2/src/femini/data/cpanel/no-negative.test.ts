@@ -88,18 +88,71 @@ describe('Amazon / noon: a line the shelf does not hold waits open for the emplo
   });
 });
 
-describe('the size swap is the manager\'s alone', () => {
-  const swap = async (u: FakeUser) => { const a = as(boot(), u); await a.r.snapshot(); return a.r.postOp({ type: 'SWP', date: T, hdr: {}, lines: [{ sku: skus[0], q: 2, to: skus[1] }] }); };
-  it('the admin and a manager may swap', async () => {
-    await expect(swap(ADMIN)).resolves.toBeTruthy();
-    await expect(swap({ id: 'm', name: 'Abdallah', role: 'manager', perms: ['scan'] })).resolves.toBeTruthy();
-  });
-  it('anyone else is refused, even with «swap» or «count»', async () => {
-    await expect(swap({ id: 'p', name: 'Ali', role: 'pack', perms: ['scan', 'returns', 'swap'] })).rejects.toThrow();
-    await expect(swap({ id: 's', name: 'Sara', role: 'sup', perms: ['count', 'swap'] })).rejects.toThrow();
-  });
-  it('a swap cannot take more than the size holds', async () => {
+describe('the size swap: one side asks, the other approves', () => {
+  const MGR: FakeUser = { id: 'm', name: 'Abdallah', role: 'manager', perms: ['scan'] };
+  const WH: FakeUser = { id: 'p', name: 'Ali', role: 'pack', perms: ['scan', 'returns', 'swap'] };
+  const SUP: FakeUser = { id: 's', name: 'Sara', role: 'sup', perms: ['count'] };
+  const lines = [{ sku: skus[0], q: 2, to: skus[1] }];
+  /** the same server data, signed in as someone else (as another person opening the site) */
+  const next = (prev: ReturnType<typeof as>, u: FakeUser) => as(prev.srv.bootNow(), u);
+  it('a swap is never recorded straight away, not even by the admin', async () => {
     const a = as(boot(), ADMIN); await a.r.snapshot();
-    await expect(a.r.postOp({ type: 'SWP', date: T, hdr: {}, lines: [{ sku: skus[0], q: 21, to: skus[1] }] })).rejects.toThrow();
+    await expect(a.r.postOp({ type: 'SWP', date: T, hdr: {}, lines })).rejects.toThrow(/الطرف التاني/);
+    expect(await ready(a.r, skus[0])).toBe(20);
+  });
+  it('the manager asks, the warehouse approves: the stock moves once, as asked', async () => {
+    const m = as(boot(), MGR); await m.r.snapshot();
+    const id = await m.r.submitSwap({ date: T, hdr: {}, lines, side: 'mgr' });
+    expect(await ready(m.r, skus[0])).toBe(20);
+    await expect(m.r.reviewSwap({ id, ok: true, side: 'mgr' })).rejects.toThrow(/المخزن/);
+    const a = next(m, ADMIN); await a.r.snapshot();
+    await expect(a.r.reviewSwap({ id, ok: true, side: 'mgr' })).rejects.toThrow();   // the admin is the manager's side too
+    const w = next(m, WH); await w.r.snapshot();
+    const res = await w.r.reviewSwap({ id, ok: true, side: 'wh' });
+    expect(res?.pieces).toBe(4);
+    const s = await w.r.snapshot();
+    expect(s.balances[skus[0]].READY).toBe(18); expect(s.balances[skus[1]].READY).toBe(22);
+    const doc = s.docs.find((x) => x.no === res!.doc)!;
+    expect(doc.hdr).toMatchObject({ requestedBy: 'Abdallah', approvedBy: 'Ali', fromDraft: id });
+    expect((s.drafts ?? []).some((x) => x.id === id)).toBe(false);
+  });
+  it('the warehouse asks, the manager approves; the warehouse cannot approve its own, nor can a lookalike request', async () => {
+    const w = as(boot(), WH); await w.r.snapshot();
+    const id = await w.r.submitSwap({ date: T, hdr: {}, lines, side: 'wh' });
+    await expect(w.r.reviewSwap({ id, ok: true, side: 'wh' })).rejects.toThrow(/المدير/);
+    // claiming the manager's side does not work: the server knows who sent it
+    await expect(w.r.submitSwap({ id, date: T, hdr: {}, lines, side: 'mgr' })).rejects.toThrow(/جهة/);
+    const c = next(w, SUP); await c.r.snapshot();   // «count» is the warehouse side too
+    await expect(c.r.reviewSwap({ id, ok: true, side: 'wh' })).rejects.toThrow();
+    const m = next(w, MGR); await m.r.snapshot();
+    expect((await m.r.reviewSwap({ id, ok: true, side: 'mgr' }))?.pieces).toBe(4);
+    expect(await ready(m.r, skus[1])).toBe(22);
+  });
+  it('sent back with a reason, then sent again and approved; it can be approved once only', async () => {
+    const m = as(boot(), MGR); await m.r.snapshot();
+    const id = await m.r.submitSwap({ date: T, hdr: {}, lines, side: 'mgr', note: 'المقاس غلط' });
+    const w = next(m, WH); await w.r.snapshot();
+    await expect(w.r.reviewSwap({ id, ok: false, side: 'wh' })).rejects.toThrow(/سبب/);
+    await w.r.reviewSwap({ id, ok: false, side: 'wh', note: 'خليها 1' });
+    const m2 = next(w, MGR); const s = await m2.r.snapshot();
+    expect((s.drafts ?? []).find((x) => x.id === id)?.hdr.review).toMatchObject({ state: 'rejected', side: 'mgr' });
+    await m2.r.submitSwap({ id, date: T, hdr: {}, lines: [{ ...lines[0], q: 1 }], side: 'mgr' });
+    const w2 = next(m2, WH); await w2.r.snapshot();
+    expect((await w2.r.reviewSwap({ id, ok: true, side: 'wh' }))?.pieces).toBe(2);
+    await expect(w2.r.reviewSwap({ id, ok: true, side: 'wh' })).rejects.toThrow();
+    expect(await ready(w2.r, skus[0])).toBe(19);
+  });
+  it('a role without «swap» or «count» cannot ask', async () => {
+    const f = as(boot(), { id: 'f', name: 'Fac', role: 'factory', perms: ['mfg'] }); await f.r.snapshot();
+    await expect(f.r.submitSwap({ date: T, hdr: {}, lines, side: 'wh' })).rejects.toThrow();
+  });
+  it('the stock is checked again when approving: two requests on the same pieces, the second is refused', async () => {
+    const m = as(boot(), MGR); await m.r.snapshot();
+    const a = await m.r.submitSwap({ date: T, hdr: {}, lines: [{ sku: skus[0], q: 15, to: skus[1] }], side: 'mgr' });
+    const b = await m.r.submitSwap({ date: T, hdr: {}, lines: [{ sku: skus[0], q: 15, to: skus[2] }], side: 'mgr' });
+    const w = next(m, WH); await w.r.snapshot();
+    expect((await w.r.reviewSwap({ id: a, ok: true, side: 'wh' }))?.pieces).toBe(30);
+    await expect(w.r.reviewSwap({ id: b, ok: true, side: 'wh' })).rejects.toThrow();
+    expect(await ready(w.r, skus[0])).toBe(5);
   });
 });
