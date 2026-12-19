@@ -3,13 +3,17 @@
  * message that says where it belongs instead of being read as something else. The pickup sheet's «كود الاوردر العشوائي»
  * looks like a scan's code column, so without this a pickup dropped in the scan slot would ship every order on it.
  */
-export type SheetKind = 'pickup' | 'scan' | 'returns' | null;
+export type SheetKind = 'pickup' | 'scan' | 'returns' | 'settle' | null;
 
 /** A header cell without spaces, tatweel or the hamza forms that sheets mix up, lower-cased. */
 const norm = (x: unknown) => String(x ?? '').replace(/[\sـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').toLowerCase();
 
 export function sheetKind(rows: unknown[][]): SheetKind {
-  for (const r of rows.slice(0, 10)) {
+  // the courier's settlement (تسوية): the courier's columns plus Fémini's share per order, under a «تسوية …» title.
+  // Checked first: it carries Serial and Order delivery status like the returns report.
+  const top = rows.slice(0, 10);
+  if (top.some((r) => (r ?? []).some((c) => norm(c).includes(norm('إجمالي التوريد')))) && top.some((r) => (r ?? []).some((c) => norm(c) === 'code'))) return 'settle';
+  for (const r of top) {
     const h = new Set((r ?? []).map(norm));
     // Vendoor's pickup: the order code and the items ordered
     if (h.has(norm('كود الاوردر العشوائي')) || h.has(norm('المنتجات المطلوبة في الاوردر'))) return 'pickup';
@@ -29,5 +33,6 @@ export function refuseOtherSheet(rows: unknown[][], slot: 'pickup' | 'scan'): vo
   if (!k || k === slot) return;
   if (k === 'pickup') throw new Error(`ده شيت بيك أب من فيندور، مش ملف إسكان. ارفعه في خانة ${SLOT.pickup}.`);
   if (k === 'scan') throw new Error(`ده ملف إسكان (QRbot)، مش شيت بيك أب. ارفعه في خانة ${SLOT.scan}.`);
+  if (k === 'settle') throw new Error('ده شيت تسوية (تحصيل)، مش ' + (slot === 'scan' ? 'ملف إسكان' : 'شيت بيك أب') + '. ارفعه من صفحة التحصيل.');
   throw new Error('ده شيت مرتجعات، مش ' + (slot === 'scan' ? 'ملف إسكان' : 'شيت بيك أب') + '. ارفعه من صفحة المرتجعات.');
 }

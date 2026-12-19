@@ -37,6 +37,11 @@ return [
     'deploy' => [
         'key' => '',
     ],
+    // Sheets from WhatsApp (the Femini groups' archiver posts each file to POST /api/inbox/hook with this key as
+    // "Authorization: Bearer ..."). A long random text (24+ characters), the same as INBOX_KEY in the archiver. Empty = off.
+    'inbox' => [
+        'key' => '',
+    ],
     // Daily automatic backup into storage/restore (made by tools/tick.php). How many daily copies to keep.
     'backup' => [
         'keep' => 30,   // days of automatic copies kept (4 copies a day)
