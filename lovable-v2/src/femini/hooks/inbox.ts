@@ -9,7 +9,7 @@ import { useToast } from '@/femini/components/toast';
 import { logActivity } from '@/femini/components/ActivityReport';
 
 /** May this account see the inbox at all (the server checks each slot again)? */
-export const inboxVisible = () => serverEdition && (isAdminUser() || canPerm('pickup') || canPerm('scan') || canPerm('returns'));
+export const inboxVisible = () => serverEdition && (isAdminUser() || canPerm('pickup') || canPerm('scan') || canPerm('returns') || canPerm('cancel'));
 
 /** The sheets from WhatsApp, shared by the Today card and the settlement recorder (one request a minute). */
 export function useInbox(on = inboxVisible()) {

@@ -100,6 +100,23 @@ ok('a second page cannot claim it again', $s === 200 && $j['item']['claimed'] ==
 ok('a read-only account cannot claim (404: it does not see it)', $s === 404, $j);
 [$s, $j] = $admin->call('POST', '/api/inbox', ['action' => 'done', 'id' => $stlId, 'result' => 'STL-0001']);
 ok('the admin records the settlement item', $s === 200 && $j['item']['status'] === 'done', $j);
+// cancel requests: a message asking to cancel an order, with or without the waybill photo; seen by who may cancel only
+[$s, $j] = $hook(['slot' => 'cancel', 'msg_id' => 'M3#gc8988', 'ref' => 'GC8988', 'caption' => 'gc8988 الغاء بعد اذنك'], INBOX_KEY, null);
+ok('inbox hook keeps a cancel request without a photo', $s === 201 && $j['id'] > 0, $j);
+$cxlId = (int)($j['id'] ?? 0);
+[$s, $j] = $hook(['slot' => 'cancel', 'msg_id' => 'M3b#gc8988', 'ref' => 'gc8988', 'caption' => 'تم الغاء gc8988'], INBOX_KEY, null);
+ok('a second message about the same waiting order joins its request', $s === 200 && $j['dup'] === true && $j['id'] === $cxlId, $j);
+[$s] = $hook(['slot' => 'cancel', 'msg_id' => 'M4#x', 'ref' => 'hello'], INBOX_KEY, null);
+ok('a cancel request needs an order code', $s === 422, $s);
+[$s] = $hook(['slot' => 'ops', 'msg_id' => 'M5'], INBOX_KEY, null);
+ok('a sheet still needs its file', $s === 422, $s);
+[$s, $j] = $admin->call('GET', '/api/inbox');
+$cxl = array_values(array_filter($j['list'] ?? [], static fn($x) => $x['id'] === $cxlId))[0] ?? [];
+ok('the admin sees the cancel request with its code and no file', ($cxl['ref'] ?? '') === 'gc8988' && ($cxl['fileId'] ?? -1) === 0 && $cxl['slot'] === 'cancel', $cxl);
+[$s, $j] = $packer->call('GET', '/api/inbox');
+ok('a packer (no «cancel») does not see the cancel request', !in_array($cxlId, array_column($j['list'] ?? [], 'id'), true), $j);
+[$s, $j] = $admin->call('POST', '/api/inbox', ['action' => 'done', 'id' => $cxlId, 'result' => 'اتلغى gc8988']);
+ok('the admin closes the cancel request', $s === 200 && $j['item']['status'] === 'done', $j);
 $n = (int)Database::value("SELECT COUNT(*) FROM notices WHERE kind = 'inbox'");
 ok('a notice for the scan, none for the settlement', $n >= 1 && (int)Database::value("SELECT COUNT(*) FROM notices WHERE kind = 'inbox' AND dedupe = ?", ['inbox:' . $stlId]) === 0, $n);
 
