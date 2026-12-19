@@ -25,7 +25,7 @@ use Femini\Http\Router;
 use Femini\Http\SecurityHeaders;
 
 /** POST endpoints without the session's CSRF token. Their handlers never read the session; each checks its own secret. */
-const CSRF_FREE = ['/api/auth/login', '/api/deploy/migrate', '/api/telegram/hook', '/api/mcp'];
+const CSRF_FREE = ['/api/auth/login', '/api/deploy/migrate', '/api/telegram/hook', '/api/inbox/hook', '/api/mcp'];
 
 try {
     if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 64 * 1024 * 1024) {
@@ -70,6 +70,9 @@ try {
     $router->add('GET',  '/api/market/orders/{ch}/{order}', [MarketController::class, 'order']);
     $router->add('GET',  '/api/market/sheets',     [MarketController::class, 'sheets']);
     // operations features (app/src/Ops): notifications, Telegram, phone push, activity, tickets, attendance, overview, AI access
+    $router->add('POST', '/api/inbox/hook',        [OpsController::class, 'inboxHook']);
+    $router->add('GET',  '/api/inbox',             [OpsController::class, 'inbox']);
+    $router->add('POST', '/api/inbox',             [OpsController::class, 'inboxAct']);
     $router->add('GET',  '/api/notices',           [OpsController::class, 'notices']);
     $router->add('POST', '/api/notices',           [OpsController::class, 'noticesSeen']);
     $router->add('GET',  '/api/telegram',          [OpsController::class, 'telegram']);

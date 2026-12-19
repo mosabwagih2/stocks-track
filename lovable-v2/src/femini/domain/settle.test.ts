@@ -56,7 +56,7 @@ describe('settlement sheet', () => {
 const dir = process.env.FEMINI_SETTLE_DIR;
 const sheets = dir && fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /تسوية.*\.xlsx$/.test(f) && !f.startsWith('~$')) : [];
 // what each real sheet says about itself (its totals block and its file name)
-const EXPECT: Record<string, { date: string; rows: number; collect: number; ret: number; partial: number; adjust: number; due: number }> = {
+const EXPECT: Record<string, { date: string; rows: number; collect: number; ret: number; partial: number; adjust: number; due: number; less?: number }> = {
   // named 31-11 (no such day); the sheet itself says "توريد يوم 31 أكتوبر"
   '31-11-2026': { date: '2026-10-31', rows: 55, collect: 39, ret: 14, partial: 2, adjust: 0, due: 34170 },
   '01-11-2026': { date: '2026-11-01', rows: 68, collect: 51, ret: 14, partial: 3, adjust: 0, due: 41150 },
@@ -70,6 +70,9 @@ const EXPECT: Record<string, { date: string; rows: number; collect: number; ret:
   '14-11-2026': { date: '2026-11-14', rows: 53, collect: 43, ret: 8, partial: 2, adjust: 0, due: 25320 },
   '15-11-2026': { date: '2026-11-15', rows: 67, collect: 52, ret: 14, partial: 1, adjust: 0, due: 37075 },
   '16-11-2026': { date: '2026-11-16', rows: 61, collect: 61, ret: 0, partial: 0, adjust: 0, due: 41560 },
+  '08-12-2026': { date: '2026-12-08', rows: 79, collect: 57, ret: 15, partial: 7, adjust: 0, due: 29000 },
+  // a 300 deduction («تعويضات مسوقين», its own tab) comes off the due outside the order rows
+  '16-12-2026': { date: '2026-12-16', rows: 34, collect: 34, ret: 0, partial: 0, adjust: 0, due: 19225, less: 300 },
 };
 describe.skipIf(!sheets.length)('the real settlement sheets', () => {
   for (const f of sheets) it(f, () => {
@@ -77,9 +80,10 @@ describe.skipIf(!sheets.length)('the real settlement sheets', () => {
     const p = parseSettlement(XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }), f);
     const e = EXPECT[Object.keys(EXPECT).find((k) => f.includes(k))!];
     const n = (t: string) => p.rows.filter((r) => r.type === t).length;
-    expect({ date: p.date, rows: p.rows.length, collect: n('collect'), ret: n('return'), partial: n('partial'), adjust: n('adjust'), due: p.totals.due }).toEqual(e);
+    const { less = 0, ...want } = e;
+    expect({ date: p.date, rows: p.rows.length, collect: n('collect'), ret: n('return'), partial: n('partial'), adjust: n('adjust'), due: p.totals.due }).toEqual(want);
     expect(Object.keys(p.totals)).toEqual(['due']);                  // nothing but Fémini's share is kept
-    expect(p.rows.reduce((a, r) => a + r.supply, 0)).toBe(e.due);     // Fémini's due = its share of every order
+    expect(p.rows.reduce((a, r) => a + r.supply, 0)).toBe(e.due + less);   // Fémini's due = its share of every order (less a deduction)
     expect(!!p.dateNote).toBe(f.includes('31-11'));                 // the wrong name is pointed out
     expect(f).toContain(`( ${e.due.toLocaleString("en-US")} )`);   // the number in the file name
   });

@@ -12,6 +12,7 @@ const BOOT = process.env.FEMINI_LIVE_BOOT || path.resolve(__dirname, '.local/boo
 function fakeServer(): Plugin {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let srv: any = null;
+  const inboxState = new Map<number, { status: string; result: string }>();
   return {
     name: 'femini-fake-server',
     async configureServer(server) {
@@ -29,6 +30,22 @@ function fakeServer(): Plugin {
         if (url.startsWith('/api/sync/rev')) return json(res, 200, { ok: true, rev: srv.rev });
         if (url.startsWith('/api/sync/pull')) return json(res, 200, srv.pull(Number(new URL(url, 'http://x').searchParams.get('since') ?? 0)));
         if (url.startsWith('/api/sync/push')) { const r = srv.push(JSON.parse(await read(req))); return r.ok ? json(res, 200, { ok: true, rev: r.rev, prev: r.prev }) : json(res, r.status, { ok: false, error: r.error, message: r.message }); }
+        // the WhatsApp inbox: every file in .local/inbox named "<slot>__<name>" (slot ops / returns / settle) is one item
+        if (url.startsWith('/api/inbox') || /^\/api\/files\/9\d{5}\b/.test(url)) {
+          const dir = path.join(path.dirname(BOOT), 'inbox');
+          const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^(ops|returns|settle)__/.test(f)).sort() : [];
+          const items = files.map((f, i) => { const [slot, name] = f.split('__'); const st = inboxState.get(i + 1) ?? { status: 'new', result: '' };
+            return { id: i + 1, slot, status: st.status, group: slot === 'settle' ? 'حسابات Femini G' : slot === 'returns' ? 'مرتجعات Femini G' : 'Femini G - Vendoor - Operation', sender: 'تجربة', caption: '', sentAt: new Date(fs.statSync(path.join(dir, f)).mtimeMs).toISOString(), at: new Date().toISOString(), fileId: 900001 + i, fileName: name, result: st.result, doneBy: null, doneByName: '', doneAt: null, _path: path.join(dir, f) }; });
+          const fg = /^\/api\/files\/(9\d{5})/.exec(url);
+          if (fg) { const it = items.find((x) => x.fileId === Number(fg[1])); if (!it) return json(res, 404, { ok: false }); res.setHeader('Content-Type', 'application/octet-stream'); return res.end(fs.readFileSync(it._path)); }
+          const strip = ({ _path, ...x }: Record<string, unknown>) => (void _path, x);   // eslint-disable-line @typescript-eslint/no-unused-vars
+          if (req.method === 'GET') return json(res, 200, { ok: true, list: items.map(strip).reverse() });
+          const b = JSON.parse((await read(req)) || '{}'); const cur = inboxState.get(b.id) ?? { status: 'new', result: '' };
+          if (b.action === 'claim') { const ok = cur.status === 'new'; if (ok) inboxState.set(b.id, { status: 'busy', result: '' }); const it = items.find((x) => x.id === b.id); return json(res, 200, { ok: true, item: { ...(it ? strip(it) : {}), status: ok ? 'busy' : cur.status, claimed: ok } }); }
+          if (b.action === 'reopen') inboxState.set(b.id, { status: 'new', result: '' });
+          else if (cur.status === 'new' || cur.status === 'busy') inboxState.set(b.id, { status: b.action === 'done' ? 'done' : 'dismissed', result: String(b.result ?? '') });
+          const it = items.find((x) => x.id === b.id); return json(res, 200, { ok: true, item: { ...(it ? strip(it) : {}), ...inboxState.get(b.id) } });
+        }
         // files from the backup (tools/backup-to-boot.mjs wrote them to .local/files); thumbnails are the file itself
         const fileGet = /^\/api\/files\/(\d+)/.exec(url);
         if (fileGet && req.method === 'GET') {

@@ -13,6 +13,7 @@ use Femini\Http\Response;
 use Femini\Ops\Activity;
 use Femini\Ops\Ai;
 use Femini\Ops\Attendance;
+use Femini\Ops\Inbox;
 use Femini\Ops\Kv;
 use Femini\Ops\Notify;
 use Femini\Ops\Telegram;
@@ -135,6 +136,28 @@ final class OpsController
     }
 
     /** POST /api/telegram/hook — from Telegram only (its secret header). Always answers 200 so Telegram does not retry. */
+    // ------------------------------------------------------------------ inbox (sheets from WhatsApp)
+
+    /** POST /api/inbox/hook (the archiver, Bearer inbox.key; no session, no CSRF) */
+    public static function inboxHook(Request $req): never
+    {
+        $r = Inbox::receive($req);
+        Response::json(['ok' => true] + $r, $r['dup'] ? 200 : 201);
+    }
+
+    public static function inbox(Request $req): never
+    {
+        $user = Auth::requireUser();
+        Response::json(['ok' => true, 'list' => Inbox::list($user)]);
+    }
+
+    public static function inboxAct(Request $req): never
+    {
+        $user = Auth::requireUser();
+        $b = $req->json();
+        Response::json(['ok' => true, 'item' => Inbox::act($user, (int)($b['id'] ?? 0), (string)($b['action'] ?? ''), (string)($b['result'] ?? ''))]);
+    }
+
     public static function telegramHook(Request $req): never
     {
         if (!Telegram::configured() || !hash_equals(Telegram::secret(), (string)$req->header('X-Telegram-Bot-Api-Secret-Token'))) {

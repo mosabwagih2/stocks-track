@@ -4,7 +4,7 @@ import { nextPickupLabel, usedPickupSheet } from '@/femini/domain/sheetNames';
 import { DateField } from '@/femini/components/DateField';
 import { DayLock } from './DayLock';
 import { FileDrop } from './FileDrop';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Sheet, Button, Pill, Alert, Field, Kpi, TableWrap, th, td } from './ui';
 import { OrderPill, Photo, PhotoInput } from './shared';
 import { Thumb } from './Thumb';
@@ -105,7 +105,8 @@ export function CancelSheet({ d, initial, onClose }: { d: Derived; initial: stri
 }
 
 type Mode = 'scan' | 'pickup';
-export function UploadSheet({ d, mode: m0, onClose, manualRefs, date }: { d: Derived; mode: Mode; onClose: () => void; manualRefs?: string[]; date?: string }) {
+/** `file`: a sheet handed over (from the WhatsApp inbox), read at once; `onDone` hears what it became once it is saved. */
+export function UploadSheet({ d, mode: m0, onClose, manualRefs, date, file, onDone }: { d: Derived; mode: Mode; onClose: () => void; manualRefs?: string[]; date?: string; file?: File; onDone?: (result: string) => void }) {
   const act = useAct();
   // the day the pickup was requested / the orders left: today, or a past day for a forgotten upload
   const [day, setDay] = useState(() => (date && date <= d.today ? date : d.today));
@@ -162,6 +163,8 @@ export function UploadSheet({ d, mode: m0, onClose, manualRefs, date }: { d: Der
       }
     } catch (e) { setErr(String((e as Error).message ?? e)); }
   }
+  const handed = useRef(false);
+  useEffect(() => { if (file && !handed.current) { handed.current = true; void onFile(file); } });   // once, with the mode it came with
 
   return (
     <Sheet title={manualRefs ? 'تسجيل يدوي للشحن' : mode === 'scan' ? 'رفع ملف الإسكان' : 'رفع بيك أب'} onClose={onClose}>
@@ -206,7 +209,7 @@ export function UploadSheet({ d, mode: m0, onClose, manualRefs, date }: { d: Der
           <Button variant="primary" disabled={!scan.matched.length || neg.length > 0 || beforeCount.length > 0 || !(account ?? emp).trim() || closed || busy} onClick={async () => {
             setBusy(true); if (!account) localStorage.setItem('femini-last-emp', emp.trim());
             const r = await act(() => repo.shipOrders({ refs: scan.matched, employee: (account ?? emp).trim(), source: manualRefs ? 'تسجيل يدوي' : fname, file: manualRefs ? null : original, date: day }), (x) => `تم شحن ${x.shipped} أوردر وخصمها من المخزون`);
-            setBusy(false); if (r) onClose();
+            setBusy(false); if (r) { onDone?.(`${r.doc} · ${r.shipped} أوردر اتشحن`); onClose(); }
           }}>تأكيد وخصم {fmt(pcs(scan.matched))} قطعة من المخزون ({dayText})</Button>
         </>
       )}
@@ -221,9 +224,9 @@ export function UploadSheet({ d, mode: m0, onClose, manualRefs, date }: { d: Der
           {usedSheet && <Alert tone="crit">الشيت ده اترفع قبل كده: <b>{usedSheet.label}</b> بتاريخ {dmy(usedSheet.date)}{usedSheet.archived ? ' (مؤرشف)' : ''}. مينفعش يترفع مرتين.</Alert>}
           {!pickup.orders.length && pickup.duplicates.length > 0 && <Alert tone="crit">كل أوردرات الشيت ده موجودة قبل كده (في بيك أب حالي أو مؤرشف).</Alert>}
           <Button variant="primary" disabled={!pickup.orders.length || !!usedSheet || closed || busy} onClick={async () => {
-            setBusy(true);
-            const r = await act(() => repo.importPickup({ label: nextPickupLabel(d.snap.pickups, d.snap.archivedPickups), date: day, channel, source: fname, orders: pickup.orders, file: original }), (x) => `تم استيراد ${x.imported} أوردر. لم يُخصم أي رصيد بعد.`);
-            setBusy(false); if (r) onClose();
+            setBusy(true); const label = nextPickupLabel(d.snap.pickups, d.snap.archivedPickups);
+            const r = await act(() => repo.importPickup({ label, date: day, channel, source: fname, orders: pickup.orders, file: original }), (x) => `تم استيراد ${x.imported} أوردر. لم يُخصم أي رصيد بعد.`);
+            setBusy(false); if (r) { onDone?.(`بيك أب ${label} · ${r.imported} أوردر`); onClose(); }
           }}>استيراد {pickup.orders.length} أوردر ({dayText})</Button>
         </>
       )}

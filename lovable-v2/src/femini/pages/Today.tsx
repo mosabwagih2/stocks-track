@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { MarketWaiting } from '@/femini/components/Market';
 import { MarketShort } from '@/femini/components/MarketShort';
 import { WaitingApproval } from '@/femini/components/WaitingApproval';
+import { InboxCard } from '@/femini/components/Inbox';
 import { useMarketData } from '@/femini/hooks/market';
 import { storeDaily } from '@/femini/domain/shop';
 import { marketDaily, marketDayFlow, MK_NAME, type Channel, type Recipe } from '@/femini/domain/market';
@@ -177,6 +178,7 @@ export default function Today() {
         </div>
       </section>
       <div className="grid gap-4">
+        {!historical && <InboxCard d={d} />}
         {!historical && <WaitingApproval d={d} />}
         {!historical && <MarketWaiting d={d} onOpen={() => nav('/market')} />}
         {!historical && <MarketShort d={d} />}

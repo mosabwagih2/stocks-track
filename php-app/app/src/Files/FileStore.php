@@ -61,6 +61,9 @@ final class FileStore
     /** @param array<string,mixed> $r a files row */
     public static function hiddenFrom(array $user, array $r): bool
     {
+        if ($r['owner_type'] === 'inbox') {   // a sheet from WhatsApp: only who may handle its slot (a settlement: the admin)
+            return !\Femini\Ops\Inbox::fileVisible($user, (int)$r['id']);
+        }
         return $r['owner_type'] === 'doc' && isset(self::hiddenOwners($user)[(string)$r['owner_id']]);
     }
 
@@ -162,7 +165,7 @@ final class FileStore
     /** @return array<int,array<string,mixed>> */
     public static function forOwner(string $ownerType, string $ownerId, array $user): array
     {
-        if ($ownerType === 'doc' && isset(self::hiddenOwners($user)[$ownerId])) {
+        if ($ownerType === 'inbox' || ($ownerType === 'doc' && isset(self::hiddenOwners($user)[$ownerId]))) {   // inbox files: by their item (/api/inbox)
             return [];
         }
         return array_map([self::class, 'present'], Database::all(

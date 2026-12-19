@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileDrop } from './FileDrop';
 import { ArrowDownRight, ArrowUpRight, Download, Trash2, Upload } from 'lucide-react';
 import type { Derived } from '@/femini/hooks/data';
@@ -20,7 +20,8 @@ const money = (n: number) => fmt(n);   // amounts in EGP (the labels say so)
 
 
 /** Upload the channel's settlement sheet: read it, show what it adds, then save. */
-export function SettleUpload({ d, onClose }: { d: Derived; onClose: () => void }) {
+/** `file`: a sheet handed over (from the WhatsApp inbox), read at once; `onDone` hears the settlement's id once it is saved. */
+export function SettleUpload({ d, onClose, file: handed, onDone }: { d: Derived; onClose: () => void; file?: File; onDone?: (result: string) => void }) {
   const act = useAct();
   const [file, setFile] = useState<File | null>(null); const [err, setErr] = useState('');
   const [parsed, setParsed] = useState<ReturnType<typeof parseSettlement> | null>(null);
@@ -32,6 +33,8 @@ export function SettleUpload({ d, onClose }: { d: Derived; onClose: () => void }
       setParsed(parseSettlement(aoa, f.name));
     } catch (e) { setErr((e as Error).message); }
   };
+  const took = useRef(false);
+  useEffect(() => { if (handed && !took.current) { took.current = true; void read(handed); } });
   const pv = useMemo(() => (parsed ? previewSettlement(parsed, d.snap.orders, new Set<string>(), d.snap.settles ?? []) : null), [parsed, d]);
   return (
     <Sheet title="رفع شيت التحصيل (التسوية)" onClose={onClose} wide>
@@ -58,7 +61,7 @@ export function SettleUpload({ d, onClose }: { d: Derived; onClose: () => void }
         {!pv.allDup && pv.dup > 0 && <Alert tone="warn">{pv.dup} سطر متسجّل قبل كده في شيت تاني.</Alert>}
         {pv.notShipped.length > 0 && <Alert tone="warn">{pv.notShipped.length} أوردر اتحصّل في الشيت ومش متسجّل شحنه عندك: <span className="font-mono">{pv.notShipped.map((r) => r.ref).join('، ')}</span>. راجع الإسكان بتاعهم.</Alert>}
         {pv.unknown.length > 0 && <Alert>{pv.unknown.length} أوردر مش في السيستم (غالبًا من قبل ما السيستم يبدأ)، بيتسجلوا في التسوية بس: <span className="font-mono">{pv.unknown.map((r) => r.ref).join('، ')}</span></Alert>}
-        <div><Button variant="primary" disabled={pv.allDup} onClick={async () => { const r = await act(() => repo.importSettlement({ settle: parsed, source: file?.name ?? 'settlement.xlsx', file }), (x) => `اتسجلت ${x.id}: ${x.collected} أوردر اتحصّل`); if (r) onClose(); }}><Upload className="size-4" />تسجيل التسوية</Button></div>
+        <div><Button variant="primary" disabled={pv.allDup} onClick={async () => { const r = await act(() => repo.importSettlement({ settle: parsed, source: file?.name ?? 'settlement.xlsx', file }), (x) => `اتسجلت ${x.id}: ${x.collected} أوردر اتحصّل`); if (r) { onDone?.(`${r.id} · ${r.collected} أوردر اتحصّل`); onClose(); } }}><Upload className="size-4" />تسجيل التسوية</Button></div>
       </>}
     </Sheet>
   );

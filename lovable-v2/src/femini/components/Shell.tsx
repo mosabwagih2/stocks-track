@@ -15,6 +15,7 @@ import { lockPage, resetPageLock } from '@/femini/components/ui';
 import { useWorkplacePing } from '@/femini/components/WorkplacePing';
 import { useDerived, useLiveSync } from '@/femini/hooks/data';
 import { useMarketAutoPost } from '@/femini/hooks/market';
+import { useInboxAutoSettle } from '@/femini/hooks/inbox';
 import { qty } from '@/femini/domain/ledger';
 import { lateDays } from '@/femini/domain/warehouseDay';
 import { LateDot } from '@/femini/components/LateDot';
@@ -68,6 +69,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   }, []);
   const { d } = useDerived();
   useMarketAutoPost(d);   // Amazon / noon lines that left go out of the stock by themselves
+  useInboxAutoSettle(factoryOnly ? null : d);   // the admin's page records the settlement sheets that came from WhatsApp
   useLiveSync();   // everyone's changes show up on every open page by itself
   useFreeSizeFix(factoryOnly ? null : d);   // the five-piece bundle is one size (FREE SIZE) whatever the order says
   useMfgAuto(factoryOnly ? null : d);   // the day's production order, made by itself after the day's pickup

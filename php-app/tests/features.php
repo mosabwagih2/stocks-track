@@ -10,8 +10,10 @@ require __DIR__ . '/env.php';
 require __DIR__ . '/kit.php';
 
 const DEPLOY_KEY = 'test-deploy-key-0123456789abcdef';
+const INBOX_KEY = 'test-inbox-key-0123456789abcdefgh';
 ['root' => $root, 'tmp' => $tmp] = femini_test_env([
     'deploy' => ['key' => DEPLOY_KEY],
+    'inbox' => ['key' => INBOX_KEY],
     'backup' => ['keep' => 3],
     'telegram' => ['token' => '123:test', 'bot' => 'femini_test_bot', 'secret' => 'tg-secret-xyz'],
 ]);
@@ -44,6 +46,62 @@ ok('deploy migrate with the key works and has nothing to apply', $s === 200 && $
 ok('a non-admin cannot see migrations (403)', $s === 403, $s);
 [$s, $j] = $admin->call('GET', '/api/admin/migrations');
 ok('admin sees no pending migrations', $s === 200 && $j['pending'] === [], $j);
+
+// ================= inbox (sheets from WhatsApp)
+$hook = static function (array $fields, string $key = INBOX_KEY, ?string $content = "DATE,QUANTITY,NAME,CODECONTENT,CODETYPE\n2026-12-19,1,,mo2671,6\n") use ($port): array {
+    $tmpf = tempnam(sys_get_temp_dir(), 'ib');
+    file_put_contents($tmpf, (string)$content);
+    $ch = curl_init("http://127.0.0.1:$port/api/inbox/hook");
+    $post = $fields + ($content === null ? [] : ['file' => new CURLFile($tmpf, 'text/csv', 'upload.csv')]);
+    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_POSTFIELDS => $post, CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $key]]);
+    $out = (string)curl_exec($ch);
+    $st = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    @unlink($tmpf);
+    return [$st, json_decode($out, true)];
+};
+[$s] = $hook(['slot' => 'ops', 'msg_id' => 'M1', 'file_name' => 'scan.csv'], 'wrong-key-wrong-key-wrong-key-xx');
+ok('inbox hook with a wrong key looks like it does not exist (404)', $s === 404, $s);
+[$s] = $hook(['slot' => 'nope', 'msg_id' => 'M1', 'file_name' => 'scan.csv']);
+ok('inbox hook refuses an unknown slot', $s === 422, $s);
+[$s, $j] = $hook(['slot' => 'ops', 'msg_id' => 'M1', 'file_name' => 'QRbot 19-12.csv', 'group_name' => 'Femini G - Vendoor - Operation', 'sender' => 'Abdallah', 'sent_at' => '2026-12-19T13:50:31Z']);
+ok('inbox hook keeps a scan file', $s === 201 && $j['dup'] === false && $j['id'] > 0, $j);
+$opsId = (int)($j['id'] ?? 0);
+[$s, $j] = $hook(['slot' => 'ops', 'msg_id' => 'M1', 'file_name' => 'QRbot 19-12.csv']);
+ok('the same message twice is kept once', $s === 200 && $j['dup'] === true && $j['id'] === $opsId, $j);
+[$s, $j] = $hook(['slot' => 'settle', 'msg_id' => 'M2', 'file_name' => 'تسوية 16-12-2026.csv']);
+ok('inbox hook keeps a settlement', $s === 201, $j);
+$stlId = (int)($j['id'] ?? 0);
+[$s, $j] = $admin->call('GET', '/api/inbox');
+ok('admin sees both items, the file name as sent', $s === 200 && count($j['list']) === 2 && $j['list'][1]['fileName'] === 'QRbot 19-12.csv' && $j['list'][1]['sender'] === 'Abdallah', $j);
+[$s, $j] = $packer->call('GET', '/api/inbox');
+ok('a packer sees the scan but never the settlement', $s === 200 && array_column($j['list'], 'id') === [$opsId], $j);
+[$s, $j] = $viewer->call('GET', '/api/inbox');
+ok('a read-only account sees nothing', $s === 200 && $j['list'] === [], $j);
+$stlFile = (int)(Database::value('SELECT file_id FROM inbox WHERE id = ?', [$stlId]));
+$opsFile = (int)(Database::value('SELECT file_id FROM inbox WHERE id = ?', [$opsId]));
+[$s] = $packer->call('GET', "/api/files/$stlFile");
+ok('a packer cannot download the settlement file', $s === 404, $s);
+[$s, , $raw] = $packer->call('GET', "/api/files/$opsFile");
+ok('a packer downloads the scan file', $s === 200 && str_contains($raw, 'CODECONTENT'), $s);
+[$s, $j] = $packer->call('GET', "/api/files?owner_type=inbox&owner_id=x");
+ok('inbox files are not listed by owner', $s === 200 && $j['files'] === [], $j);
+[$s, $j] = $packer->call('POST', '/api/inbox', ['action' => 'done', 'id' => $stlId, 'result' => 'x']);
+ok('a packer cannot touch the settlement (404)', $s === 404, $j);
+[$s, $j] = $packer->call('POST', '/api/inbox', ['action' => 'done', 'id' => $opsId, 'result' => 'SCN-0001 · 85 أوردر']);
+ok('the packer marks the scan done', $s === 200 && $j['item']['status'] === 'done' && $j['item']['result'] === 'SCN-0001 · 85 أوردر', $j);
+[$s, $j] = $admin->call('POST', '/api/inbox', ['action' => 'dismiss', 'id' => $opsId, 'result' => 'late']);
+ok('a second answer on a handled item keeps the first one', $s === 200 && $j['item']['status'] === 'done', $j);
+[$s, $j] = $admin->call('POST', '/api/inbox', ['action' => 'claim', 'id' => $stlId]);
+ok('the admin\'s page claims the settlement', $s === 200 && $j['item']['claimed'] === true && $j['item']['status'] === 'busy', $j);
+[$s, $j] = $admin->call('POST', '/api/inbox', ['action' => 'claim', 'id' => $stlId]);
+ok('a second page cannot claim it again', $s === 200 && $j['item']['claimed'] === false, $j);
+[$s, $j] = $viewer->call('POST', '/api/inbox', ['action' => 'claim', 'id' => $opsId]);
+ok('a read-only account cannot claim (404: it does not see it)', $s === 404, $j);
+[$s, $j] = $admin->call('POST', '/api/inbox', ['action' => 'done', 'id' => $stlId, 'result' => 'STL-0001']);
+ok('the admin records the settlement item', $s === 200 && $j['item']['status'] === 'done', $j);
+$n = (int)Database::value("SELECT COUNT(*) FROM notices WHERE kind = 'inbox'");
+ok('a notice for the scan, none for the settlement', $n >= 1 && (int)Database::value("SELECT COUNT(*) FROM notices WHERE kind = 'inbox' AND dedupe = ?", ['inbox:' . $stlId]) === 0, $n);
 
 require __DIR__ . '/features-ops.php';
 
