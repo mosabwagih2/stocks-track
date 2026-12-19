@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { FileSpreadsheet, Inbox as InboxIcon, X } from 'lucide-react';
+import { Check, FileSpreadsheet, Inbox as InboxIcon, X, XCircle } from 'lucide-react';
 import type { Derived } from '@/femini/hooks/data';
 import { actInbox, inboxFile, INBOX_KEY, readRows, type InboxItem } from '@/femini/data/cpanel/inbox';
 import { fmtDateTime, isAdminUser } from '@/femini/data/cpanel/ops';
@@ -10,19 +10,22 @@ import { KIND_AR } from '@/femini/domain/inbox';
 import { cairoDay } from '@/femini/domain/dates';
 import { fmt } from '@/femini/cn';
 import { Alert, Button, Card, Pill } from './ui';
-import { UploadSheet } from './OrderSheets';
+import { CancelSheet, UploadSheet } from './OrderSheets';
 import { SettleUpload } from './Collections';
 import { useNavigate } from '@/femini/router';
 
-type Open = { it: InboxItem; file: File; kind: 'pickup' | 'scan' | 'settle' };
-const SLOT_AR = { ops: 'بيك أب أو إسكان', returns: 'مرتجعات', settle: 'تسوية' } as const;
+type Open = { it: InboxItem; file: File; kind: 'pickup' | 'scan' | 'settle' } | { it: InboxItem; file?: File; kind: 'cancel' };
+const SLOT_AR = { ops: 'بيك أب أو إسكان', returns: 'مرتجعات', settle: 'تسوية', cancel: 'إلغاء' } as const;
+/** what the person sees an item as: the sheet's name, or «إلغاء gc8988» for a cancel request */
+const label = (it: InboxItem) => (it.slot === 'cancel' ? `إلغاء ${it.ref ?? ''}` : it.fileName);
 
 /**
  * The home page's «وصل من الواتساب»: sheets sent in the Femini groups, waiting to be uploaded. A pickup or a scan opens in
  * its usual upload screen with the file already in it (the kind is read from the file itself, never from the group's name);
  * nothing is saved until the person confirms there. A returns sheet opens in the return form (العمليات ← مرتجع) the same way.
  * Settlements are recorded by themselves on the admin's page
- * (useInboxAutoSettle); one that needs a look waits here with the reason.
+ * (useInboxAutoSettle); one that needs a look waits here with the reason. A cancel request (a message in the Operation
+ * group asking to cancel an order) opens the usual «إلغاء أوردر» with the code, and the waybill photo when one came with it.
  */
 export function InboxCard({ d }: { d: Derived }) {
   const on = inboxVisible();
@@ -39,6 +42,10 @@ export function InboxCard({ d }: { d: Derived }) {
   async function openItem(it: InboxItem) {
     setBusy(it.id); setErr((e) => ({ ...e, [it.id]: '' }));
     try {
+      if (it.slot === 'cancel') {
+        const file = it.fileId ? await inboxFile(it).catch(() => undefined) : undefined;   // no photo: the person adds one
+        setOpen({ it, file, kind: 'cancel' }); setBusy(0); return;
+      }
       const file = await inboxFile(it);
       const k = sheetKind(await readRows(file, it.slot === 'settle'));
       // a returns sheet opens in the return form (العمليات ← مرتجع), which reads it like a dropped file
@@ -52,11 +59,17 @@ export function InboxCard({ d }: { d: Derived }) {
     setBusy(0);
   }
   async function dismiss(it: InboxItem) {
-    if (!window.confirm(`تجاهل «${it.fileName}»؟ مش هيترفع، وهيفضل في الملفات اللي اتعمل فيها حاجة.`)) return;
+    if (!window.confirm(`تجاهل «${label(it)}»؟ مش هيتعمل، وهيفضل في اللي اتعمل فيه حاجة.`)) return;
     await actInbox(it.id, 'dismiss', 'اتجاهل').catch((e) => setErr((x) => ({ ...x, [it.id]: String((e as Error).message) })));
     await refresh();
   }
 
+  // «تمام»: done by hand (uploaded from its usual place, or nothing to do): it leaves the list, recorded as done by this person
+  async function markDone(it: InboxItem) {
+    if (!window.confirm(`«${label(it)}» اتعمل؟ هيتشال من هنا ويتسجل إنه اتعمل.`)) return;
+    await actInbox(it.id, 'done', 'تمام (اتعمل بإيده)').catch((e) => setErr((x) => ({ ...x, [it.id]: String((e as Error).message) })));
+    await refresh();
+  }
   // a notice links to /?inbox=<id>: that sheet opens by itself, once
   const linked = useRef(false);
   useEffect(() => {
@@ -74,21 +87,23 @@ export function InboxCard({ d }: { d: Derived }) {
   return (
     <>
       {waiting.length > 0 && (
-        <Card title={<span className="flex items-center gap-2"><InboxIcon className="size-4 text-accent" />وصل من الواتساب ({fmt(waiting.length)})</span>} hint="الشيتات اللي اتبعتت في الجروبات. دوس «افتح» وراجع، ومفيش حاجة بتتسجل غير لما تأكد.">
+        <Card title={<span className="flex items-center gap-2"><InboxIcon className="size-4 text-accent" />وصل من الواتساب ({fmt(waiting.length)})</span>} hint="الشيتات وطلبات الإلغاء اللي اتبعتت في الجروبات. دوس «افتح» وراجع، ومفيش حاجة بتتسجل غير لما تأكد. «تمام» لو اتعمل بإيدك.">
           <div className="grid gap-2">
             {waiting.map((it) => {
               const why = it.slot === 'settle' ? held.get(it.id) : undefined;
               return (
                 <div key={it.id} className="rounded-xl border border-line p-3">
                   <div className="flex flex-wrap items-center gap-3">
-                    <FileSpreadsheet className="size-5 shrink-0 text-muted" />
-                    <span className="min-w-0 flex-1"><b className="block truncate" dir="auto">{it.fileName}</b>
+                    {it.slot === 'cancel' ? <XCircle className="size-5 shrink-0 text-crit" /> : <FileSpreadsheet className="size-5 shrink-0 text-muted" />}
+                    <span className="min-w-0 flex-1"><b className="block truncate" dir="auto">{label(it)}</b>
                       <span className="text-xs text-muted">{it.sender || '—'} · {it.group} · {it.sentAt ? fmtDateTime(it.sentAt) : fmtDateTime(it.at)}</span></span>
-                    <Pill tone={it.slot === 'settle' ? 'info' : 'warn'}>{SLOT_AR[it.slot]}</Pill>
+                    <Pill tone={it.slot === 'settle' ? 'info' : it.slot === 'cancel' ? 'crit' : 'warn'}>{SLOT_AR[it.slot] ?? it.slot}</Pill>
                     <Button size="sm" variant="primary" disabled={busy === it.id || it.status === 'busy'} onClick={() => void openItem(it)}>{busy === it.id ? 'بيفتح…' : 'افتح'}</Button>
+                    <Button size="sm" disabled={it.status === 'busy'} aria-label="تمام، اتعمل" title="تمام، اتعمل" onClick={() => void markDone(it)}><Check className="size-4" />تمام</Button>
                     <Button size="sm" variant="ghost" aria-label="تجاهل" title="تجاهل" onClick={() => void dismiss(it)}><X className="size-4" /></Button>
                   </div>
                   {it.caption && <p className="mt-1.5 text-xs text-muted" dir="auto">«{it.caption}»</p>}
+                  {it.slot === 'cancel' && <p className="mt-1.5 text-xs text-muted">{it.fileId ? 'جت معاه صورة.' : 'من غير صورة البوليصة: هتضيفها وانت بتلغي.'}{d.snap.orders.find((o) => o.ref === it.ref)?.status === 'cancelled' ? ' الأوردر ده ملغي خلاص؛ دوس «تمام».' : ''}</p>}
                   {it.slot === 'settle' && it.status === 'new' && !why && <p className="mt-1.5 text-xs text-muted">بتتسجل لوحدها لو كل حاجة فيها سليمة.</p>}
                   {it.status === 'busy' && <p className="mt-1.5 text-xs text-muted">بتتسجل دلوقتي…</p>}
                   {why && <Alert tone="warn" className="mt-2">ما اتسجلتش لوحدها: {why} افتحها وراجعها.</Alert>}
@@ -96,12 +111,13 @@ export function InboxCard({ d }: { d: Derived }) {
                 </div>
               );
             })}
-            {recent.length > 0 && <p className="mt-1 text-xs text-muted">آخر اللي اتعمل: {recent.map((x) => `${x.fileName} ← ${x.status === 'done' ? x.result : x.result || 'اتجاهل'}${x.doneByName ? ` (${x.doneByName})` : ''}`).join(' · ')}</p>}
+            {recent.length > 0 && <p className="mt-1 text-xs text-muted">آخر اللي اتعمل: {recent.map((x) => `${label(x)} ← ${x.status === 'done' ? x.result : x.result || 'اتجاهل'}${x.doneByName ? ` (${x.doneByName})` : ''}`).join(' · ')}</p>}
           </div>
         </Card>
       )}
-      {open && open.kind !== 'settle' && <UploadSheet d={d} mode={open.kind} file={open.file} date={sent(open.it)} onDone={done} onClose={() => setOpen(null)} />}
+      {open && (open.kind === 'pickup' || open.kind === 'scan') && <UploadSheet d={d} mode={open.kind} file={open.file} date={sent(open.it)} onDone={done} onClose={() => setOpen(null)} />}
       {open && open.kind === 'settle' && <SettleUpload d={d} file={open.file} onDone={done} onClose={() => setOpen(null)} />}
+      {open && open.kind === 'cancel' && <CancelSheet d={d} initial={open.it.ref ?? ''} photo0={open.file} reason0={open.it.caption ? `من الواتساب: ${open.it.caption}`.slice(0, 200) : ''} onDone={(ref) => done(`اتلغى ${ref}`)} onClose={() => setOpen(null)} />}
     </>
   );
 }

@@ -30,12 +30,13 @@ function fakeServer(): Plugin {
         if (url.startsWith('/api/sync/rev')) return json(res, 200, { ok: true, rev: srv.rev });
         if (url.startsWith('/api/sync/pull')) return json(res, 200, srv.pull(Number(new URL(url, 'http://x').searchParams.get('since') ?? 0)));
         if (url.startsWith('/api/sync/push')) { const r = srv.push(JSON.parse(await read(req))); return r.ok ? json(res, 200, { ok: true, rev: r.rev, prev: r.prev }) : json(res, r.status, { ok: false, error: r.error, message: r.message }); }
-        // the WhatsApp inbox: every file in .local/inbox named "<slot>__<name>" (slot ops / returns / settle) is one item
+        // the WhatsApp inbox: every file in .local/inbox named "<slot>__<name>" (slot ops / returns / settle) is one item;
+        // "cancel__<code> <message>.txt" is a cancel request without a photo, ".jpg" / ".png" one with the photo
         if (url.startsWith('/api/inbox') || /^\/api\/files\/9\d{5}\b/.test(url)) {
           const dir = path.join(path.dirname(BOOT), 'inbox');
-          const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^(ops|returns|settle)__/.test(f)).sort() : [];
+          const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^(ops|returns|settle|cancel)__/.test(f)).sort() : [];
           const items = files.map((f, i) => { const [slot, name] = f.split('__'); const st = inboxState.get(i + 1) ?? { status: 'new', result: '' };
-            return { id: i + 1, slot, status: st.status, group: slot === 'settle' ? 'حسابات Femini G' : slot === 'returns' ? 'مرتجعات Femini G' : 'Femini G - Vendoor - Operation', sender: 'تجربة', caption: '', sentAt: new Date(fs.statSync(path.join(dir, f)).mtimeMs).toISOString(), at: new Date().toISOString(), fileId: 900001 + i, fileName: name, result: st.result, doneBy: null, doneByName: '', doneAt: null, _path: path.join(dir, f) }; });
+            return { id: i + 1, slot, status: st.status, group: slot === 'settle' ? 'حسابات Femini G' : slot === 'returns' ? 'مرتجعات Femini G' : 'Femini G - Vendoor - Operation', sender: 'تجربة', caption: '', sentAt: new Date(fs.statSync(path.join(dir, f)).mtimeMs).toISOString(), at: new Date().toISOString(), fileId: slot === 'cancel' && !/\.(jpe?g|png)$/i.test(name) ? 0 : 900001 + i, fileName: slot === 'cancel' ? '' : name, ...(slot === 'cancel' ? { ref: name.split(' ')[0], caption: name.replace(/\.\w+$/, '') } : {}), result: st.result, doneBy: null, doneByName: '', doneAt: null, _path: path.join(dir, f) }; });
           const fg = /^\/api\/files\/(9\d{5})/.exec(url);
           if (fg) { const it = items.find((x) => x.fileId === Number(fg[1])); if (!it) return json(res, 404, { ok: false }); res.setHeader('Content-Type', 'application/octet-stream'); return res.end(fs.readFileSync(it._path)); }
           const strip = ({ _path, ...x }: Record<string, unknown>) => (void _path, x);   // eslint-disable-line @typescript-eslint/no-unused-vars

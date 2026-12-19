@@ -5,9 +5,11 @@
  */
 import { opsApi } from './ops';
 
-export type InboxSlot = 'ops' | 'returns' | 'settle';
+export type InboxSlot = 'ops' | 'returns' | 'settle' | 'cancel';
 export interface InboxItem {
   id: number; slot: InboxSlot; status: 'new' | 'busy' | 'done' | 'dismissed'; group: string; sender: string; caption: string;
+  /** a cancel request: the order code asked to be cancelled (its photo, when one came with it, is the file) */
+  ref?: string;
   sentAt: string | null; at: string; fileId: number; fileName: string; result: string; doneBy: string | null; doneByName: string; doneAt: string | null;
 }
 
@@ -28,6 +30,7 @@ export async function claimInbox(id: number): Promise<boolean> {
 
 /** The item's file, with the name it had in WhatsApp (a settlement's day may only be in it). */
 export async function inboxFile(it: Pick<InboxItem, 'fileId' | 'fileName'>): Promise<File> {
+  if (!it.fileId) throw new Error('مفيش ملف مع ده.');
   const r = await fetch(`/api/files/${it.fileId}`, { credentials: 'same-origin' });
   if (!r.ok) throw new Error('مقدرتش أنزّل الملف من السيرفر.');
   const b = await r.blob();

@@ -17,11 +17,12 @@ use Femini\Http\Request;
  * settlement (that is the only place a settlement is ever written, as for one uploaded by hand).
  *
  * Who sees an item: ops (pickup or scan) anyone who may upload either; returns who receives returns; settle the admin only,
- * like the settlements themselves (their originals are the admin's too).
+ * like the settlements themselves (their originals are the admin's too); cancel (a message asking to cancel order `ref`,
+ * with the crossed-out waybill photo when one came with it) who may cancel orders. Nothing is cancelled here.
  */
 final class Inbox
 {
-    public const SLOTS = ['ops', 'returns', 'settle'];
+    public const SLOTS = ['ops', 'returns', 'settle', 'cancel'];
 
     /** POST /api/inbox/hook: the archiver, with the shared key. Idempotent on the message id. @return array<string,mixed> */
     public static function receive(Request $req): array
@@ -43,29 +44,48 @@ final class Inbox
         if ($have !== null) {
             return ['id' => (int)$have['id'], 'status' => $have['status'], 'dup' => true];
         }
-        if (!isset($req->files['file'])) {
+        $ref = strtolower(trim((string)($_POST['ref'] ?? '')));
+        if ($slot === 'cancel' && !preg_match('/^(?:[a-z]{2}\d{4}|\d{6,12})$/', $ref)) {
+            throw new HttpError(422, 'bad_ref', 'ref (the order code) is required for a cancel request.');
+        }
+        if ($slot === 'cancel') {
+            // one open request per order: a follow-up («تم الغاء gc8988») joins the one already waiting
+            $open = Database::one("SELECT id, status FROM inbox WHERE slot = 'cancel' AND ref = ? AND status IN ('new', 'busy') ORDER BY id DESC LIMIT 1", [$ref]);
+            if ($open !== null) {
+                return ['id' => (int)$open['id'], 'status' => $open['status'], 'dup' => true];
+            }
+        }
+        // a sheet needs its file; a cancel request may come without a photo
+        if (!isset($req->files['file']) && $slot !== 'cancel') {
             throw new HttpError(422, 'no_file', 'file is required.');
         }
-        $name = (string)($_POST['file_name'] ?? '');
-        $upload = $req->files['file'];
-        if ($name !== '') {
-            $upload['name'] = $name;   // the name as sent in WhatsApp: a settlement's day may only be in it
+        $file = null;
+        if (isset($req->files['file'])) {
+            $name = (string)($_POST['file_name'] ?? '');
+            $upload = $req->files['file'];
+            if ($name !== '') {
+                $upload['name'] = $name;   // the name as sent in WhatsApp: a settlement's day may only be in it
+            }
+            $file = FileStore::save($upload, 'inbox', 'inbox', 'wa-' . substr(hash('sha256', $msg), 0, 24), 'whatsapp');
         }
-        $file = FileStore::save($upload, 'inbox', 'inbox', 'wa-' . substr(hash('sha256', $msg), 0, 24), 'whatsapp');
         $sentAt = strtotime((string)($_POST['sent_at'] ?? ''));
+        $sender = mb_substr((string)($_POST['sender'] ?? ''), 0, 120);
         Database::run(
-            'INSERT INTO inbox (slot, source, msg_id, group_jid, group_name, sender, caption, sent_at, file_id, file_name, created_at)
-             VALUES (?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP())',
+            'INSERT INTO inbox (slot, source, msg_id, group_jid, group_name, sender, caption, ref, sent_at, file_id, file_name, created_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP())',
             [$slot, 'whatsapp', $msg, mb_substr((string)($_POST['group_jid'] ?? ''), 0, 64), mb_substr((string)($_POST['group_name'] ?? ''), 0, 120),
-             mb_substr((string)($_POST['sender'] ?? ''), 0, 120), mb_substr((string)($_POST['caption'] ?? ''), 0, 500),
-             $sentAt ? gmdate('Y-m-d H:i:s', $sentAt) : null, $file['id'], mb_substr((string)$file['name'], 0, 200)]
+             $sender, mb_substr((string)($_POST['caption'] ?? ''), 0, 500), $slot === 'cancel' ? $ref : '',
+             $sentAt ? gmdate('Y-m-d H:i:s', $sentAt) : null, $file['id'] ?? null, mb_substr((string)($file['name'] ?? ''), 0, 200)]
         );
         $id = (int)Database::pdo()->lastInsertId();
         // the settlement is recorded by itself when the admin opens the app: no notice for it, only for what waits for a person
-        if ($slot !== 'settle') {
+        if ($slot === 'cancel') {
+            // the code and who asked only: the message itself may carry a customer's name or number
+            Notify::send(Notify::usersWith('cancel'), 'inbox', "🚫 طلب إلغاء {$ref} من الواتساب", $sender, '/?inbox=' . $id, 'inbox:' . $id);
+        } elseif ($slot !== 'settle') {
             $who = $slot === 'returns' ? Notify::usersWith('returns') : array_merge(Notify::usersWith('pickup'), Notify::usersWith('scan'));
             $what = $slot === 'returns' ? 'شيت مرتجعات' : 'شيت (بيك أب أو إسكان)';
-            Notify::send($who, 'inbox', "📥 {$what} جديد من الواتساب", trim(($_POST['sender'] ?? '') . ' · ' . $file['name'], ' ·'), '/?inbox=' . $id, 'inbox:' . $id);
+            Notify::send($who, 'inbox', "📥 {$what} جديد من الواتساب", trim($sender . ' · ' . $file['name'], ' ·'), '/?inbox=' . $id, 'inbox:' . $id);
         }
         return ['id' => $id, 'status' => 'new', 'dup' => false];
     }
@@ -76,6 +96,7 @@ final class Inbox
             'ops' => Permissions::canAny($user, ['pickup', 'scan']),
             'returns' => Permissions::can($user, 'returns'),
             'settle' => Permissions::isAdmin($user),
+            'cancel' => Permissions::can($user, 'cancel'),
             default => false,
         };
     }
@@ -108,7 +129,7 @@ final class Inbox
         $utc = static fn($v) => $v === null ? null : gmdate('c', (int)strtotime($v . ' UTC'));
         return [
             'id' => (int)$r['id'], 'slot' => $r['slot'], 'status' => $r['status'], 'group' => $r['group_name'], 'sender' => $r['sender'],
-            'caption' => $r['caption'], 'sentAt' => $utc($r['sent_at']), 'at' => $utc($r['created_at']), 'fileId' => (int)$r['file_id'],
+            'caption' => $r['caption'], 'ref' => (string)($r['ref'] ?? ''), 'sentAt' => $utc($r['sent_at']), 'at' => $utc($r['created_at']), 'fileId' => (int)($r['file_id'] ?? 0),
             'fileName' => $r['file_name'], 'result' => $r['result'], 'doneBy' => $r['done_by'], 'doneByName' => $names[(string)$r['done_by']] ?? '',
             'doneAt' => $utc($r['done_at']),
         ];
@@ -126,7 +147,7 @@ final class Inbox
         if ($r === null || !self::canSee($user, (string)$r['slot'])) {
             throw new HttpError(404, 'not_found', 'الشيت ده مش موجود.');
         }
-        if ($action !== 'reopen' && !Permissions::canWrite($user)) {
+        if (!Permissions::canWrite($user)) {   // reopen too: a read-only account changes nothing
             throw new HttpError(403, 'read_only', 'حساب القراءة فقط مش بيعدّل.');
         }
         if ($action === 'claim') {

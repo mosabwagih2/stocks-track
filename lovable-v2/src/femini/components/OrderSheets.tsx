@@ -77,9 +77,10 @@ function RestoreOrder({ code, onDone }: { code: string; onDone: () => void }) {
   );
 }
 
-export function CancelSheet({ d, initial, onClose }: { d: Derived; initial: string; onClose: () => void }) {
+/** `photo0` / `reason0`: what came with a cancel request from WhatsApp; `onDone` hears the order once it is really cancelled. */
+export function CancelSheet({ d, initial, onClose, photo0, reason0, onDone }: { d: Derived; initial: string; onClose: () => void; photo0?: File; reason0?: string; onDone?: (ref: string) => void }) {
   const act = useAct();
-  const [code, setCode] = useState(initial); const [reason, setReason] = useState(''); const [photo, setPhoto] = useState<File | null>(null); const [ret, setRet] = useState(true); const [busy, setBusy] = useState(false);
+  const [code, setCode] = useState(initial); const [reason, setReason] = useState(reason0 ?? ''); const [photo, setPhoto] = useState<File | null>(photo0 ?? null); const [ret, setRet] = useState(true); const [busy, setBusy] = useState(false);
   const o = useMemo(() => findByCode(d.snap.orders, code), [d.snap.orders, code]);
   const can = !!o && o.status !== 'cancelled' && !!photo && !busy;
   return (
@@ -98,7 +99,7 @@ export function CancelSheet({ d, initial, onClose }: { d: Derived; initial: stri
         )}
       <PhotoInput file={photo} onChange={setPhoto} label="صورة البوليصة (المشطوبة)" />
       <Field label="السبب (اختياري)"><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="مثال: ألغى العميل الطلب من فيندور" /></Field>
-      <Button variant="danger" disabled={!can} onClick={async () => { setBusy(true); const r = await act(() => repo.cancelOrder({ code, reason, returnStock: ret, photo: photo! }), (x) => `تم إلغاء الأوردر ${x.ref} وإزالته من الأوردرات`); setBusy(false); if (r) onClose(); }}>تأكيد إلغاء الأوردر</Button>
+      <Button variant="danger" disabled={!can} onClick={async () => { setBusy(true); const r = await act(() => repo.cancelOrder({ code, reason, returnStock: ret, photo: photo! }), (x) => `تم إلغاء الأوردر ${x.ref} وإزالته من الأوردرات`); setBusy(false); if (r) { onDone?.(r.ref); onClose(); } }}>تأكيد إلغاء الأوردر</Button>
       <p className="text-xs text-muted">يلزم كود صحيح وصورة. يظهر الأوردر الملغى في فلتر «ملغي» ويمكن استعادته.</p>
     </Sheet>
   );
