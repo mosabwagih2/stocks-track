@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Download, FileSpreadsheet, Inbox as InboxIcon, X } from 'lucide-react';
+import { FileSpreadsheet, Inbox as InboxIcon, X } from 'lucide-react';
 import type { Derived } from '@/femini/hooks/data';
 import { actInbox, inboxFile, INBOX_KEY, readRows, type InboxItem } from '@/femini/data/cpanel/inbox';
 import { fmtDateTime, isAdminUser } from '@/femini/data/cpanel/ops';
@@ -8,11 +8,11 @@ import { inboxVisible, useHeld, useInbox } from '@/femini/hooks/inbox';
 import { sheetKind } from '@/femini/domain/sheetKind';
 import { KIND_AR } from '@/femini/domain/inbox';
 import { cairoDay } from '@/femini/domain/dates';
-import { downloadBlob } from '@/femini/data/backup';
 import { fmt } from '@/femini/cn';
 import { Alert, Button, Card, Pill } from './ui';
 import { UploadSheet } from './OrderSheets';
 import { SettleUpload } from './Collections';
+import { useNavigate } from '@/femini/router';
 
 type Open = { it: InboxItem; file: File; kind: 'pickup' | 'scan' | 'settle' };
 const SLOT_AR = { ops: 'بيك أب أو إسكان', returns: 'مرتجعات', settle: 'تسوية' } as const;
@@ -20,7 +20,8 @@ const SLOT_AR = { ops: 'بيك أب أو إسكان', returns: 'مرتجعات',
 /**
  * The home page's «وصل من الواتساب»: sheets sent in the Femini groups, waiting to be uploaded. A pickup or a scan opens in
  * its usual upload screen with the file already in it (the kind is read from the file itself, never from the group's name);
- * nothing is saved until the person confirms there. Settlements are recorded by themselves on the admin's page
+ * nothing is saved until the person confirms there. A returns sheet opens in the return form (العمليات ← مرتجع) the same way.
+ * Settlements are recorded by themselves on the admin's page
  * (useInboxAutoSettle); one that needs a look waits here with the reason.
  */
 export function InboxCard({ d }: { d: Derived }) {
@@ -33,17 +34,20 @@ export function InboxCard({ d }: { d: Derived }) {
   const waiting = list.filter((x) => x.status === 'new' || x.status === 'busy');
   const recent = list.filter((x) => x.status === 'done' || x.status === 'dismissed').slice(0, 4);
   const refresh = () => qc.invalidateQueries({ queryKey: INBOX_KEY });
+  const nav = useNavigate();
 
   async function openItem(it: InboxItem) {
     setBusy(it.id); setErr((e) => ({ ...e, [it.id]: '' }));
     try {
       const file = await inboxFile(it);
       const k = sheetKind(await readRows(file, it.slot === 'settle'));
+      // a returns sheet opens in the return form (العمليات ← مرتجع), which reads it like a dropped file
+      if (k === 'returns') { nav(`/operations?op=RTN&inbox=${it.id}`); setBusy(0); return; }
       if (it.slot === 'settle' || k === 'settle') {
         if (!isAdminUser()) throw new Error('ده شيت تسوية؛ المدير بس اللي يسجله.');
         setOpen({ it, file, kind: 'settle' });
       } else if (k === 'pickup' || k === 'scan') setOpen({ it, file, kind: k });
-      else throw new Error(k ? `ده شيت ${KIND_AR[k]}؛ مش بيترفع من هنا لسه. نزّله وارفعه من مكانه.` : 'مش عارف نوع الملف ده (مش بيك أب ولا إسكان ولا تسوية).');
+      else throw new Error(k ? `ده شيت ${KIND_AR[k]}؛ مش بيترفع من هنا لسه. نزّله وارفعه من مكانه.` : 'مش عارف نوع الملف ده (مش بيك أب ولا إسكان ولا مرتجع ولا تسوية).');
     } catch (e) { setErr((x) => ({ ...x, [it.id]: String((e as Error).message ?? e) })); }
     setBusy(0);
   }
@@ -51,9 +55,6 @@ export function InboxCard({ d }: { d: Derived }) {
     if (!window.confirm(`تجاهل «${it.fileName}»؟ مش هيترفع، وهيفضل في الملفات اللي اتعمل فيها حاجة.`)) return;
     await actInbox(it.id, 'dismiss', 'اتجاهل').catch((e) => setErr((x) => ({ ...x, [it.id]: String((e as Error).message) })));
     await refresh();
-  }
-  async function download(it: InboxItem) {
-    try { const f = await inboxFile(it); downloadBlob(f, f.name); } catch (e) { setErr((x) => ({ ...x, [it.id]: String((e as Error).message) })); }
   }
 
   // a notice links to /?inbox=<id>: that sheet opens by itself, once
@@ -84,9 +85,7 @@ export function InboxCard({ d }: { d: Derived }) {
                     <span className="min-w-0 flex-1"><b className="block truncate" dir="auto">{it.fileName}</b>
                       <span className="text-xs text-muted">{it.sender || '—'} · {it.group} · {it.sentAt ? fmtDateTime(it.sentAt) : fmtDateTime(it.at)}</span></span>
                     <Pill tone={it.slot === 'settle' ? 'info' : 'warn'}>{SLOT_AR[it.slot]}</Pill>
-                    {it.slot === 'returns'
-                      ? <Button size="sm" onClick={() => void download(it)}><Download className="size-4" />نزّل</Button>
-                      : <Button size="sm" variant="primary" disabled={busy === it.id || it.status === 'busy'} onClick={() => void openItem(it)}>{busy === it.id ? 'بيفتح…' : 'افتح'}</Button>}
+                    <Button size="sm" variant="primary" disabled={busy === it.id || it.status === 'busy'} onClick={() => void openItem(it)}>{busy === it.id ? 'بيفتح…' : 'افتح'}</Button>
                     <Button size="sm" variant="ghost" aria-label="تجاهل" title="تجاهل" onClick={() => void dismiss(it)}><X className="size-4" /></Button>
                   </div>
                   {it.caption && <p className="mt-1.5 text-xs text-muted" dir="auto">«{it.caption}»</p>}
