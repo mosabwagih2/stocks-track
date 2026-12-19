@@ -16,10 +16,13 @@ export function useInbox(on = inboxVisible()) {
   return useQuery({ queryKey: INBOX_KEY, queryFn: listInbox, enabled: on, refetchInterval: 60_000, refetchIntervalInBackground: false, staleTime: 20_000 });
 }
 
-// why a settlement was left for the admin (or the error that stopped it), per inbox item, for this page
+// why a settlement was left for the admin (or the error that stopped it), per inbox item, for this page, with the data it was
+// judged on: once the orders or settlements change (its scan uploaded, say) it is checked again
 const held = new Map<number, string>();
+const heldOn = new Map<number, string>();
 const subs = new Set<() => void>();
-const setHeld = (id: number, why: string) => { held.set(id, why); subs.forEach((f) => f()); };
+const setHeld = (id: number, why: string, on = '') => { held.set(id, why); heldOn.set(id, on); subs.forEach((f) => f()); };
+const dataSig = (d: Derived) => `${d.snap.orders.length}:${d.snap.orders.filter((o) => o.status === 'shipped').length}:${(d.snap.settles ?? []).length}`;
 let ver = 0; subs.add(() => { ver++; });
 export function useHeld(): Map<number, string> {
   useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => ver);
@@ -38,10 +41,11 @@ export function useInboxAutoSettle(d: Derived | null) {
   const qc = useQueryClient(); const toast = useToast();
   const busy = useRef(false);
   const dRef = useRef(d); dRef.current = d;
-  const todo = (q.data ?? []).filter((x) => x.slot === 'settle' && x.status === 'new' && !held.has(x.id));
-  const key = todo.map((x) => x.id).join(',');
+  const sig = d ? dataSig(d) : '';
+  const todo = (q.data ?? []).filter((x) => x.slot === 'settle' && x.status === 'new' && (!held.has(x.id) || heldOn.get(x.id) !== sig));
+  const key = `${todo.map((x) => x.id).join(',')}|${sig}`;
   useEffect(() => {
-    if (!on || !key || busy.current) return;
+    if (!on || !todo.length || busy.current) return;
     busy.current = true;
     void (async () => {
       for (const it of todo) {
@@ -50,7 +54,7 @@ export function useInboxAutoSettle(d: Derived | null) {
           const f = await inboxFile(it);
           const p = readSettleSheet(await readRows(f, true), f.name);
           const v = settleVerdict(p, cur.snap.orders, cur.snap.settles ?? []);
-          if (v.kind === 'hold') { setHeld(it.id, v.why); continue; }
+          if (v.kind === 'hold') { setHeld(it.id, v.why, dataSig(cur)); continue; }
           if (!(await claimInbox(it.id))) continue;   // another open page has it
           if (v.kind === 'dup') { await actInbox(it.id, 'dismiss', v.why); continue; }
           try {
@@ -63,7 +67,7 @@ export function useInboxAutoSettle(d: Derived | null) {
             throw e;
           }
         } catch (e) {
-          setHeld(it.id, String((e as Error).message ?? e));
+          setHeld(it.id, String((e as Error).message ?? e), dataSig(cur));
         }
       }
     })().finally(async () => {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { FileSpreadsheet, Inbox as InboxIcon, X } from 'lucide-react';
+import { Check, FileSpreadsheet, Inbox as InboxIcon, X } from 'lucide-react';
 import type { Derived } from '@/femini/hooks/data';
 import { actInbox, inboxFile, INBOX_KEY, readRows, type InboxItem } from '@/femini/data/cpanel/inbox';
 import { fmtDateTime, isAdminUser } from '@/femini/data/cpanel/ops';
@@ -57,6 +57,12 @@ export function InboxCard({ d }: { d: Derived }) {
     await refresh();
   }
 
+  // «تمام»: done by hand (uploaded from its usual place, or nothing to do): it leaves the list, recorded as done by this person
+  async function markDone(it: InboxItem) {
+    if (!window.confirm(`«${it.fileName}» اتعمل؟ هيتشال من هنا ويتسجل إنه اتعمل.`)) return;
+    await actInbox(it.id, 'done', 'تمام (اتعمل بإيده)').catch((e) => setErr((x) => ({ ...x, [it.id]: String((e as Error).message) })));
+    await refresh();
+  }
   // a notice links to /?inbox=<id>: that sheet opens by itself, once
   const linked = useRef(false);
   useEffect(() => {
@@ -86,6 +92,7 @@ export function InboxCard({ d }: { d: Derived }) {
                       <span className="text-xs text-muted">{it.sender || '—'} · {it.group} · {it.sentAt ? fmtDateTime(it.sentAt) : fmtDateTime(it.at)}</span></span>
                     <Pill tone={it.slot === 'settle' ? 'info' : 'warn'}>{SLOT_AR[it.slot]}</Pill>
                     <Button size="sm" variant="primary" disabled={busy === it.id || it.status === 'busy'} onClick={() => void openItem(it)}>{busy === it.id ? 'بيفتح…' : 'افتح'}</Button>
+                    <Button size="sm" disabled={it.status === 'busy'} aria-label="تمام، اتعمل" title="تمام، اتعمل" onClick={() => void markDone(it)}><Check className="size-4" />تمام</Button>
                     <Button size="sm" variant="ghost" aria-label="تجاهل" title="تجاهل" onClick={() => void dismiss(it)}><X className="size-4" /></Button>
                   </div>
                   {it.caption && <p className="mt-1.5 text-xs text-muted" dir="auto">«{it.caption}»</p>}
