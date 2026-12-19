@@ -1,5 +1,6 @@
 import type { Sku } from './types';
 import { freeTargets } from './freeSize';
+import { refuseOtherSheet } from './sheetKind';
 
 export interface ParsedOrder {
   ref: string; waybill: string; type: 'new' | 'exchange'; gov: string; total: number; lines: string[]; unmapped: unknown[];
@@ -49,6 +50,7 @@ export function itemMapper(skus: Sku[], alias: Record<string, string> = {}) {
 
 /** Vendoor pickup sheet -> orders. Item format: "FC-BR2 ( name )-L-احمر-2". Customer data is never read. */
 export function parsePickupRows(rows: unknown[][], skus: Sku[], existing: Set<string>, alias: Record<string, string> = {}): { orders: ParsedOrder[]; duplicates: string[]; unknownModels: string[] } {
+  refuseOtherSheet(rows, 'pickup');
   // the header row is the first of the first rows that has the order code and the items (a title row above it is skipped)
   const at = (h: string[], c: string) => h.indexOf(norm(c));
   const hr = rows.slice(0, 10).findIndex((r) => { const h = (r ?? []).map(norm); return at(h, COLS.ref) >= 0 && at(h, COLS.items) >= 0; });
