@@ -33,6 +33,9 @@ import { actor } from '@/femini/data/repo';
 import type { Derived } from '@/femini/hooks/data';
 import type { Doc, Loc, OpDraft, ReturnReview } from '@/femini/domain/types';
 import { approvesReturns, canSwap, swapNeedsApproval, swapSide } from '@/femini/access';
+import { useQueryClient } from '@tanstack/react-query';
+import { actInbox, inboxFile, INBOX_KEY, type InboxItem } from '@/femini/data/cpanel/inbox';
+import { inboxVisible, useInbox } from '@/femini/hooks/inbox';
 
 const ICON: Record<string, typeof Truck> = { RCV: ArrowDownToLine, RTN: RotateCcw, SRT: Undo2, SHP: Store, CLN: Shuffle, FSD: Factory, FRC: Recycle, CNT: ClipboardCheck, LOS: Search, SWP: ArrowLeftRight, SCN: ScanLine };
 const GROUP_TONE: Record<OpGroup, string> = { in: 'text-good bg-good/10', out: 'text-info bg-info/10', internal: 'text-warn bg-warn/10', control: 'text-accent bg-accent/10' };
@@ -201,7 +204,7 @@ function orderMarks(lines: string[], m: Record<string, ReturnMark> = {}, ex: Ret
 /** the approver's choice of orders on a return waiting for approval (to approve, send back or open tickets on some of them) */
 interface OrderPick { on: Set<string>; set: (s: Set<string>) => void }
 
-function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel }: { d: Derived; hdr: OpHdr; setHdr: (h: OpHdr) => void; lines: OpLine[]; set: SetLines; /** a returns sheet that gave orders: its file is kept with the return when it is confirmed */ onSheet: (f: File) => void; pick?: OrderPick }) {
+function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox }: { d: Derived; hdr: OpHdr; setHdr: (h: OpHdr) => void; lines: OpLine[]; set: SetLines; /** a returns sheet that gave orders: its file is kept with the return when it is confirmed */ onSheet: (f: File) => void; pick?: OrderPick; /** a returns sheet sent in the WhatsApp group: read once, as if it was dropped here */ inbox?: InboxItem }) {
   const [code, setCode] = useState(''); const [msg, setMsg] = useState<{ tone: 'crit' | 'good'; t: string } | null>(null); const [q, setQ] = useState('');
   /** the variant picker, open on one order: to change what a line came back as (sku), or to add a piece the order never had */
   const [pick, setPick] = useState<{ ref: string; sku?: string } | null>(null);
@@ -252,6 +255,13 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel }: { d: De
       addCodes(found, `${f.name} (${found.length} أوردر مرتجع في الشيت)`, undefined, problem, f);
     } catch (e) { setMsg({ tone: 'crit', t: `${f.name}: الملف ده مش بيتقري (${(e as Error).message})` }); }
   };
+  // the sheet from the WhatsApp inbox goes through the same reader as a file dropped here, once
+  const handed = useRef(0);
+  useEffect(() => {
+    if (!inbox || handed.current === inbox.id) return;
+    handed.current = inbox.id;
+    inboxFile(inbox).then((f) => readSheet(f), (e) => setMsg({ tone: 'crit', t: `${inbox.fileName}: مقدرتش أجيب الملف (${(e as Error).message})` }));
+  });
   const setMark = (ref: string, sku: string, patch: ReturnMark) => {
     const cur = { ...(marks[ref]?.[sku] ?? {}), ...patch }; if (!cur.as) delete cur.as;
     rebuild(refs, { ...marks, [ref]: { ...(marks[ref] ?? {}), [sku]: cur } }, extras);
@@ -425,7 +435,10 @@ function ReturnReviewBox({ review, approver, note, setNote, onNote }: { review?:
   );
 }
 
-function OpForm({ d, type, draft, prefill, onDone, onBack, onOpen }: { d: Derived; type: OpType; draft?: OpDraft | null; /** items an alert sent, see prefillLines */ prefill?: string[]; onDone: (doc: string) => void; onBack: () => void; onOpen: (no: string) => void }) {
+function OpForm({ d, type, draft, prefill, inbox, onDone, onBack, onOpen }: { d: Derived; type: OpType; draft?: OpDraft | null; /** items an alert sent, see prefillLines */ prefill?: string[]; /** a returns sheet from the WhatsApp inbox, see ReturnLines */ inbox?: InboxItem; onDone: (doc: string) => void; onBack: () => void; onOpen: (no: string) => void }) {
+  const qc = useQueryClient();
+  // the inbox item is closed with what it became, once the return is confirmed or sent for approval
+  const closeInbox = (r: string) => { if (inbox) void actInbox(inbox.id, 'done', r).finally(() => qc.invalidateQueries({ queryKey: INBOX_KEY })); };
   const act = useAct(); const nav = useNavigate(); const meta = OPS.find((o) => o.type === type)!; const I = ICON[type];
   const [hdr, setHdr] = useState<OpHdr>((draft?.hdr as OpHdr) ?? defaults(type));
   const [lines, setLinesState] = useState<OpLine[]>(() => (draft?.lines as unknown as OpLine[]) ?? (prefill?.length ? prefillLines(d, type, prefill) : []));
@@ -469,6 +482,7 @@ function OpForm({ d, type, draft, prefill, onDone, onBack, onOpen }: { d: Derive
     }
     const res = await act(() => repo.postOp({ type, date, hdr, lines, photo, sheets: type === 'RTN' ? sheetFiles : undefined }), (x) => `اتأكدت ${x.doc} (${fmt(x.pieces)} قطعة)`);
     if (res && draftId) await repo.deleteDraft(draftId);
+    if (res && type === 'RTN') closeInbox(`${res.doc} · ${fmt((hdr.refs ?? []).length)} أوردر مرتجع`);
     setBusy(false); if (res) onDone(res.doc);
   };
   // a customer return: the warehouse sorts it and sends it; stock moves only once someone who approves returns confirms it
@@ -500,6 +514,7 @@ function OpForm({ d, type, draft, prefill, onDone, onBack, onOpen }: { d: Derive
     const h = Object.keys(got).length ? { ...hdr, tickets: { ...(hdr.tickets ?? {}), ...got } } : hdr;
     if (bad.length) alert(`مقدرتش أفتح تذكرة لـ:\n${bad.join('\n')}`);
     const id = await act(() => repo.submitReturn({ id: key, date, hdr: h, lines, sheets: sheetFiles, note: rnote }), Object.keys(got).length ? `اتبعت المرتجع لمدير المخزن يوافق عليه، واتفتح ${fmt(Object.keys(got).length)} تذكرة للأوردرات اللي فيها مشكلة` : 'اتبعت المرتجع لمدير المخزن يوافق عليه');
+    if (id) closeInbox(`مرتجع ${fmt((hdr.refs ?? []).length)} أوردر اتبعت للموافقة`);
     setBusy(false); if (id) { setRnote(''); onBack(); }
   };
   // the approver's answer on some orders only: the rest of the return keeps waiting (one order with a problem doesn't hold up the others)
@@ -575,7 +590,7 @@ function OpForm({ d, type, draft, prefill, onDone, onBack, onOpen }: { d: Derive
               onToggle={(s, add) => set((l) => add ? addLine(l, s, 1, { res: 'FOUND' }, from ? qty(d.snap.balances, s, from) : undefined) : l.flatMap((x) => (x.sku !== s ? [x] : x.q > 1 ? [{ ...x, q: x.q - 1 }] : [])))} />
           </Card>}
           <Card title={type === 'RTN' ? 'المرتجعات بالبوليصة' : type === 'CNT' ? 'ورقة الجرد' : type === 'SWP' ? 'التبديلات' : 'الأصناف'}>
-            {type === 'RTN' ? <ReturnLines d={d} hdr={hdr} setHdr={setHdr} lines={lines} set={set} onSheet={(f) => setSheetFiles((x) => [...x, f])} pick={partial ? { on: picked, set: setPicked } : undefined} />
+            {type === 'RTN' ? <ReturnLines d={d} hdr={hdr} setHdr={setHdr} lines={lines} set={set} onSheet={(f) => setSheetFiles((x) => [...x, f])} pick={partial ? { on: picked, set: setPicked } : undefined} inbox={inbox} />
               : type === 'CNT' ? <CountSheet d={d} hdr={hdr} setHdr={setHdr} focus={prefill} />
               : type === 'SWP' ? (swapApprover ? <SwapView d={d} lines={lines} /> : <SwapLines d={d} lines={lines} set={set} />)
               : <div className="grid gap-3"><VariantPicker d={d} from={from} onAdd={(s, q) => set((l) => addLine(l, s, q, type === 'LOS' ? { res: 'FOUND' } : type === 'FRC' ? { rej: 0 } : type === 'SRT' ? { to: 'READY' } : {}, from && !MAY_GO_NEGATIVE.has(type) ? qty(d.snap.balances, s, from) : undefined))} /><SimpleLines d={d} type={type} lines={lines} set={set} from={from} /></div>}
@@ -738,10 +753,13 @@ export default function Operations() {
   const [sp, setSp] = useSearchParams();
   const tab = (sp.get('tab') ?? 'new') as 'new' | 'docs' | 'shops' | 'holds' | 'counts';
   const op = sp.get('op') as OpType | null; const draftId = sp.get('draft'); const open = sp.get('doc'); const skusP = sp.get('skus') ?? '';
+  // «افتح» on a returns sheet in the WhatsApp inbox: /operations?op=RTN&inbox=<id>
+  const inboxId = Number(sp.get('inbox')) || 0; const inboxQ = useInbox(inboxVisible() && op === 'RTN' && !!inboxId);
+  const inboxItem = inboxId ? (inboxQ.data ?? []).find((x) => x.id === inboxId && x.slot === 'returns' && (x.status === 'new' || x.status === 'busy')) : undefined;
   // leaving the form (or picking another operation) drops the items an alert sent with it
   const nav = useNavigate();
   useEffect(() => { if (op === 'RCV' && !draftId) nav('/deliveries'); }, [op, draftId, nav]);   // a receipt is answered on a factory delivery, never written here
-  const go = (p: Record<string, string | null>) => { const n = new URLSearchParams(sp); if ('op' in p) n.delete('skus'); for (const k in p) { const v = p[k]; if (v == null) n.delete(k); else n.set(k, v); } setSp(n); };
+  const go = (p: Record<string, string | null>) => { const n = new URLSearchParams(sp); if ('op' in p) { n.delete('skus'); n.delete('inbox'); } for (const k in p) { const v = p[k]; if (v == null) n.delete(k); else n.set(k, v); } setSp(n); };
   if (error) return <ErrorBox error={error} />;
   if (isLoading || !d) return <Spinner />;
   const draft = draftId ? (d.snap.drafts ?? []).find((x) => x.id === draftId) ?? null : null;
@@ -755,7 +773,7 @@ export default function Operations() {
       <PageHead title="العمليات" sub="أي حركة بتغيّر المخزون بتتسجل هنا. الشحن بالإسكان من صفحة الأوردرات." />
       <Tabs value={tab} onChange={(t) => go({ tab: t === 'new' ? null : t, op: null, draft: null, new: null })} tabs={[['new', 'عملية جديدة'], ['docs', `آخر العمليات (${d.snap.docs.length})`], ['shops', `توريدات المحل${pendingShop ? ` · ${pendingShop}` : ''}`], ['counts', 'تقرير الجرد']]} />
       {tab === 'new' && (op && OPS.some((o) => o.type === op) && (op !== 'SWP' || canSwap())
-        ? <OpForm key={`${op}-${draftId ?? ''}-${skusP}`} d={d} type={op} draft={draft} prefill={prefill} onBack={() => go({ op: null, draft: null })} onDone={(no) => go({ op: null, draft: null, ...(op === 'SHP' ? { tab: 'shops', doc: no } : {}) })} onOpen={(no) => go({ doc: no })} />
+        ? <OpForm key={`${op}-${draftId ?? ''}-${skusP}-${inboxItem?.id ?? ''}`} d={d} type={op} draft={draft} prefill={prefill} inbox={op === 'RTN' && !draft ? inboxItem : undefined} onBack={() => go({ op: null, draft: null })} onDone={(no) => go({ op: null, draft: null, ...(op === 'SHP' ? { tab: 'shops', doc: no } : {}) })} onOpen={(no) => go({ doc: no })} />
         : <Launcher d={d} onPick={(t) => t === 'RCV' ? nav('/deliveries') : go({ op: t, draft: null })} onDraft={(x) => go({ op: x.type, draft: x.id })} onHold={() => go({ tab: 'holds', new: null })} />)}
       {tab === 'docs' && <Docs d={d} onOpen={(no) => go({ doc: no })} />}
       {tab === 'counts' && <CountReport d={d} />}
