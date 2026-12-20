@@ -43,6 +43,9 @@ final class Collections
         'f_mmoves'  => 'id',      // the materials' ledger: written once (Rules)
         'f_jobs'    => 'id',      // work orders through their stages, production counts, deliveries, log
         'f_pay'     => 'id',      // client payments, discounts, opening balances: written once, may be archived
+        'f_sup'     => 'id',      // suppliers
+        'f_po'      => 'id',      // purchase orders: lines, what was received of each, state, log
+        'f_spay'    => 'id',      // payments to suppliers, discounts, opening balances: written once, may be archived
         'fdel'      => 'id',      // factory deliveries (توريدات المصنع): the factory writes what it sent, the warehouse receives it (all, part, none)
     ];
 

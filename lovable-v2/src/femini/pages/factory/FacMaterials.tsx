@@ -70,9 +70,9 @@ export default function FacMaterials() {
 function MatSheet({ f, t, onClose }: { f: FacState; t: FacMat | null; onClose: () => void }) {
   const run = useFacRun(); const ro = !runsFactory();
   const [name, setName] = useState(t?.name ?? ''); const [kind, setKind] = useState<MatKind>(t?.kind ?? 'fabric'); const [unit, setUnit] = useState(t?.unit ?? 'كيلو');
-  const [cost, setCost] = useState(String(t?.cost ?? '')); const [min, setMin] = useState(String(t?.min ?? '')); const [sup, setSup] = useState(t?.sup ?? ''); const [note, setNote] = useState(t?.note ?? '');
+  const [cost, setCost] = useState(String(t?.cost ?? '')); const [min, setMin] = useState(String(t?.min ?? '')); const [sup, setSup] = useState(t?.sup ?? ''); const [supId, setSupId] = useState(t?.supId ?? ''); const [note, setNote] = useState(t?.note ?? '');
   const [open, setOpen] = useState('');
-  const save = async () => { const r = await run({ k: 'mat', row: { id: t?.id, name, kind, unit, cost: Number(cost) || 0, min: Number(min) || 0, sup, note }, open: Number(open) || 0 }, t ? 'اتحفظت الخامة' : 'اتضافت الخامة'); if (r) onClose(); };
+  const save = async () => { const r = await run({ k: 'mat', row: { id: t?.id, name, kind, unit, cost: Number(cost) || 0, min: Number(min) || 0, sup: supId ? '' : sup, supId: supId || undefined, note }, open: Number(open) || 0 }, t ? 'اتحفظت الخامة' : 'اتضافت الخامة'); if (r) onClose(); };
   return (
     <Sheet title={t ? t.name : 'خامة جديدة'} onClose={onClose} footer={ro ? undefined : <div className="flex flex-wrap gap-2"><Button variant="primary" onClick={() => void save()}>احفظ</Button><Button variant="ghost" onClick={onClose}>إلغاء</Button>{t && <Button variant="ghost" className="ms-auto" onClick={() => { if (confirm('تأرشف الخامة؟ لازم رصيدها يبقى صفر.')) void run({ k: 'matArch', id: t.id }, 'اتأرشفت الخامة').then((r) => r && onClose()); }}><Archive className="size-4" /> أرشفة</Button>}</div>}>
       <fieldset disabled={ro} className="grid gap-3 sm:grid-cols-2">
@@ -81,7 +81,7 @@ function MatSheet({ f, t, onClose }: { f: FacState; t: FacMat | null; onClose: (
         <Field label="الوحدة"><input list="fac-units" value={unit} onChange={(e) => setUnit(e.target.value)} /><datalist id="fac-units">{['كيلو', 'متر', 'قطعة', 'لفة', 'كرتونة', 'كيس'].map((u) => <option key={u} value={u} />)}</datalist></Field>
         {seesFactoryMoney() && <Field label="سعر الوحدة"><input type="number" min={0} step="any" value={cost} onChange={(e) => setCost(e.target.value)} /></Field>}
         <Field label="حد التنبيه (أقل رصيد)"><input type="number" min={0} step="any" value={min} onChange={(e) => setMin(e.target.value)} /></Field>
-        <Field label="المورد"><input value={sup} onChange={(e) => setSup(e.target.value)} /></Field>
+        <Field label="المورد">{f.sups.some((x) => !x.arch) ? <select value={supId} onChange={(e) => setSupId(e.target.value)}><option value="">{sup ? `${sup} (مكتوب باليد)` : 'من غير مورد'}</option>{f.sups.filter((x) => !x.arch || x.id === supId).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select> : <input value={sup} onChange={(e) => setSup(e.target.value)} placeholder="ضيف الموردين من صفحة المشتريات" />}</Field>
         {!t && <Field label="الرصيد الحالي (افتتاحي)"><input type="number" min={0} step="any" value={open} onChange={(e) => setOpen(e.target.value)} /></Field>}
         <Field label="ملاحظة" className="sm:col-span-2"><input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
       </fieldset>

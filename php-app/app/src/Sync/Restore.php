@@ -76,7 +76,7 @@ final class Restore
                 $coll[$c] = (object)['up' => $list($S->$c ?? [])];
             }
             // the factory (المصنع / MRP): in the backup under its boot keys; without them (an older backup) it starts empty
-            foreach (['fcl' => 'f_clients', 'fmd' => 'f_models', 'fmt' => 'f_mats', 'fmv' => 'f_mmoves', 'fjb' => 'f_jobs', 'fpy' => 'f_pay'] as $k => $c) {
+            foreach (['fcl' => 'f_clients', 'fmd' => 'f_models', 'fmt' => 'f_mats', 'fmv' => 'f_mmoves', 'fjb' => 'f_jobs', 'fpy' => 'f_pay', 'fsu' => 'f_sup', 'fpo' => 'f_po', 'fsp' => 'f_spay'] as $k => $c) {
                 $coll[$c] = (object)['up' => $list($S->$k ?? [])];
             }
             $coll['sup_items'] = (object)['up' => $list($S->sup->items ?? [])];
