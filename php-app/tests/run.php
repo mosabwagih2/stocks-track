@@ -683,7 +683,20 @@ $boot = \Femini\Sync\Snapshot::build(['id' => 'x', 'name' => 'x', 'role' => 'adm
 ok('the admin\'s page boots with the factory (fcl, fmv, fpy, fst)', count($boot['fcl'] ?? []) === 1 && count($boot['fmv'] ?? []) === 1 && count($boot['fpy'] ?? []) === 1 && (($boot['fst']->workers ?? null) === 12), array_intersect_key($boot, array_flip(['fcl', 'fst'])));
 $bootM = \Femini\Sync\Snapshot::build(['id' => 'y', 'name' => 'y', 'role' => 'manager', 'perms' => \Femini\Auth\Permissions::DEFAULT_ROLES['manager']['perms']])['state'];
 ok('the manager\'s page boot has no factory key at all', array_values(array_intersect(array_keys($bootM), ['fcl', 'fmd', 'fmt', 'fmv', 'fjb', 'fpy', 'fst'])) === [], array_keys($bootM));
-ok('no role can be given a factory permission', !array_intersect(array_keys(\Femini\Auth\Permissions::ALL), ['mrp', 'mrpmoney']));
+ok('«صفحة التصنيع» exists and no role has it by default', isset(\Femini\Auth\Permissions::ALL['mrp']) && !array_filter(\Femini\Auth\Permissions::DEFAULT_ROLES, static fn($r) => in_array('mrp', $r['perms'], true)) && !Database::value("SELECT 1 FROM roles WHERE perms LIKE '%\"mrp\"%'"));
+[$s, $j] = $sup->call('PUT', '/api/roles/factory', ['perms' => ['mfg', 'fdsend', 'mrp']]);
+ok('only the admin gives it (403 for anyone else)', $s === 403, $j);
+[$s, $j] = $admin->call('PUT', '/api/roles/factory', ['perms' => ['mfg', 'fdsend', 'mrp']]);
+ok('the admin gives «صفحة التصنيع» to the factory\'s role', $s === 200, $j);
+[$s, $snapF] = $factory->call('GET', '/api/sync/pull?since=0');
+ok('the factory\'s role now reads the factory', $s === 200 && count(array_filter($snapF['coll']['f_clients'] ?? [], static fn($r) => !$r['gone'])) === 1 && isset($snapF['meta']['f_st']), array_keys($snapF['coll'] ?? []));
+[$s, $j] = $fx($factory, ['f_jobs' => ['up' => [['id' => 'j1', 'no' => 1, 'cl' => 'c1', 'md' => 'm1', 'kind' => 'order', 'date' => date('Y-m-d'), 'due' => '', 'price' => 0, 'grid' => ['A|M' => 1], 'st' => 'new', 'cut' => 0, 'sewn' => 0, 'fin' => 0, 'dlv' => [], 'log' => [], 'note' => '', 'cx' => null, 'arch' => false]]]]);
+ok('and writes in it', $s === 200, $j);
+$bootMgr = \Femini\Sync\Snapshot::build(['id' => 'y', 'name' => 'y', 'role' => 'manager', 'perms' => \Femini\Auth\Permissions::DEFAULT_ROLES['manager']['perms']])['state'];
+ok('nor in the roles of the page', !str_contains(json_encode($bootMgr['roles'] ?? []), 'mrp'), $bootMgr['roles']['factory'] ?? null);
+[$s, $j] = $admin->call('PUT', '/api/roles/factory', ['perms' => ['mfg', 'fdsend']]);
+[$s, $snapF] = $factory->call('GET', '/api/sync/pull?since=0');
+ok('taken back, the factory is gone for it again', $s === 200 && !array_filter(array_keys($snapF['coll'] ?? []), static fn($k) => str_starts_with($k, 'f_')), array_keys($snapF['coll'] ?? []));
 
 // ================= collections and the day close: the admin's alone (the sheets, their originals, and the right to upload one)
 $stl = ['id' => 'STL-T1', 'date' => $mfgDay, 'source' => 'test', 'by' => 'المدير', 'rows' => [], 'totals' => ['due' => 0]];
@@ -711,6 +724,11 @@ ok('the admin downloads it', $s === 200);
 UserRepository::create('boss', 'مدير التشغيل', 'manager', 'Mg3-Coral-Ridge-48');
 $mgr = new Client($port);
 ok('the manager logs in', $mgr->login('boss', 'Mg3-Coral-Ridge-48') === 200);
+$admin->call('PUT', '/api/roles/factory', ['perms' => ['mfg', 'fdsend', 'mrp']]);
+[$s, $j] = $mgr->call('GET', '/api/users');
+$seen = json_encode($j['roles'] ?? [], JSON_UNESCAPED_UNICODE);
+ok('whoever manages users (not the admin) never sees it on a role', $s === 200 && isset($j['roles']['factory']) && !str_contains($seen, 'mrp'), $j['roles']['factory'] ?? null);
+$admin->call('PUT', '/api/roles/factory', ['perms' => ['mfg', 'fdsend']]);
 [$s, $jR] = $admin->call('GET', '/api/users');
 ok('the admin sees both roles: أدمن and مدير', ($jR['roles']['admin']['name'] ?? '') === 'أدمن' && ($jR['roles']['manager']['name'] ?? '') === 'مدير' && !in_array('*', $jR['roles']['manager']['perms'], true) && in_array('money', $jR['roles']['manager']['perms'], true) && in_array('settings', $jR['roles']['manager']['perms'], true), $jR['roles']);
 [$s, $jU] = $mgr->call('GET', '/api/users');

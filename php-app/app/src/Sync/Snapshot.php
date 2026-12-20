@@ -69,7 +69,7 @@ final class Snapshot
             'cur'      => $user['id'],
             'actor'    => $user['name'],
         ];
-        if (!Permissions::isAdmin($user)) {   // the factory is the admin's alone: others do not even get its (empty) keys
+        if (!Permissions::can($user, 'mrp')) {   // without «صفحة التصنيع» the factory does not exist: not even its (empty) keys
             unset($state['fcl'], $state['fmd'], $state['fmt'], $state['fmv'], $state['fjb'], $state['fpy'], $state['fst']);
         }
         if ($state['cat'] === null) {
@@ -105,7 +105,7 @@ final class Snapshot
                 continue;   // the admin's role does not exist for anyone else
             }
             $perms = in_array('*', $r['perms'], true) ? array_keys(Permissions::ALL) : $r['perms'];
-            $out[$id] = ['name' => $r['name'], 'perms' => $perms];
+            $out[$id] = ['name' => $r['name'], 'perms' => Permissions::shownTo($viewer, $perms)];
         }
         return $out;
     }

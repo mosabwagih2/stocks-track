@@ -442,20 +442,20 @@ final class Rules
             $this->checkActorField($row['by'] ?? null, $old['by'] ?? null);
         }
         switch ($coll) {
-            // the factory (المصنع / MRP) is the admin's alone; the materials' ledger and the payments are written once (a
+            // the factory (المصنع / MRP) needs «mrp» (صفحة التصنيع); the materials' ledger and the payments are written once (a
             // payment may be archived). Mirrored in lovable-v2 fake-server.ts.
             case 'f_clients':
             case 'f_models':
             case 'f_mats':
             case 'f_jobs':
-                $this->needAdmin();
+                $this->needFactory();
                 break;
             case 'f_mmoves':
-                $this->needAdmin();
+                $this->needFactory();
                 $this->checkWrittenOnce($coll, $row, $old, []);
                 break;
             case 'f_pay':
-                $this->needAdmin();
+                $this->needFactory();
                 $this->checkWrittenOnce($coll, $row, $old, ['arch']);
                 break;
             case 'sup_items':
@@ -514,10 +514,10 @@ final class Rules
         }
     }
 
-    /** The factory: to anyone but the admin it does not exist, so the answer names nothing. */
-    private function needAdmin(): void
+    /** The factory: without «mrp» (صفحة التصنيع) it does not exist, so the answer names nothing. */
+    private function needFactory(): void
     {
-        if (!Permissions::isAdmin($this->user)) {
+        if (!Permissions::can($this->user, 'mrp')) {
             throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بالإجراء ده.');
         }
     }

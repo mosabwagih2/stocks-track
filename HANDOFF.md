@@ -172,7 +172,7 @@ there. `php-app/tests/` has the PHP test scripts (run on a server with PHP).
 - Old test folders in `/home/whynaqgj` (`femtest-code`, `femtest-storage`, `femtest-log*.txt`, `femtest-done*`) can be deleted from File Manager.
 - Stock value uses today's recorded cost for all days (there is no cost history); only models with a cost count.
 
-## 8. The factory (المصنع / MRP): the admin's alone
+## 8. The factory (المصنع / MRP): «صفحة التصنيع»
 The side menu has a switch at the top: **المخزن** (everything above) and **المصنع**. The factory part:
 - Pages `/factory` (board by stage), `/factory/jobs` (work orders), `/factory/plan` (hall capacity + material needs),
   `/factory/materials`, `/factory/models`, `/factory/clients` (account statements). Code: `lovable-v2/src/femini/pages/factory/`,
@@ -183,9 +183,11 @@ The side menu has a switch at the top: **المخزن** (everything above) and *
   Hall capacity a day = workers × hours × 60 × efficiency %; orders are planned one after another by due date (Friday off).
 - Server: collections `f_clients`, `f_models`, `f_mats`, `f_mmoves`, `f_jobs`, `f_pay` and meta `f_st` (Collections.php),
   boot keys `fcl fmd fmt fmv fjb fpy fst` (Snapshot.php, v3.ts).
-- **The admin's alone.** There is no permission for the factory: every other account (manager and the factory's role
-  included) gets no menu switch, no `/factory` routes, no factory data in the boot or any pull (SyncService::pull, Snapshot.php),
-  and a plain 403 that names nothing on any write. Factory pages and actions are kept out of the activity log others read.
+- **Permission «صفحة التصنيع» (`mrp`).** The admin has it; no role has it by default (not even المصنع or المدير). The admin
+  gives it to a role from Settings → users → صلاحيات الأدوار, and can take it back. Without it the factory does not exist:
+  no menu switch, no `/factory` routes, no factory data in the boot or any pull (SyncService::pull, Snapshot.php), and a
+  plain 403 that names nothing on any write. The permission itself is listed for the admin alone: whoever manages users
+  never sees it on a role (`Permissions::shownTo`). Factory pages and actions are kept out of the activity log.
   No database change is needed (rows live in coll_rows and meta). Material moves and payments are
   written once (409 immutable; a payment may only be archived); no factory row is ever removed (archived instead).
   Mirrored in `fake-server.ts`; tests in `data/cpanel/factory.test.ts` and `php-app/tests/run.php`.
