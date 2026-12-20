@@ -11,7 +11,7 @@ import { ErrorBox } from '@/femini/components/shared';
 import { Alert, Button, Card, Empty, Field, Kpi, Pill, Sheet, Tabs, TableWrap, td, th } from '@/femini/components/ui';
 import { cn, fmt } from '@/femini/cn';
 import { runsFactory, seesFactoryMoney } from '@/femini/access';
-import { buyList, onOrder, PAY_KIND_AR, PO_STATE_AR, poNo, poOpen, poValue, supStatement, SUP_PAY_AR, type FacPo, type FacState, type PayKind, type PoState } from '@/femini/domain/factory';
+import { buyPlan, supPerf, onOrder, PAY_KIND_AR, PO_STATE_AR, poNo, poOpen, poValue, supStatement, SUP_PAY_AR, type FacPo, type FacState, type PayKind, type PoState } from '@/femini/domain/factory';
 import type { Derived } from '@/femini/hooks/data';
 import { matOf, money, qtyFmt, useFac, useFacRun } from '@/femini/components/factory/kit';
 
@@ -23,9 +23,10 @@ export default function FacPurchasing() {
   const { d, f, isLoading, error } = useFac();
   const [tab, setTab] = useState<Tab>('buy'); const [po, setPo] = useState<string | null>(null); const [newPo, setNewPo] = useState<{ sup: string; lines: { mt: string; q: number; price: number }[] } | null>(null);
   const [sup, setSup] = useState<string | null>(null); const [newSup, setNewSup] = useState(false);
+  const [newDue, setNewDue] = useState('');
   if (error) return <ErrorBox error={error} />;
   if (isLoading || !d) return <Spinner />;
-  const list = buyList(f); const open = f.pos.filter(poOpen); const money$ = seesFactoryMoney();
+  const list = buyPlan(f, d.today); const lateBuy = list.reduce((a, g) => a + g.lines.filter((l) => l.late).length, 0); const open = f.pos.filter(poOpen); const money$ = seesFactoryMoney();
   const owe = f.sups.filter((x) => !x.arch).reduce((a, x) => a + Math.max(0, supStatement(f, x.id).bal), 0);
   return (
     <div className="grid gap-4">
@@ -33,7 +34,7 @@ export default function FacPurchasing() {
         {runsFactory() && <div className="flex gap-2"><Button onClick={() => setNewSup(true)}><Plus className="size-4" /> مورد</Button><Button variant="primary" onClick={() => setNewPo({ sup: f.sups.find((x) => !x.arch)?.id ?? '', lines: [] })}><Plus className="size-4" /> أمر شراء</Button></div>}
       </PageHead>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi label="خامات لازم تتشرى" value={fmt(list.reduce((a, g) => a + g.lines.length, 0))} tone={list.length ? 'crit' : 'good'} onClick={() => setTab('buy')} />
+        <Kpi label="خامات لازم تتشرى" value={fmt(list.reduce((a, g) => a + g.lines.length, 0))} sub={lateBuy ? `${fmt(lateBuy)} ميعاد طلبها فات` : undefined} tone={list.length ? 'crit' : 'good'} onClick={() => setTab('buy')} />
         <Kpi label="أوامر شراء مفتوحة" value={fmt(open.length)} sub={money$ ? money(open.reduce((a, p) => a + poValue(p), 0)) : undefined} onClick={() => setTab('po')} />
         <Kpi label="متأخرة على المورد" value={fmt(open.filter((p) => p.due && p.due < d.today).length)} tone={open.some((p) => p.due && p.due < d.today) ? 'warn' : undefined} />
         {money$ && <Kpi label="علينا للموردين" value={money(owe)} onClick={() => setTab('sup')} />}
@@ -44,12 +45,12 @@ export default function FacPurchasing() {
           <div className="grid gap-3">
             {list.map((g) => (
               <Card key={g.sup || 'none'} title={g.sup ? supName(f, g.sup) : 'خامات من غير مورد'} hint={g.sup ? undefined : 'اختار لكل خامة موردها من صفحة الخامات علشان تتجمع في أمر شراء واحد'}
-                action={runsFactory() && <Button size="sm" variant="primary" onClick={() => setNewPo({ sup: g.sup || (f.sups.find((x) => !x.arch)?.id ?? ''), lines: g.lines.map((l) => ({ mt: l.mat.id, q: l.q, price: l.price })) })}><ShoppingCart className="size-4" /> اعمل أمر شراء</Button>}>
+                action={runsFactory() && <Button size="sm" variant="primary" onClick={() => { setNewDue(g.lines.map((l) => l.needBy).sort()[0] ?? ''); setNewPo({ sup: g.sup || (f.sups.find((x) => !x.arch)?.id ?? ''), lines: g.lines.map((l) => ({ mt: l.mat.id, q: l.q, price: l.price })) }); }}><ShoppingCart className="size-4" /> اعمل أمر شراء</Button>}>
                 <TableWrap>
                   <table className="w-full border-collapse text-sm">
-                    <thead><tr><th className={th}>الخامة</th><th className={th}>السبب</th><th className={th}>في أوامر شراء</th><th className={th}>لازم يتشرى</th>{money$ && <th className={th}>التكلفة التقريبية</th>}</tr></thead>
+                    <thead><tr><th className={th}>الخامة</th><th className={th}>السبب</th><th className={th}>في أوامر شراء</th><th className={th}>لازم يتشرى</th><th className={th}>اطلبها قبل</th>{money$ && <th className={th}>التكلفة التقريبية</th>}</tr></thead>
                     <tbody>{g.lines.map((l) => (
-                      <tr key={l.mat.id}><td className={td}><b>{l.mat.name}</b> <span className="text-xs text-muted">({l.mat.unit})</span></td><td className={cn(td, 'text-xs')}>{l.why}</td><td className={cn(td, 'font-mono tabular-nums')}>{qtyFmt(onOrder(f, l.mat.id))}</td><td className={cn(td, 'font-mono tabular-nums font-semibold text-crit')}>{qtyFmt(l.q)}</td>{money$ && <td className={cn(td, 'font-mono tabular-nums')}>{money(l.q * l.price)}</td>}</tr>
+                      <tr key={l.mat.id}><td className={td}><b>{l.mat.name}</b> <span className="text-xs text-muted">({l.mat.unit})</span></td><td className={cn(td, 'text-xs')}>{l.why}</td><td className={cn(td, 'font-mono tabular-nums')}>{qtyFmt(onOrder(f, l.mat.id))}</td><td className={cn(td, 'font-mono tabular-nums font-semibold text-crit')}>{qtyFmt(l.q)}</td><td className={cn(td, 'font-mono tabular-nums', l.late && 'font-semibold text-crit')}>{l.orderBy}{l.late && ' (فات)'}<span className="block text-xs font-normal text-muted">{l.lead ? `مهلة ${l.lead} يوم · ` : 'مفيش مهلة متسجلة · '}لازم توصل {l.needBy}</span></td>{money$ && <td className={cn(td, 'font-mono tabular-nums')}>{money(l.q * l.price)}</td>}</tr>
                     ))}</tbody>
                   </table>
                 </TableWrap>
@@ -83,10 +84,11 @@ export default function FacPurchasing() {
         !f.sups.some((x) => !x.arch) ? <Empty>لسه مفيش موردين. ضيف أول مورد من زرار «مورد» فوق.</Empty> : (
           <TableWrap>
             <table className="w-full border-collapse text-sm">
-              <thead><tr><th className={th}>المورد</th><th className={th}>التليفون</th><th className={th}>أوامر مفتوحة</th>{money$ && <><th className={th}>اتستلم منه</th><th className={th}>اتدفع</th><th className={th}>علينا</th></>}</tr></thead>
+              <thead><tr><th className={th}>المورد</th><th className={th}>التليفون</th><th className={th}>أوامر مفتوحة</th><th className={th}>في الميعاد</th><th className={th}>بيورّد في</th>{money$ && <><th className={th}>اتستلم منه</th><th className={th}>اتدفع</th><th className={th}>علينا</th></>}</tr></thead>
               <tbody>{f.sups.filter((x) => !x.arch).map((x) => { const s = supStatement(f, x.id); return (
                 <tr key={x.id} className="cursor-pointer hover:bg-lav/50" onClick={() => setSup(x.id)}>
                   <td className={cn(td, 'font-semibold')}>{x.name}</td><td className={cn(td, 'font-mono')} dir="ltr">{x.phone || '—'}</td><td className={cn(td, 'font-mono tabular-nums')}>{s.open.length}</td>
+                  <PerfCells f={f} sup={x.id} today={d.today} />
                   {money$ && <><td className={cn(td, 'font-mono tabular-nums')}>{money(s.dr)}</td><td className={cn(td, 'font-mono tabular-nums')}>{money(s.cr)}</td><td className={cn(td, 'font-mono tabular-nums font-semibold', s.bal > 0 && 'text-warn')}>{money(s.bal)}</td></>}
                 </tr>
               ); })}</tbody>
@@ -95,16 +97,16 @@ export default function FacPurchasing() {
         )
       )}
       {po && <PoSheet f={f} d={d} id={po} onClose={() => setPo(null)} />}
-      {newPo && <PoForm f={f} init={newPo} onClose={() => setNewPo(null)} onMade={(id) => { setNewPo(null); setTab('po'); setPo(id); }} />}
+      {newPo && <PoForm f={f} init={newPo} due={newDue} onClose={() => setNewPo(null)} onMade={(id) => { setNewPo(null); setTab('po'); setPo(id); }} />}
       {(sup || newSup) && <SupSheet f={f} d={d} id={sup} onClose={() => { setSup(null); setNewSup(false); }} />}
     </div>
   );
 }
 
 /** a new purchase order, or a draft / sent one changed */
-function PoForm({ f, init, po, onClose, onMade }: { f: FacState; init: { sup: string; lines: { mt: string; q: number; price: number }[] }; po?: FacPo; onClose: () => void; onMade: (id: string) => void }) {
+function PoForm({ f, init, po, due: due0, onClose, onMade }: { f: FacState; init: { sup: string; lines: { mt: string; q: number; price: number }[] }; po?: FacPo; due?: string; onClose: () => void; onMade: (id: string) => void }) {
   const run = useFacRun(); const mats = f.mats.filter((t) => !t.arch);
-  const [sup, setSup] = useState(init.sup); const [due, setDue] = useState(po?.due ?? ''); const [note, setNote] = useState(po?.note ?? '');
+  const [sup, setSup] = useState(init.sup); const [due, setDue] = useState(po?.due ?? due0 ?? ''); const [note, setNote] = useState(po?.note ?? '');
   const [lines, setLines] = useState(init.lines.length ? init.lines.map((l) => ({ mt: l.mt, q: String(l.q), price: String(l.price) })) : [{ mt: '', q: '', price: '' }]);
   const set = (i: number, k: 'mt' | 'q' | 'price', v: string) => setLines(lines.map((l, j) => { if (j !== i) return l; const n = { ...l, [k]: v }; if (k === 'mt' && !l.price) n.price = String(f.mats.find((t) => t.id === v)?.cost ?? ''); return n; }));
   const total = lines.reduce((a, l) => a + (Number(l.q) || 0) * (Number(l.price) || 0), 0);
@@ -145,11 +147,12 @@ function PoForm({ f, init, po, onClose, onMade }: { f: FacState; init: { sup: st
 function PoSheet({ f, d, id, onClose }: { f: FacState; d: Derived; id: string; onClose: () => void }) {
   const run = useFacRun(); const p = f.pos.find((x) => x.id === id);
   const [q, setQ] = useState<Record<string, string>>({}); const [date, setDate] = useState(d.today); const [note, setNote] = useState(''); const [edit, setEdit] = useState(false);
+  const [lots, setLots] = useState<Record<string, string>>({});
   if (!p) return null;
   const can = runsFactory(); const recv = can && (p.st === 'draft' || p.st === 'sent' || p.st === 'part'); const money$ = seesFactoryMoney();
   if (edit) return <PoForm f={f} po={p} init={{ sup: p.sup, lines: p.lines }} onClose={() => setEdit(false)} onMade={() => setEdit(false)} />;
   const left = Object.fromEntries(p.lines.map((l) => [l.mt, Math.max(0, l.q - l.got)]));
-  const save = async () => { const r = await run({ k: 'poRecv', id: p.id, q: Object.fromEntries(Object.entries(q).map(([k, v]) => [k, Number(v)])), date, note }, `اتسجل استلام ${poNo(p)}`); if (r) { setQ({}); setNote(''); } };
+  const save = async () => { const r = await run({ k: 'poRecv', id: p.id, q: Object.fromEntries(Object.entries(q).map(([k, v]) => [k, Number(v)])), date, note, lots }, `اتسجل استلام ${poNo(p)}`); if (r) { setQ({}); setNote(''); setLots({}); } };
   return (
     <Sheet wide onClose={onClose} title={<span className="flex flex-wrap items-center gap-2"><b className="font-mono" dir="ltr">{poNo(p)}</b> {supName(f, p.sup)} <Pill tone={PO_TONE[p.st]}>{PO_STATE_AR[p.st]}</Pill></span>}>
       <div className="grid gap-4">
@@ -164,14 +167,15 @@ function PoSheet({ f, d, id, onClose }: { f: FacState; d: Derived; id: string; o
         </div>
         <TableWrap>
           <table className="w-full border-collapse text-sm">
-            <thead><tr><th className={th}>الخامة</th><th className={th}>المطلوب</th><th className={th}>اتستلم</th><th className={th}>الباقي</th>{money$ && <th className={th}>السعر</th>}{recv && <th className={th}>وصل دلوقتي</th>}</tr></thead>
+            <thead><tr><th className={th}>الخامة</th><th className={th}>المطلوب</th><th className={th}>اتستلم</th><th className={th}>الباقي</th>{money$ && <th className={th}>السعر</th>}{recv && <><th className={th}>وصل دلوقتي</th><th className={th}>رقم الدفعة</th></>}</tr></thead>
             <tbody>{p.lines.map((l) => { const t = matOf(f, l.mt); return (
               <tr key={l.mt}>
                 <td className={td}><b>{t?.name}</b> <span className="text-xs text-muted">({t?.unit})</span></td>
                 <td className={cn(td, 'font-mono tabular-nums')}>{qtyFmt(l.q)}</td><td className={cn(td, 'font-mono tabular-nums')}>{qtyFmt(l.got)}</td>
                 <td className={cn(td, 'font-mono tabular-nums font-semibold', left[l.mt] > 0 && 'text-warn')}>{qtyFmt(left[l.mt])}</td>
                 {money$ && <td className={cn(td, 'font-mono tabular-nums')}>{money(l.price)}</td>}
-                {recv && <td className={td}><input type="number" min={0} step="any" value={q[l.mt] ?? ''} onChange={(e) => setQ({ ...q, [l.mt]: e.target.value })} className="w-24 text-center" aria-label={`استلام ${t?.name}`} /></td>}
+                {recv && <><td className={td}><input type="number" min={0} step="any" value={q[l.mt] ?? ''} onChange={(e) => setQ({ ...q, [l.mt]: e.target.value })} className="w-24 text-center" aria-label={`استلام ${t?.name}`} /></td>
+                  <td className={td}><input value={lots[l.mt] ?? ''} onChange={(e) => setLots({ ...lots, [l.mt]: e.target.value })} className="w-28" placeholder={t?.kind === 'fabric' ? 'الصبغة' : 'اختياري'} aria-label={`دفعة ${t?.name}`} /></td></>}
               </tr>
             ); })}</tbody>
           </table>
@@ -184,7 +188,7 @@ function PoSheet({ f, d, id, onClose }: { f: FacState; d: Derived; id: string; o
               <Button variant="ghost" onClick={() => setQ(Object.fromEntries(Object.entries(left).filter(([, n]) => n > 0).map(([k, n]) => [k, String(n)])))}>كل الباقي</Button>
               <Button variant="primary" disabled={!Object.values(q).some((v) => Number(v) > 0)} onClick={() => void save()}><PackageCheck className="size-4" /> سجّل الاستلام</Button>
             </div>
-            <p className="text-xs text-muted sm:col-span-3">الاستلام بيدخل رصيد الخامة بسعر أمر الشراء، وبيتحسب على حساب المورد.</p>
+            <p className="text-xs text-muted sm:col-span-3">الاستلام بيدخل رصيد الخامة بسعر أمر الشراء، وبيتحسب على حساب المورد. رقم الدفعة (الصبغة) بيخليك تصرف لكل أمر من دفعة واحدة علشان اللون ميفرقش.</p>
           </div>
         )}
         <ul className="grid gap-2 text-sm">{[...p.log].reverse().map((l, i) => <li key={i} className="flex gap-3 border-b border-grid pb-2"><span className="num shrink-0 text-xs text-muted" dir="ltr">{l.t.slice(0, 16).replace('T', ' ')}</span><span className="flex-1">{l.m}</span><span className="text-xs text-muted">{l.by}</span></li>)}</ul>
@@ -196,19 +200,21 @@ function PoSheet({ f, d, id, onClose }: { f: FacState; d: Derived; id: string; o
 /** a supplier: name and phone, the account statement, a payment */
 function SupSheet({ f, d, id, onClose }: { f: FacState; d: Derived; id: string | null; onClose: () => void }) {
   const run = useFacRun(); const x = id ? f.sups.find((y) => y.id === id) : null; const money$ = seesFactoryMoney(); const can = runsFactory();
-  const [name, setName] = useState(x?.name ?? ''); const [phone, setPhone] = useState(x?.phone ?? ''); const [note, setNote] = useState(x?.note ?? '');
+  const [name, setName] = useState(x?.name ?? ''); const [phone, setPhone] = useState(x?.phone ?? ''); const [note, setNote] = useState(x?.note ?? ''); const [lead, setLead] = useState(String(x?.lead ?? ''));
   const [amt, setAmt] = useState(''); const [kind, setKind] = useState<PayKind>('pay'); const [pdate, setPdate] = useState(d.today); const [pnote, setPnote] = useState('');
   const s = x ? supStatement(f, x.id) : null;
   return (
     <Sheet wide title={x ? x.name : 'مورد جديد'} onClose={onClose}>
       <div className="grid gap-4">
-        <fieldset disabled={!can} className="grid gap-3 sm:grid-cols-3">
+        <fieldset disabled={!can} className="grid gap-3 sm:grid-cols-4">
           <Field label="الاسم"><input value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <Field label="التليفون"><input value={phone} dir="ltr" onChange={(e) => setPhone(e.target.value)} /></Field>
+          <Field label="بيورّد في (أيام)"><input type="number" min={0} max={365} value={lead} onChange={(e) => setLead(e.target.value)} placeholder="من الطلب للاستلام" /></Field>
           <Field label="ملاحظة"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="بيورّد إيه، مواعيده…" /></Field>
-          {can && <div className="flex gap-2 sm:col-span-3"><Button variant="primary" disabled={!name.trim()} onClick={async () => { const r = await run({ k: 'supplier', row: { id: x?.id, name, phone, note } }, x ? 'اتحفظ المورد' : 'اتضاف المورد'); if (r && !x) onClose(); }}>احفظ</Button>
+          {can && <div className="flex gap-2 sm:col-span-4"><Button variant="primary" disabled={!name.trim()} onClick={async () => { const r = await run({ k: 'supplier', row: { id: x?.id, name, phone, note, lead: Number(lead) || 0 } }, x ? 'اتحفظ المورد' : 'اتضاف المورد'); if (r && !x) onClose(); }}>احفظ</Button>
             {x && <Button variant="ghost" className="ms-auto" onClick={async () => { if (confirm(`تأرشف ${x.name}؟`) && await run({ k: 'supArch', id: x.id }, 'اتأرشف المورد')) onClose(); }}>أرشفة</Button>}</div>}
         </fieldset>
+        {x && <SupPerfBox f={f} sup={x.id} today={d.today} money$={money$} />}
         {x && s && money$ && (
           <>
             <div className="grid grid-cols-3 gap-2">
@@ -235,5 +241,39 @@ function SupSheet({ f, d, id, onClose }: { f: FacState; d: Derived; id: string |
         )}
       </div>
     </Sheet>
+  );
+}
+
+function PerfCells({ f, sup, today }: { f: FacState; sup: string; today: string }) {
+  const p = supPerf(f, sup, today);
+  return (<>
+    <td className={cn(td, 'font-mono tabular-nums', p.pct != null && p.pct < 70 && 'font-semibold text-crit')}>{p.pct == null ? '—' : `${p.pct}% (${p.onTime}/${p.judged})`}</td>
+    <td className={cn(td, 'font-mono tabular-nums')}>{p.lead == null ? '—' : `${p.lead} يوم`}</td>
+  </>);
+}
+
+/** how the supplier delivers: on time against the purchase orders' dates, the days to the first delivery, the price of each material over time */
+function SupPerfBox({ f, sup, today, money$ }: { f: FacState; sup: string; today: string; money$: boolean }) {
+  const p = supPerf(f, sup, today);
+  if (!p.orders) return <p className="text-sm text-muted">لسه مفيش أوامر شراء اتبعتت للمورد ده، فمفيش تقييم.</p>;
+  return (
+    <div className="grid gap-3">
+      <div className="grid grid-cols-3 gap-2">
+        <Kpi label="أوامر شراء" value={fmt(p.orders)} />
+        <Kpi label="في الميعاد" value={p.pct == null ? '—' : `${p.pct}%`} sub={p.judged ? `${p.onTime} من ${p.judged} ليها ميعاد` : 'مفيش أوامر بميعاد'} tone={p.pct == null ? undefined : p.pct >= 90 ? 'good' : p.pct >= 70 ? 'warn' : 'crit'} />
+        <Kpi label="بيورّد في" value={p.lead == null ? '—' : `${p.lead} يوم`} sub="من ما الأمر يتبعت لأول استلام" />
+      </div>
+      {money$ && p.prices.length > 0 && (
+        <TableWrap maxHeight="14rem">
+          <table className="w-full border-collapse text-sm">
+            <thead><tr><th className={th}>الخامة</th><th className={th}>أول سعر</th><th className={th}>آخر سعر</th><th className={th}>التغيير</th><th className={th}>الاستلامات</th></tr></thead>
+            <tbody>{p.prices.map((x) => { const a = x.xs[0].price, b = x.xs[x.xs.length - 1].price; const ch = a ? Math.round(((b - a) / a) * 100) : 0; return (
+              <tr key={x.mat?.id ?? ''}><td className={td}>{x.mat?.name ?? '—'}</td><td className={cn(td, 'font-mono tabular-nums')}>{money(a)} <span className="text-xs text-muted">{x.xs[0].date}</span></td><td className={cn(td, 'font-mono tabular-nums')}>{money(b)} <span className="text-xs text-muted">{x.xs[x.xs.length - 1].date}</span></td>
+                <td className={cn(td, 'font-mono tabular-nums', ch > 0 ? 'text-crit' : ch < 0 ? 'text-good' : '')} dir="ltr">{ch > 0 ? '+' : ''}{ch}%</td><td className={cn(td, 'font-mono tabular-nums')}>{x.xs.length}</td></tr>
+            ); })}</tbody>
+          </table>
+        </TableWrap>
+      )}
+    </div>
   );
 }

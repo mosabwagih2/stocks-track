@@ -9,7 +9,7 @@ import { setActor } from '../repo';
 import { createServerBackend } from './backend';
 import { createFakeServer, type FakeUser } from './fake-server';
 import type { Boot } from './v3';
-import { workerStatement, aging, dueActs, matBalance, statement, supStatement } from '@/femini/domain/factory';
+import { jobLots, lotBalances, supPerf, workerStatement, aging, dueActs, matBalance, statement, supStatement } from '@/femini/domain/factory';
 
 const ADMIN: FakeUser = { id: 'u1', name: 'Mosab', role: 'admin', perms: [] };
 const MANAGER: FakeUser = { id: 'u2', name: 'المدير', role: 'manager', perms: ['money', 'scan', 'returns', 'receive', 'internal', 'ship', 'count', 'pickup', 'cancel', 'catalog', 'supplies', 'close', 'settings', 'users', 'team', 'mfg', 'retok', 'fdsend'] };
@@ -124,6 +124,27 @@ describe('the factory on the server: «صفحة التصنيع»', () => {
       const fac = (await o.repo.snapshot()).fac;
       expect([fac.wks.length, fac.tks.length, fac.wpays.length]).toEqual([0, 0, 0]);
     }
+  });
+
+  it('lead times, lots, a model\'s change log and sheets go up and come back inside the rows they belong to', async () => {
+    const a = as({ rev: 0, state: {} } as Boot, ADMIN);
+    const cl = (await a.repo.factory({ k: 'client', row: { name: 'كرو سبورت' } }))!;
+    const sup = (await a.repo.factory({ k: 'supplier', row: { name: 'مصنع الغزل', lead: 10 } }))!;
+    const mt = (await a.repo.factory({ k: 'mat', row: { name: 'قطن ميلتون', kind: 'fabric', unit: 'كيلو', cost: 180, supId: sup, lead: 6 } }))!;
+    const md = (await a.repo.factory({ k: 'model', row: { code: 'TR1', name: 'ترينج', sizes: ['M'], colors: ['كحلي'], price: 300, bom: [{ mt, q: 0.5, w: 0 }], ops: [] } }))!;
+    await a.repo.factory({ k: 'model', row: { id: md, code: 'TR1', name: 'ترينج', sizes: ['M'], colors: ['كحلي'], price: 320, bom: [{ mt, q: 0.5, w: 0 }], ops: [] } });
+    const po = (await a.repo.factory({ k: 'po', row: { sup, due: '2026-12-25', lines: [{ mt, q: 100, price: 185 }] } }))!;
+    await a.repo.factory({ k: 'poState', id: po, st: 'sent' });
+    await a.repo.factory({ k: 'poRecv', id: po, q: { [mt]: 100 }, lots: { [mt]: 'A12' } });
+    const jb = (await a.repo.factory({ k: 'job', row: { cl, md, kind: 'order', due: '2026-12-30', grid: { 'كحلي|M': 100 } } }))!;
+    await a.repo.factory({ k: 'issue', jb, q: { [mt]: 30 }, lots: { [mt]: 'A12' } });
+    await a.repo.factory({ k: 'matImport', rows: [{ name: 'كبس', kind: 'إكسسوار', unit: 'قطعة', open: 500 }] });
+
+    const f = (await as(a.srv.bootNow(), ADMIN).repo.snapshot()).fac;
+    expect([f.sups[0].lead, f.mats[0].lead, f.pos[0].sent, f.models[0].log!.length, f.models[0].log![1].m]).toEqual([10, 6, '2026-12-20', 2, 'السعر 300 ← 320']);
+    expect(lotBalances(f, mt)).toEqual([{ lot: 'A12', q: 70 }]);
+    expect(jobLots(f, jb).rows).toEqual([{ mt, lots: [{ lot: 'A12', q: 30 }] }]);
+    expect([supPerf(f, sup, '2026-12-20').pct, f.mats.find((x) => x.name === 'كبس')!.kind]).toEqual([100, 'acc']);
   });
 
   it("to the manager and the factory's role it does not exist", async () => {

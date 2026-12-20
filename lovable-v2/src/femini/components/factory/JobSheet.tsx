@@ -12,7 +12,7 @@ import { useAct } from '@/femini/hooks/data';
 import { seesFactoryMoney, runsFactory } from '@/femini/access';
 import { can } from '@/femini/data/cpanel/ops';
 import { serverEdition } from '@/femini/data';
-import { DEFECTS, opDone, qcOpen, aging, credit, qtNo, dlvCells, dlvQty, FAC_STAGES, jobAxes, jobCost, jobNeeds, jobNo, jobQty, matBalance, PROD_STEPS, remainCells, splitCell, stageIdx, stepCells, stepRoom, type FacJob, type FacStage, type FacState, type ProdStep } from '@/femini/domain/factory';
+import { jobLots, lotBalances, readiness, READY_AR, DEFECTS, opDone, qcOpen, aging, credit, qtNo, dlvCells, dlvQty, FAC_STAGES, jobAxes, jobCost, jobNeeds, jobNo, jobQty, matBalance, PROD_STEPS, remainCells, splitCell, stageIdx, stepCells, stepRoom, type FacJob, type FacStage, type FacState, type ProdStep } from '@/femini/domain/factory';
 import { printJob } from './print';
 import type { Derived } from '@/femini/hooks/data';
 import { Bar, clientName, GridTable, JobNo, KIND_AR, matOf, modelLabel, modelOf, money, qtyFmt, StagePill, useFacRun } from './kit';
@@ -47,7 +47,7 @@ export function JobSheet({ f, d, id, onClose }: { f: FacState; d: Derived; id: s
         {tab === 'prod' && <ProdTab f={f} d={d} j={j} edit={edit} />}
         {tab === 'qc' && <QcTab f={f} d={d} j={j} />}
         {tab === 'work' && <WorkTab f={f} j={j} edit={edit} />}
-        {tab === 'mats' && <MatsTab f={f} j={j} edit={edit} />}
+        {tab === 'mats' && <MatsTab f={f} d={d} j={j} edit={edit} />}
         {tab === 'cost' && seesFactoryMoney() && <CostTab f={f} j={j} />}
         {tab === 'dlv' && <DlvTab f={f} d={d} j={j} />}
         {tab === 'log' && (
@@ -232,14 +232,23 @@ function CostBox({ label, value, sub, tone }: { label: string; value: string; su
   return <div className="rounded-xl border border-line bg-surface p-2.5"><div className="text-xs text-muted">{label}</div><b className={cn('num font-display text-lg', tone === 'crit' && 'text-crit', tone === 'good' && 'text-good')}>{value}</b>{sub && <div className="num text-xs text-muted">{sub}</div>}</div>;
 }
 
-function MatsTab({ f, j, edit }: { f: FacState; j: FacJob; edit: boolean }) {
+function MatsTab({ f, d, j, edit }: { f: FacState; d: Derived; j: FacJob; edit: boolean }) {
   const run = useFacRun(); const needs = jobNeeds(f, j);
-  const [q, setQ] = useState<Record<string, string>>({});
+  const [q, setQ] = useState<Record<string, string>>({}); const [lots, setLots] = useState<Record<string, string>>({});
+  const rd = readiness(f, d.today).get(j.id); const jl = jobLots(f, j.id);
   const fill = () => setQ(Object.fromEntries(needs.filter((n) => n.left > 0).map((n) => [n.mt, String(Math.min(n.left, Math.max(0, matBalance(f, n.mt))))])));
-  const issue = async () => { const r = await run({ k: 'issue', jb: j.id, q: Object.fromEntries(Object.entries(q).map(([k, v]) => [k, Number(v)])) }, `اتصرفت خامات ${jobNo(j)}`); if (r) setQ({}); };
+  const issue = async () => { const r = await run({ k: 'issue', jb: j.id, q: Object.fromEntries(Object.entries(q).map(([k, v]) => [k, Number(v)])), lots }, `اتصرفت خامات ${jobNo(j)}`); if (r) { setQ({}); setLots({}); } };
   if (!needs.length) return <Alert>الموديل مالوش خامات متسجلة. اكتب خامات القطعة الواحدة في صفحة الموديلات وهي تتحسب هنا لوحدها.</Alert>;
   return (
     <div className="grid gap-3">
+      {rd && rd.st !== 'none' && (
+        <Alert tone={rd.st === 'ready' ? 'good' : rd.st === 'part' ? 'warn' : 'crit'}>
+          <b>{READY_AR[rd.st]}</b> · الصالة هتوصله يوم <span className="num">{rd.need}</span>.
+          {rd.lines.filter((l) => l.short > 0).map((l) => { const t = matOf(f, l.mt); return <span key={l.mt} className="block text-xs">{t?.name}: ناقص {qtyFmt(l.short)} {t?.unit}{l.coming > 0 ? ` (جاي منها ${qtyFmt(l.coming)} في أوامر شراء)` : ''}</span>; })}
+          <span className="block text-xs text-muted">الرصيد بيتوزع على الأوامر المفتوحة بترتيب ميعاد التسليم، فالأمر اللي قبله بياخد الأول.</span>
+        </Alert>
+      )}
+      {jl.mixed.length > 0 && <Alert tone="warn">انتبه: {jl.mixed.map((x) => `${matOf(f, x.mt)?.name} اتصرف من ${x.lots.length} دفعات (${x.lots.map((l) => `${l.lot}: ${qtyFmt(l.q)}`).join('، ')})`).join(' · ')}. ممكن يبقى فيه فرق لون بين القطع.</Alert>}
       <TableWrap>
         <table className="w-full border-collapse text-sm">
           <thead><tr><th className={th}>الخامة</th><th className={th}>المطلوب</th><th className={th}>اتصرف</th><th className={th}>الباقي</th><th className={th}>الرصيد في المخزن</th>{edit && <th className={th}>اصرف دلوقتي</th>}</tr></thead>
@@ -253,7 +262,9 @@ function MatsTab({ f, j, edit }: { f: FacState; j: FacJob; edit: boolean }) {
                   <td className={cn(td, 'font-mono tabular-nums')}>{qtyFmt(n.got)}<Bar value={n.got} total={n.need} tone={n.left ? 'accent' : 'good'} className="mt-1 w-20" /></td>
                   <td className={cn(td, 'font-mono tabular-nums font-semibold', n.left > 0 && 'text-warn')}>{qtyFmt(n.left)}</td>
                   <td className={cn(td, 'font-mono tabular-nums', bal < n.left && 'text-crit')}>{qtyFmt(bal)}{bal < n.left && <span className="ms-1 text-xs">(ناقص {qtyFmt(n.left - bal)})</span>}</td>
-                  {edit && <td className={td}><input type="number" min={0} step="any" value={q[n.mt] ?? ''} onChange={(e) => setQ({ ...q, [n.mt]: e.target.value })} className="w-24 text-center" aria-label={`صرف ${t.name}`} /></td>}
+                  {edit && <td className={td}><input type="number" min={0} step="any" value={q[n.mt] ?? ''} onChange={(e) => setQ({ ...q, [n.mt]: e.target.value })} className="w-24 text-center" aria-label={`صرف ${t.name}`} />
+                    {lotBalances(f, n.mt).some((x) => x.lot && x.q > 0) && <select value={lots[n.mt] ?? ''} onChange={(e) => setLots({ ...lots, [n.mt]: e.target.value })} className="mt-1 block w-32 text-xs" aria-label={`دفعة ${t.name}`}><option value="">من غير دفعة</option>{lotBalances(f, n.mt).filter((x) => x.lot && x.q > 0).map((x) => <option key={x.lot} value={x.lot}>{x.lot} ({qtyFmt(x.q)})</option>)}</select>}
+                    {jl.rows.find((x) => x.mt === n.mt) && <span className="block text-xs text-muted">اتصرف من: {jl.rows.find((x) => x.mt === n.mt)!.lots.map((x) => x.lot).join('، ')}</span>}</td>}
                 </tr>
               );
             })}

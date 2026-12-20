@@ -3,7 +3,8 @@
  * waste; the sewing operations timed in seconds (time study): time per piece, output a day; cost per piece and margin.
  */
 import { useState } from 'react';
-import { Archive, Plus, Trash2 } from 'lucide-react';
+import { Archive, FileUp, Plus, Trash2 } from 'lucide-react';
+import { ImportSheet } from '@/femini/components/factory/facExcel';
 import { PageHead } from '@/femini/components/PageHead';
 import { Spinner } from '@/femini/components/Spinner';
 import { ErrorBox } from '@/femini/components/shared';
@@ -16,7 +17,7 @@ import { clientName, minutesFmt, modelLabel, money, splitList, useFac, useFacRun
 
 export default function FacModels() {
   const { d, f, isLoading, error } = useFac();
-  const [edit, setEdit] = useState<FacModel | 'new' | null>(null); const [q, setQ] = useState('');
+  const [edit, setEdit] = useState<FacModel | 'new' | null>(null); const [q, setQ] = useState(''); const [imp, setImp] = useState(false);
   if (error) return <ErrorBox error={error} />;
   if (isLoading || !d) return <Spinner />;
   const s = facSettings(f);
@@ -24,7 +25,7 @@ export default function FacModels() {
   return (
     <div className="grid gap-4">
       <PageHead title="الموديلات" sub="خامات القطعة الواحدة، عمليات الخياطة بالثواني، وجاهزية الباترون والماركر. منها بيتحسب وقت القطعة وتكلفتها.">
-        {runsFactory() && <Button variant="primary" onClick={() => setEdit('new')}><Plus className="size-4" /> موديل جديد</Button>}
+        {runsFactory() && <div className="flex gap-2"><Button onClick={() => setImp(true)}><FileUp className="size-4" /> من Excel</Button><Button variant="primary" onClick={() => setEdit('new')}><Plus className="size-4" /> موديل جديد</Button></div>}
       </PageHead>
       <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث بالكود أو الاسم أو العميل…" aria-label="ابحث في الموديلات" className="w-72 max-w-full" />
       {!list.length ? <Empty>{f.models.length ? 'مفيش نتايج.' : 'لسه مفيش موديلات.'}</Empty> : (
@@ -51,6 +52,7 @@ export default function FacModels() {
         </TableWrap>
       )}
       {edit && <ModelSheet f={f} d={d} m={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
+      {imp && <ImportSheet f={f} what="models" onClose={() => setImp(false)} />}
     </div>
   );
 }
@@ -154,6 +156,12 @@ function ModelSheet({ f, d, m, onClose }: { f: FacState; d: Derived; m: FacModel
         )}
         <Field label="ملاحظات"><input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
       </fieldset>
+      {m?.log?.length ? (
+        <details className="mt-4 rounded-xl border border-line p-3 text-sm">
+          <summary className="cursor-pointer font-semibold">سجل التعديلات ({m.log.length})</summary>
+          <ul className="mt-2 grid gap-2">{[...m.log].reverse().map((l, i) => <li key={i} className="flex gap-3 border-b border-grid pb-2"><span className="num shrink-0 text-xs text-muted" dir="ltr">{l.t.slice(0, 16).replace('T', ' ')}</span><span className="flex-1">{l.m}</span><span className="text-xs text-muted">{l.by}</span></li>)}</ul>
+        </details>
+      ) : null}
     </Sheet>
   );
 }

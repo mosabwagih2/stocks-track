@@ -1,6 +1,6 @@
 /* eslint prefer-const: ["error", { "destructuring": "all" }] -- each test reassigns the state it takes from setup(), not the ids beside it */
 import { describe, expect, it } from 'vitest';
-import { opRate, qcOpen, qcStats, workerStatement, workerStats, aging, credit, dueActs, salesFunnel, addWorkDays, applyFac, avgCost, buyList, onOrder, supStatement, emptyFac, facSettings, fromWarehouse, hallPlan, jobCost, jobNeeds, lineEfficiency, matBalance, modelCost, mrp, outputByDay, remainCells, sam, statement, stepCells, stepRoom, type FacCmd, type FacState } from './factory';
+import { buyPlan, jobLots, leadOf, lotBalances, readiness, supPerf, whereUsed, opRate, qcOpen, qcStats, workerStatement, workerStats, aging, credit, dueActs, salesFunnel, addWorkDays, applyFac, avgCost, buyList, onOrder, supStatement, emptyFac, facSettings, fromWarehouse, hallPlan, jobCost, jobNeeds, lineEfficiency, matBalance, modelCost, mrp, outputByDay, remainCells, sam, statement, stepCells, stepRoom, type FacCmd, type FacState } from './factory';
 
 let n = 0;
 const ctx = (actor = 'مصعب') => ({ actor, today: '2026-12-20', now: `2026-12-20T10:00:${String(n % 60).padStart(2, '0')}.000Z`, uid: (p: string) => `${p}${++n}` });
@@ -301,5 +301,77 @@ describe('factory: workers and quality', () => {
     const s = qcStats(f, '2026-12-01', '2026-12-31');
     expect([s.chk, s.rew, s.rej, s.rate, s.defects[0], s.open.length, s.workers[0].bad]).toEqual([200, 8, 2, 5, ['خياطة مفتوحة أو مايلة', 7], 1, 8]);
     expect(workerStats(f, '2026-12-01', '2026-12-31')[0].rew).toBe(6);
+  });
+});
+
+describe('factory: lead times, readiness, lots, where-used, suppliers, sheets', () => {
+  it('readiness gives the stock to the orders by due date; the buy plan says when to order', () => {
+    let { f, cl, md, milton } = setup();   // order 1: 300 pieces due 2026-12-27, needs 141.75 kg of milton; 50 in stock
+    let r = run(f, { k: 'job', row: { cl, md, kind: 'order', due: '2027-01-20', grid: { 'كحلي|M': 100 } } }); f = r.state; const late = r.id!;
+    r = run(f, { k: 'supplier', row: { name: 'مصنع الغزل', lead: 10 } }); f = r.state; const sup = r.id!;
+    f = run(f, { k: 'mat', row: { ...f.mats.find((x) => x.id === milton)!, supId: sup } }).state;
+    expect(leadOf(f, f.mats.find((x) => x.id === milton)!)).toBe(10);
+    f = run(f, { k: 'mat', row: { ...f.mats.find((x) => x.id === milton)!, lead: 4 } }).state;
+    expect(leadOf(f, f.mats.find((x) => x.id === milton)!)).toBe(4);
+    const rd = readiness(f, '2026-12-20');
+    const first = rd.get(f.jobs[0].id)!, second = rd.get(late)!;
+    // the earlier order gets the 50 kg (and is blocked on the elastic, none in stock); the later one gets nothing
+    expect([first.st, first.lines.find((l) => l.mt === milton)!.alloc, second.st, second.lines.find((l) => l.mt === milton)!.alloc]).toEqual(['blocked', 50, 'blocked', 0]);
+    f = run(f, { k: 'move', mt: f.mats.find((x) => x.name === 'استك وسط')!.id, kind: 'rcv', q: 1000 }).state;
+    expect(readiness(f, '2026-12-20').get(f.jobs[0].id)!.st).toBe('part');
+    const bp = buyPlan(f, '2026-12-20').flatMap((g) => g.lines);
+    const m = bp.find((l) => l.mat.id === milton)!;
+    expect([m.lead, m.needBy, m.orderBy, m.late, m.job?.id]).toEqual([4, '2026-12-20', '2026-12-16', true, f.jobs[0].id]);
+    // a finished order (ready to deliver) takes nothing more: off the readiness and the MRP
+    f.jobs[0].st = 'ready';
+    expect([readiness(f, '2026-12-20').has(f.jobs[0].id), mrp(f).find((x) => x.mat.id === milton)!.jobs.map((x) => x.job.id)]).toEqual([false, [late]]);
+  });
+
+  it('lots: received by lot, issued from a lot, the order warned when a fabric comes from two', () => {
+    let { f, jb, milton } = setup();
+    f = run(f, { k: 'move', mt: milton, kind: 'rcv', q: 100, lot: 'A12' }).state;
+    f = run(f, { k: 'move', mt: milton, kind: 'rcv', q: 60, lot: 'B07' }).state;
+    expect(lotBalances(f, milton)).toEqual([{ lot: '', q: 50 }, { lot: 'A12', q: 100 }, { lot: 'B07', q: 60 }]);
+    expect(() => run(f, { k: 'issue', jb, q: { [milton]: 70 }, lots: { [milton]: 'B07' } })).toThrow(/فيها 60/);
+    f = run(f, { k: 'issue', jb, q: { [milton]: 90 }, lots: { [milton]: 'A12' } }).state;
+    expect(jobLots(f, jb).mixed).toEqual([]);
+    f = run(f, { k: 'issue', jb, q: { [milton]: 20 }, lots: { [milton]: 'B07' } }).state;
+    expect(jobLots(f, jb).mixed.map((x) => x.lots)).toEqual([[{ lot: 'A12', q: 90 }, { lot: 'B07', q: 20 }]]);
+    f = run(f, { k: 'move', mt: milton, kind: 'ret', q: 20, jb, lot: 'B07' }).state;
+    expect([jobLots(f, jb).mixed.length, lotBalances(f, milton).find((x) => x.lot === 'B07')!.q]).toEqual([0, 60]);
+  });
+
+  it('where a material goes, and what was changed in a model', () => {
+    let { f, md, milton, elastic } = setup();
+    expect(whereUsed(f, milton).models.map((x) => x.q)).toEqual([0.45]);
+    expect(whereUsed(f, milton).jobs[0].left).toBe(141.75);
+    const m = f.models.find((x) => x.id === md)!;
+    f = run(f, { k: 'model', row: { ...m, price: 340, bom: [{ mt: milton, q: 0.5, w: 5 }] } }).state;
+    const lg = f.models[0].log!;
+    expect(lg[0].m).toMatch(/اتعمل الموديل/);
+    expect(lg.at(-1)!.m).toBe('السعر 320 ← 340 · قطن ميلتون 0.45 (+5%) ← 0.5 (+5%) · − استك وسط');
+    expect(whereUsed(f, elastic).models).toEqual([]);
+  });
+
+  it("a supplier's record: on time, lead days, prices over time", () => {
+    let { f, milton } = setup();
+    let r = run(f, { k: 'supplier', row: { name: 'مصنع الغزل' } }); f = r.state; const sup = r.id!;
+    r = run(f, { k: 'po', row: { sup, due: '2026-12-25', lines: [{ mt: milton, q: 50, price: 190 }] } }); f = r.state; const po = r.id!;
+    f = applyFac(f, { k: 'poState', id: po, st: 'sent' }, { ...ctx(), today: '2026-12-10' }).state;
+    f = applyFac(f, { k: 'poRecv', id: po, q: { [milton]: 50 }, date: '2026-12-16', lots: { [milton]: 'C1' } }, ctx()).state;
+    const p = supPerf(f, sup, '2026-12-20');
+    expect([p.orders, p.onTime, p.pct, p.lead, p.prices[0].xs]).toEqual([1, 1, 100, 6, [{ date: '2026-12-16', price: 190, q: 50 }]]);
+    expect(lotBalances(f, milton).find((x) => x.lot === 'C1')!.q).toBe(50);
+  });
+
+  it('materials and models from a sheet: new ones made, existing ones updated', () => {
+    let { f } = setup();
+    let r = run(f, { k: 'matImport', rows: [{ name: 'قطن ميلتون', unit: 'كيلو', cost: 200, lead: 7 }, { name: 'كبس', kind: 'إكسسوار', unit: 'قطعة', cost: 0.5, open: 1000 }, { name: '', unit: '' }] }); f = r.state;
+    expect(r.id).toBe('1/1');
+    expect([f.mats.find((x) => x.name === 'قطن ميلتون')!.cost, f.mats.find((x) => x.name === 'قطن ميلتون')!.lead, f.mats.find((x) => x.name === 'كبس')!.kind, matBalance(f, f.mats.find((x) => x.name === 'كبس')!.id)]).toEqual([200, 7, 'acc', 1000]);
+    expect(() => run(f, { k: 'matImport', rows: [{ name: 'زرار', unit: '' }] })).toThrow(/سطر 2/);
+    r = run(f, { k: 'modelImport', rows: [{ code: 'TR1', name: 'ترينج', sizes: ['XL'], colors: ['كحلي'], price: 330 }, { code: 'HD2', name: 'هودي', sizes: ['M', 'L'], colors: ['أسود'], price: 400 }] }); f = r.state;
+    expect(r.id).toBe('1/1');
+    expect([f.models[0].sizes, f.models[0].price, f.models[1].code]).toEqual([['M', 'L', 'XL'], 330, 'HD2']);
   });
 });

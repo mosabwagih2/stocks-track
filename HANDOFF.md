@@ -228,6 +228,25 @@ The side menu has a switch at the top: **المخزن** (everything above) and *
   - `workerStats`: per worker over a period: pieces, minutes earned, days, efficiency (minutes earned ÷ days × hours × 60).
   - Quality checks on an order (FacJob.qc, commands `qc`, `qcFix`): checked, sent back to fix, thrown out, by defect
     (`DEFECTS`) and the worker responsible; `qcStats` for a period. jobCost.labPaid = the piece work booked on the order.
+- Planning in time, lots and records (no new collections: every field below lives in a row that already exists):
+  - Lead times: `FacMat.lead` (days) or else its supplier's `FacSupplier.lead` (`leadOf`). `hallPlan` rows carry `start`, the
+    day the hall gets to an order (today for one already cut: `needDays`).
+  - `readiness`: the stock handed to the open orders in the hall's order (by due date), each material as far as it goes, then
+    what is on order; per order ready / part (some short) / blocked (a material with nothing for it). Shown on the orders list
+    (filter «ناقصها خامات»), the hall schedule and the order's materials tab. Nothing is reserved in the ledger: it is worked out.
+  - `buyPlan`: the buy list with, per material, the first order short of it, the day it has to arrive (`needBy`) and the day
+    to order it by (`orderBy` = needBy − lead); late when that has passed. A purchase order made from it gets that date as due.
+  - Lots (dye lots): `FacMove.lot` on a receipt (`move` rcv, `poRecv` lots), an issue (`issue` lots, not more than the lot holds)
+    and a return (back to the lot it came from). `lotBalances`, `jobLots` (`mixed`: a fabric issued to one order from 2+ lots).
+  - Where-used (`whereUsed`): the models that take a material and the open orders that still need it (material sheet).
+  - A model's change log `FacModel.log` (`modelDiff`: name/code, price, sizes, colours, materials ±, operations, pattern/marker),
+    the last 100.
+  - Supplier record `supPerf`: orders on time against the PO due (`FacPo.sent` = the day sent), days from sending to the first
+    receipt, each material's price over time.
+- Excel (`components/factory/facExcel.tsx`): «تصدير Excel» on the factory board writes one workbook (materials with lots and
+  lead times, work orders with readiness, the buy plan, suppliers, workers' 30 days, client aging; prices and money only with
+  `money`). Materials (`matImport`, by name) and models (`modelImport`, by code; sizes and colours added) come in from a sheet,
+  read by the header names, with a template to download.
 - Printouts (`components/factory/print.ts`): كارت الشغل (job card), تذكرة القص (cut ticket) and عرض سعر (quotation), A4.
 - Backups and restore: the downloaded backup carries the factory under its boot keys; `Restore::run` (restore from a backup
   and «بداية جديدة») puts it back. Server safety copies are table dumps and always hold it.
