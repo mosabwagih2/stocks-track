@@ -276,9 +276,10 @@ ok('packer cannot close today (403)', $s === 403, $j);
 ok('but anyone may apply the automatic close of a PAST day', $s === 200, $j);
 $rev = $j['rev'];
 [$s, $j] = $packer->call('POST', '/api/sync/push', ['since' => $rev, 'moves' => [mv(8, 'SCN', 'BR2-RED-L', 1, 'READY', 'EXT_CH', $yesterday)], 'meta' => ['mid' => 9]]);
-ok('a move dated on a closed day is refused (409 day_locked)', $s === 409 && $j['error'] === 'day_locked', $j);
-[$s, $j] = $packer->call('POST', '/api/sync/push', ['since' => $rev, 'moves' => [mv(8, 'SCN', 'BR2-RED-L', 1)], 'meta' => ['mid' => 9]]);
-ok('today is still open', $s === 200, $j);
+ok('a move dated on a closed day is taken (closing records the report only)', $s === 200, $j);
+$rev = $j['rev'] ?? $rev;
+[$s, $j] = $packer->call('POST', '/api/sync/push', ['since' => $rev, 'moves' => [mv(9, 'SCN', 'BR2-RED-L', 1)], 'meta' => ['mid' => 10]]);
+ok('and today too', $s === 200, $j);
 
 // ================= unknown things
 [$s, $j] = $admin->call('POST', '/api/sync/push', ['since' => 0, 'meta' => ['hacker' => 1]]);

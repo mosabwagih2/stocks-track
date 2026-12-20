@@ -55,10 +55,8 @@ describe('forgotten uploads: pickup and scan on a past day', () => {
     expect(Object.fromEntries(dayReport(s, yesterday()).team)['سارة']).toBe(2);
     expect(dayReport(s, cairoToday()).summary.shipped).toBe(0);
   });
-  it('a closed past day must be reopened first, then the upload works', async () => {
+  it('a closed past day takes the upload as it is (closing records the report only)', async () => {
     const r = createMemoryRepo(); await r.closeDay(yesterday());
-    await expect(newOrder(r, 'Y3', yesterday())).rejects.toThrow(/مقفول/);
-    await r.reopenDay(yesterday());
     await newOrder(r, 'Y3', yesterday());
     await expect(r.shipOrders({ refs: ['Y3'], employee: 'سارة', source: 't', date: yesterday() })).resolves.toBeTruthy();
   });

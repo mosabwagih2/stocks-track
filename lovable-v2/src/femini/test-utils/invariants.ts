@@ -46,8 +46,7 @@ export function violations(s: Snapshot): string[] {
   for (const k of new Set([...Object.keys(want), ...Object.keys(got)])) if ((want[k] ?? 0) !== (got[k] ?? 0)) { out.push('supplies used do not match shipped orders'); break; }
   // 7. a removed variant has nothing left anywhere
   for (const k of s.archivedSkus) if (LOCS.some((l) => qty(b, k.id, l) !== 0) || (held[k.id] ?? 0) > 0 || s.orders.some((o) => o.status === 'open' && o.lines.includes(k.id))) { out.push('removed variant still has stock, hold or demand'); break; }
-  // 8. nothing posted into a closed day after it was closed
-  for (const c of s.closes) if (c.status === 'closed' && s.moves.some((m) => m.date === c.date && m.ts > c.at)) out.push('movement posted into a closed day');
+  // (a closed day may take moves after it was closed: closing records the report only)
   return [...new Set(out)];
 }
 

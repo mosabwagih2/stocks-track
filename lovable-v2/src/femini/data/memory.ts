@@ -92,8 +92,9 @@ export function createMemoryRepo(backend?: Backend): Repo {
   let stamp = 0; let cached: { stamp: number; today: string; snap: Snapshot } | null = null;
   const guard = () => { if (backend) return; if (localStorage.getItem(KEY) !== baseline) { S = load(); baseline = localStorage.getItem(KEY); throw new Error('البيانات تغيّرت في تبويب آخر. أعد تحميل الصفحة قبل التسجيل.'); } };
   const save = () => { stamp++; if (backend) { dirty = true; return; } guard(); try { const next = JSON.stringify(S); localStorage.setItem(KEY, next); baseline = next; } catch { S = load(); throw new Error('لم تُحفظ العملية؛ مساحة المتصفح غير كافية. نزّل نسخة احتياطية وفرّغ مساحة.'); } };
-  const inWindow = (date: string) => { const t = cairoToday(); if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > t) fail('لا يمكن أن يكون التاريخ في المستقبل'); };   // any past day is fine (a closed day is refused by unlocked())
-  const unlocked = (date = cairoToday()) => { guard(); if (backend) { if (S.lock && date <= S.lock) fail('اليوم مقفول؛ افتحه من تقرير اليوم قبل تسجيل عملية.'); return; } if ((S.closes ?? []).some((c) => c.date === date && c.status === 'closed')) fail('اليوم مقفول؛ افتحه من تقرير اليوم قبل تسجيل عملية.'); };
+  const inWindow = (date: string) => { const t = cairoToday(); if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > t) fail('لا يمكن أن يكون التاريخ في المستقبل'); };   // any past day is fine (a closed day too: closing only records the report)
+  // Closing a day records its report only: a closed day stays open for recording and editing (it used to refuse them)
+  const unlocked = (_date = cairoToday()) => { guard(); };
   // the server edition keeps every photo and original on the server (uploaded right after the action is accepted)
   const keepPhoto = backend ? async (_path: string, _blob: Blob) => {} : putPhoto;
   // the browser edition keeps a display copy; the server edition does not (it shrinks only what it uploads)

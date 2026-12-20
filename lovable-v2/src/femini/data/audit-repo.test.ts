@@ -167,11 +167,11 @@ describe('team report', () => {
     expect(team['سارة'] ?? 0).toBe(0);
     expect(Object.values(team).every((n) => n >= 0)).toBe(true);
   });
-  it('renaming the employee of a sheet on a closed day is refused', async () => {
+  it('renaming the employee of a sheet on a closed day works (closing records the report only)', async () => {
     const r = createMemoryRepo(); const o = await shippable(r);
     const { doc } = await r.shipOrders({ refs: [o.ref], employee: 'سارة', source: 't' });
     await r.closeDay(cairoToday());
-    await expect(r.renameShipmentEmployee(doc, 'منى')).rejects.toThrow(/مقفول/);
+    await expect(r.renameShipmentEmployee(doc, 'منى')).resolves.not.toThrow();
   });
 });
 
@@ -234,12 +234,12 @@ describe('catalog changes never orphan stock', () => {
 describe('closed days', () => {
   const at = (iso: string) => vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(new Date(iso));
 
-  it('a closed day refuses every stock operation (control)', async () => {
+  it('a closed day still takes every stock operation (closing records the report only)', async () => {
     const r = createMemoryRepo(); const T = cairoToday(); const sku = await readySku(r, 5); const o = await shippable(r);
     await r.closeDay(T);
-    await expect(r.postOp({ type: 'CLN', date: T, hdr: { from: 'READY', to: 'DIRTY' }, lines: [{ sku, q: 1 }] })).rejects.toThrow(/مقفول/);
-    await expect(r.shipOrders({ refs: [o.ref], employee: 'x', source: 't' })).rejects.toThrow(/مقفول/);
-    await expect(r.cancelOrder({ code: o.ref, reason: 'x', returnStock: false, photo: photo() })).rejects.toThrow(/مقفول/);
+    await r.postOp({ type: 'CLN', date: T, hdr: { from: 'READY', to: 'DIRTY' }, lines: [{ sku, q: 1 }] });
+    expect((await r.shipOrders({ refs: [o.ref], employee: 'x', source: 't' })).shipped).toBe(1);
+    expect((await r.snapshot()).closes.some((c) => c.date === T && c.status === 'closed')).toBe(true);   // and stays closed
   });
 
   it('a day closed automatically yesterday can be reopened today and stays open', async () => {

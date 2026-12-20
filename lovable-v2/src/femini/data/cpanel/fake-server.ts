@@ -69,7 +69,6 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
   // Permissions::can: a stocktake can always fix sizes too («count» includes the size swap)
   const can = (p: string) => user.role === 'admin' || user.perms.includes(p) || (p === 'swap' && user.perms.includes('count'));
   const need = (p: string) => { if (!can(p)) throw new HttpError(403, 'forbidden', `دورك مش بيسمح بالإجراء ده (${p}).`); };
-  const lockDate = () => { const x = meta.get('lock'); return x ? String(JSON.parse(x.v) ?? '') : ''; };
 
   function push(body: Row): PushReply {
     // transaction: work on copies, keep them only if everything passes
@@ -77,9 +76,9 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
     try {
       // SyncService::push: after a restore, a page opened before it must reload first
       if (epoch && body.epoch !== epoch) throw new HttpError(409, 'restored', 'البيانات اترجعت من نسخة احتياطية. الصفحة هتتحدّث؛ أعد العملية بعدها.');
-      const since = Math.max(0, Number(body.since) || 0); const prev = rev; const nrev = prev + 1; const lock = lockDate(); const today = cairoToday();
+      const since = Math.max(0, Number(body.since) || 0); const prev = rev; const nrev = prev + 1; const today = cairoToday();
       const conflicts: unknown[] = []; let changed = 0; const newMoves: Row[] = []; const pushedOrders: Row[] = []; const pushedHolds = new Set<string>();
-      const openDay = (date: string) => { if (lock && date && date <= lock) throw new HttpError(409, 'day_locked', `اليوم ${date} مقفول.`); };
+      const openDay = (_date: string) => {};   // closing a day records its report only: it refuses nothing (Rules.php)
       const actorField = (by: unknown, old: unknown) => { if (by == null || by === old) return; if (by !== user.name && !['النظام', 'تلقائي'].includes(String(by))) throw new HttpError(403, 'forged_actor', 'اسم المنفّذ لازم يكون اسمك.'); };
       // moves
       for (const m of (body.moves ?? []) as Row[]) {

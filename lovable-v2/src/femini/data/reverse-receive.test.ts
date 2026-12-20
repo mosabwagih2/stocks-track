@@ -30,12 +30,10 @@ it('undoes a receipt on its own day: READY back as before, the document stays ma
   await expect(r.reverseReceive(doc)).rejects.toThrow(/اتعكس/);
 });
 
-it('refused: a closed day, pieces already moved on, and a document that is not a receipt', async () => {
+it('refused: pieces already moved on, and a document that is not a receipt (a closed day is not)', async () => {
   const r = createMemoryRepo(); const [a] = (await r.snapshot()).skus;
   const { doc } = await r.receiveStock({ lines: [{ sku: a.id, qty: 4 }], date: cairoToday(), ref: 'x', declared: 4, photo: photo() });
-  await r.closeDay(cairoToday());
-  await expect(r.reverseReceive(doc)).rejects.toThrow(/مقفول/);
-  await r.reopenDay(cairoToday());
+  await r.closeDay(cairoToday());   // a closed day refuses nothing: what follows is refused for its own reasons
   const have = await ready(r, a.id);
   await r.postOp({ type: 'CLN', date: cairoToday(), hdr: { from: 'READY', to: 'DIRTY', reason: 't' }, lines: [{ sku: a.id, q: have }] });
   await expect(r.reverseReceive(doc)).rejects.toThrow(/القطع اتحركت/);
