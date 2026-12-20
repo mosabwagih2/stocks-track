@@ -4,7 +4,7 @@ import { serverEdition } from '@/femini/data';
 import { actor } from '@/femini/data/repo';
 import { approvesReturns, canSwap, swapSide } from '@/femini/access';
 import { useNavigate } from '@/femini/router';
-import { Card, Pill } from '@/femini/components/ui';
+import { Card, Pill, ScrollList } from '@/femini/components/ui';
 import { fmt } from '@/femini/cn';
 import { fmtDateTime } from '@/femini/data/cpanel/ops';
 import { waitingItems, type Waiting } from '@/femini/domain/waiting';
@@ -25,12 +25,10 @@ export function WaitingApproval({ d }: { d: Derived }) {
       {act ? <Pill tone="warn">راجع ووافق</Pill> : x.back ? <Pill tone="crit">رجع للتعديل</Pill> : <Pill>مستني الطرف التاني</Pill>}
     </button>); };
   return (
-    <Card title={todo.length ? `مستني موافقتك (${fmt(todo.length)})` : `طلباتك (${fmt(mine.length)})`} hint={todo.length ? 'المرتجعات وتبديل المقاس اللي مستنيين ردّك. دوس على أي واحد تفتحه.' : undefined}>
-      <div className="grid gap-2">
-        {todo.map((x) => row(x, true))}
-        {todo.length > 0 && mine.length > 0 && <p className="mt-1 flex items-center gap-1.5 text-xs text-muted"><ClipboardCheck className="size-3.5" /> طلباتك ({fmt(mine.length)})</p>}
-        {mine.map((x) => row(x, false))}
-      </div>
+    <Card title={todo.length ? `مستني موافقتك (${fmt(todo.length)})` : `طلباتك (${fmt(mine.length)})`} hint={todo.length ? 'المرتجعات وتبديل المقاس اللي مستنيين ردّك. دوس على أي واحد تفتحه.' : undefined} fold="waiting">
+      {todo.length > 0 && <ScrollList>{todo.map((x) => row(x, true))}</ScrollList>}
+      {todo.length > 0 && mine.length > 0 && <p className="mt-3 mb-2 flex items-center gap-1.5 text-xs text-muted"><ClipboardCheck className="size-3.5" /> طلباتك ({fmt(mine.length)})</p>}
+      {mine.length > 0 && <ScrollList>{mine.map((x) => row(x, false))}</ScrollList>}
     </Card>
   );
 }
