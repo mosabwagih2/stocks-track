@@ -13,7 +13,7 @@ type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-exp
 const LOCATIONS = ['READY', 'DIRTY', 'FACTORY', 'SCRAP', 'LOST', 'EXT_CH', 'EXT_SHOP', 'EXT_FACTORY', 'EXT_OPEN', 'EXT_ADJ', 'EXT_OFF', 'EXT_HOLD', 'EXT_COMP'];
 const MOVE_TYPES = ['RCV', 'RTN', 'SRT', 'SCN', 'SHP', 'CLN', 'FSD', 'FRC', 'CNT', 'LOS', 'CXL', 'OPN', 'SWP', 'HLD', 'MOV', 'MKS', 'MKR'];
 export const DOC_PERM: Record<string, string> = { SCN: 'scan', RTN: 'returns', RCV: 'receive', FRC: 'internal', FSD: 'internal', CLN: 'internal', LOS: 'internal', SHP: 'ship', SRT: 'ship', CNT: 'count', CXL: 'cancel', SWP: 'swap', HLD: 'internal', MOV: 'internal', MKS: 'scan', MKR: 'returns' };
-const META_PERM: Record<string, string | null> = { mid: null, did: null, seq: null, sup_eid: null, bk: null, st: 'settings', costs: 'settings', alias: 'catalog', img: 'catalog', cat: 'catalog', lock: 'close' };
+const META_PERM: Record<string, string | null> = { mid: null, did: null, seq: null, sup_eid: null, bk: null, st: 'settings', costs: 'settings', alias: 'catalog', img: 'catalog', cat: 'catalog', lock: 'close', f_st: '*' };
 const COUNTERS = ['mid', 'did', 'sup_eid'];
 const MAX_COUNTER_JUMP = 100000;
 /** Rules::placesFit on the live server: the pairs of places each move type uses, in either direction */
@@ -58,9 +58,9 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
     moves = (s.moves ?? []).map((m: Row) => ({ ...m, rev: r }));
     rows = Object.fromEntries(Object.keys(COLLS).map((c) => [c, new Map()])) as Record<Coll, Map<string, Stored>>;
     meta = new Map();
-    const lists: Record<Coll, unknown[]> = { docs: s.docs ?? [], orders: s.orders ?? [], pickups: s.pickups ?? [], sup_items: s.sup?.items ?? [], sup_log: s.sup?.log ?? [], closes: s.closes ?? [], shops: s.shops ?? [], emps: s.emps ?? [], archPk: s.archPk ?? [], archDocs: s.archDocs ?? [], oldOrd: s.oldOrd ?? [], holds: s.holds ?? [], settles: s.settles ?? [], mkrec: s.mkrec ?? [], mkpost: s.mkpost ?? [], mfg: s.mfg ?? [], fdel: s.fdel ?? [] };
+    const lists: Record<Coll, unknown[]> = { docs: s.docs ?? [], orders: s.orders ?? [], pickups: s.pickups ?? [], sup_items: s.sup?.items ?? [], sup_log: s.sup?.log ?? [], closes: s.closes ?? [], shops: s.shops ?? [], emps: s.emps ?? [], archPk: s.archPk ?? [], archDocs: s.archDocs ?? [], oldOrd: s.oldOrd ?? [], holds: s.holds ?? [], settles: s.settles ?? [], mkrec: s.mkrec ?? [], mkpost: s.mkpost ?? [], mfg: s.mfg ?? [], fdel: s.fdel ?? [], f_clients: s.fcl ?? [], f_models: s.fmd ?? [], f_mats: s.fmt ?? [], f_mmoves: s.fmv ?? [], f_jobs: s.fjb ?? [], f_pay: s.fpy ?? [] };
     for (const c of Object.keys(COLLS) as Coll[]) lists[c].forEach((x, i) => rows[c].set(COLLS[c](x as Row), { payload: encode(x), gone: false, rev: r, ord: i + 1 }));
-    for (const [k, v] of Object.entries({ mid: s.mid, did: s.did, seq: s.seq, sup_eid: s.sup?.eid, bk: s.bk, st: s.st, costs: s.costs, alias: s.alias, img: s.img, cat: s.cat, lock: s.lock })) if (v !== undefined) meta.set(k, { v: encode(v), rev: r });
+    for (const [k, v] of Object.entries({ mid: s.mid, did: s.did, seq: s.seq, sup_eid: s.sup?.eid, bk: s.bk, st: s.st, costs: s.costs, alias: s.alias, img: s.img, cat: s.cat, lock: s.lock, f_st: s.fst })) if (v !== undefined) meta.set(k, { v: encode(v), rev: r });
   }
   load(boot.state, 1);
   let epoch = boot.epoch ?? '';
@@ -127,6 +127,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
           if (name === 'docs') { if (['done', 'reversed'].includes(old.status)) throw new HttpError(409, 'immutable', 'المستند المؤكد مش بيتأرشف.'); }
           else if (name === 'orders') { if (!['scan', 'cancel', 'returns', 'pickup', 'receive'].some(can)) throw new HttpError(403, 'forbidden', 'orders'); }
           else if (name === 'pickups') need('pickup');
+          else if (name.startsWith('f_')) { if (!can('*')) throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بالإجراء ده.'); throw new HttpError(409, 'immutable', 'بيانات المصنع مبتتمسحش، بتتأرشف.'); }   // SyncService::applyColl
           else checkRows(name, old, old, { need, can, actorField, today });
           map.set(key, { ...ex, gone: true, rev: nrev }); changed++;
         }
@@ -190,10 +191,11 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
 
   function pull(since: number): PullResult {
     const coll: PullResult['coll'] = {};
-    for (const [c, map] of Object.entries(rows)) coll[c] = c === 'settles' && !(user.role === 'admin' || user.perms.includes('*')) ? []   /* collections and the day close: the admin's alone */ : [...map.entries()].filter(([, x]) => x.rev > since).sort((a, b) => a[1].ord - b[1].ord).map(([k, x]) => ({ k, row: JSON.parse(x.payload), gone: x.gone }));
+    const admin = user.role === 'admin' || user.perms.includes('*');
+    for (const [c, map] of Object.entries(rows)) if (!c.startsWith('f_') || admin) coll[c] = c === 'settles' && !(user.role === 'admin' || user.perms.includes('*')) ? []   /* collections and the day close: the admin's alone */ : [...map.entries()].filter(([, x]) => x.rev > since).sort((a, b) => a[1].ord - b[1].ord).map(([k, x]) => ({ k, row: JSON.parse(x.payload), gone: x.gone }));
     // costs are only sent to roles that may see money (the settings alone never show it), as SyncService::pull
     const seeMoney = user.role === 'admin' || user.perms.includes('money');
-    const metaOut: PullResult['meta'] = {}; for (const [k, x] of meta) if (x.rev > since && (k !== 'costs' || seeMoney)) metaOut[k] = { v: JSON.parse(x.v) };
+    const metaOut: PullResult['meta'] = {}; for (const [k, x] of meta) if (x.rev > since && (k !== 'costs' || seeMoney) && (!k.startsWith('f_') || admin)) metaOut[k] = { v: JSON.parse(x.v) };
     return { rev, moves: moves.filter((m) => m.rev > since).map(({ rev: _r, ...m }) => m), coll, meta: metaOut };
   }
 
@@ -207,13 +209,13 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
     rev += 2; load(structuredClone(state), rev - 1);
     epoch = `e${rev}`; meta.set('epoch', { v: encode({ id: epoch }), rev });
   }
-  return { transport, pull, push, restore, files, get rev() { return rev; }, user, bootNow: (): Boot => ({ rev, csrf: 'x', user, files: [...files], epoch, state: { ...stateFromRows(), ...(user.role === 'admin' || user.perms.includes('*') ? {} : { settles: [] }), ...(user.role === 'admin' || user.perms.includes('money') ? {} : { costs: {} }) } }) };   // as Snapshot.php: the sheets are the admin's alone, prices only with «money»
+  return { transport, pull, push, restore, files, get rev() { return rev; }, user, bootNow: (): Boot => ({ rev, csrf: 'x', user, files: [...files], epoch, state: { ...stateFromRows(), ...(user.role === 'admin' || user.perms.includes('*') ? {} : { settles: [] }), ...(user.role === 'admin' || user.perms.includes('money') ? {} : { costs: {} }), ...(user.role === 'admin' || user.perms.includes('*') ? {} : { fcl: undefined, fmd: undefined, fmt: undefined, fmv: undefined, fjb: undefined, fpy: undefined, fst: undefined }) } }) };   // as Snapshot.php: the sheets are the admin's alone, prices only with «money»
 
   /** the page boot as Snapshot.php builds it from the tables */
   function stateFromRows(): Row {
     const live = (c: Coll) => [...rows[c].values()].filter((x) => !x.gone).sort((a, b) => a.ord - b.ord).map((x) => JSON.parse(x.payload));
     const mv = (k: string) => (meta.has(k) ? JSON.parse(meta.get(k)!.v) : undefined);
-    return { v: 3, moves: moves.map(({ rev: _r, ...m }) => m).sort((a, b) => a.id - b.id), mid: mv('mid'), docs: live('docs'), did: mv('did'), seq: mv('seq') ?? {}, pickups: live('pickups'), orders: live('orders'), emps: live('emps'), sup: { log: live('sup_log'), items: live('sup_items'), eid: mv('sup_eid') }, st: mv('st') ?? {}, costs: mv('costs') ?? {}, alias: mv('alias') ?? {}, img: mv('img') ?? {}, cat: mv('cat'), lock: mv('lock') ?? '', bk: mv('bk'), shops: live('shops'), closes: live('closes'), archPk: live('archPk'), archDocs: live('archDocs'), oldOrd: live('oldOrd'), holds: live('holds'), settles: live('settles'), mkrec: live('mkrec'), mkpost: live('mkpost'), mfg: live('mfg'), fdel: live('fdel') };
+    return { v: 3, moves: moves.map(({ rev: _r, ...m }) => m).sort((a, b) => a.id - b.id), mid: mv('mid'), docs: live('docs'), did: mv('did'), seq: mv('seq') ?? {}, pickups: live('pickups'), orders: live('orders'), emps: live('emps'), sup: { log: live('sup_log'), items: live('sup_items'), eid: mv('sup_eid') }, st: mv('st') ?? {}, costs: mv('costs') ?? {}, alias: mv('alias') ?? {}, img: mv('img') ?? {}, cat: mv('cat'), lock: mv('lock') ?? '', bk: mv('bk'), shops: live('shops'), closes: live('closes'), archPk: live('archPk'), archDocs: live('archDocs'), oldOrd: live('oldOrd'), holds: live('holds'), settles: live('settles'), mkrec: live('mkrec'), mkpost: live('mkpost'), mfg: live('mfg'), fdel: live('fdel'), fcl: live('f_clients'), fmd: live('f_models'), fmt: live('f_mats'), fmv: live('f_mmoves'), fjb: live('f_jobs'), fpy: live('f_pay'), fst: mv('f_st') ?? {} };
   }
 }
 
@@ -273,7 +275,17 @@ function archivedShipping(row: Row, old: Row | null, x: { need: (p: string) => v
 }
 
 function checkRows(coll: string, row: Row, old: Row | null, x: { need: (p: string) => void; can: (p: string) => boolean; actorField: (b: unknown, o: unknown) => void; today: string }) {
-  if (['sup_log', 'closes'].includes(coll)) x.actorField(row.by, old?.by);
+  if (['sup_log', 'closes', 'f_mmoves', 'f_pay'].includes(coll)) x.actorField(row.by, old?.by);
+  // the factory (المصنع / MRP), Rules::checkRows: the admin's alone; material moves and payments are written once (a payment
+  // may only be archived)
+  if (coll.startsWith('f_')) {
+    if (!x.can('*')) throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بالإجراء ده.');
+    if (old && (coll === 'f_mmoves' || coll === 'f_pay')) {
+      const strip = (r: Row) => { const { arch: _a, ...rest } = r; return encode(sortKeys(coll === 'f_pay' ? rest : r)); };
+      if (strip(row) !== strip(old)) throw new HttpError(409, 'immutable', 'الحركة دي اتسجلت ومينفعش تتعدّل. سجّل حركة تصحيح.');
+    }
+    return;
+  }
   if (coll === 'sup_items') x.need('supplies');
   else if (coll === 'sup_log') { if (!['supplies', 'scan'].some(x.can)) throw new HttpError(403, 'forbidden', 'sup_log'); }
   else if (coll === 'closes') { if (!row.auto) x.need('close'); else if (String(row.date ?? '') >= x.today) throw new HttpError(422, 'bad_close', 'القفل التلقائي لأيام فاتت بس.'); }

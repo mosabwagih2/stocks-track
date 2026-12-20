@@ -171,3 +171,26 @@ there. `php-app/tests/` has the PHP test scripts (run on a server with PHP).
 - Not yet exercised on live: the first real shop return (SRT) and the first new account.
 - Old test folders in `/home/whynaqgj` (`femtest-code`, `femtest-storage`, `femtest-log*.txt`, `femtest-done*`) can be deleted from File Manager.
 - Stock value uses today's recorded cost for all days (there is no cost history); only models with a cost count.
+
+## 8. The factory (المصنع / MRP): the admin's alone
+The side menu has a switch at the top: **المخزن** (everything above) and **المصنع**. The factory part:
+- Pages `/factory` (board by stage), `/factory/jobs` (work orders), `/factory/plan` (hall capacity + material needs),
+  `/factory/materials`, `/factory/models`, `/factory/clients` (account statements). Code: `lovable-v2/src/femini/pages/factory/`,
+  `components/factory/` (the order sheet, shared kit).
+- Rules: `domain/factory.ts` (pure; `applyFac(state, cmd, ctx)` runs one command) with `factory.test.ts`; the repo command is
+  `repo.factory(cmd)` (memory.ts). Stages: جديد → الباترون → الماركر → القص → صالة الإنتاج → التشطيب والتغليف → جاهز → اتسلّم.
+- Cost of a piece: materials × (1 + waste %) × price + work (piece rate, or seconds ÷ 60 × minute cost) + overhead %.
+  Hall capacity a day = workers × hours × 60 × efficiency %; orders are planned one after another by due date (Friday off).
+- Server: collections `f_clients`, `f_models`, `f_mats`, `f_mmoves`, `f_jobs`, `f_pay` and meta `f_st` (Collections.php),
+  boot keys `fcl fmd fmt fmv fjb fpy fst` (Snapshot.php, v3.ts).
+- **The admin's alone.** There is no permission for the factory: every other account (manager and the factory's role
+  included) gets no menu switch, no `/factory` routes, no factory data in the boot or any pull (SyncService::pull, Snapshot.php),
+  and a plain 403 that names nothing on any write. Factory pages and actions are kept out of the activity log others read.
+  No database change is needed (rows live in coll_rows and meta). Material moves and payments are
+  written once (409 immutable; a payment may only be archived); no factory row is ever removed (archived instead).
+  Mirrored in `fake-server.ts`; tests in `data/cpanel/factory.test.ts` and `php-app/tests/run.php`.
+- Link to the warehouse: a client marked «المخزن» + a model linked to a warehouse model → each delivery of its orders can be
+  sent with «ابعته للمخزن», which makes a factory-delivery draft (توريدات المصنع) mapped by model + colour + size.
+- Backups and restore: the downloaded backup carries the factory under its boot keys; `Restore::run` (restore from a backup
+  and «بداية جديدة») puts it back. Server safety copies are table dumps and always hold it.
+- Built in the separate project `mosabwagih2/femini-mrp` and brought here without its name or deploy settings.

@@ -35,6 +35,14 @@ final class Collections
         'mkpost'    => 'id',      // one Amazon / noon sheet line and what the stock did with it (MKS out, MKR back), so it is never posted twice
         'mkrec'     => 'id',      // what each Amazon / noon code is made of ("AMAZON|FC-BND5-PAN3-BWBRG" → pieces), confirmed by a person
         'mfg'       => 'id',      // production orders (أوردرات التصنيع), one a day (MFG-YYYY-MM-DD); progress comes from the RCV moves
+        // the factory (المصنع / MRP), the admin's alone: never sent to anyone else (SyncService::pull); one collection per list;
+        // rows are archived (arch), never removed (SyncService)
+        'f_clients' => 'id',      // clients, and whether one is the warehouse itself
+        'f_models'  => 'id',      // models: pattern / marker ready, materials per piece, sewing operations in seconds, price
+        'f_mats'    => 'id',      // fabric, accessories, packing
+        'f_mmoves'  => 'id',      // the materials' ledger: written once (Rules)
+        'f_jobs'    => 'id',      // work orders through their stages, production counts, deliveries, log
+        'f_pay'     => 'id',      // client payments, discounts, opening balances: written once, may be archived
         'fdel'      => 'id',      // factory deliveries (توريدات المصنع): the factory writes what it sent, the warehouse receives it (all, part, none)
     ];
 
@@ -44,12 +52,19 @@ final class Collections
         'st' => 'settings', 'costs' => 'settings',
         'alias' => 'catalog', 'img' => 'catalog', 'cat' => 'catalog',
         'lock' => 'close',
+        'f_st' => '*',            // the factory's hall settings: the admin's alone (like the factory)
     ];
 
     /** Counters that may only grow (so ids and document numbers are never reused). */
     public const COUNTERS = ['mid', 'did', 'sup_eid'];
 
     public const MAX_ROW_BYTES = 4 * 1024 * 1024;
+
+    /** the factory's data (collections f_*, meta f_st): only the admin reads or writes it; to anyone else it does not exist */
+    public static function isFactory(string $name): bool
+    {
+        return str_starts_with($name, 'f_');
+    }
 
     public static function isCollection(string $name): bool
     {

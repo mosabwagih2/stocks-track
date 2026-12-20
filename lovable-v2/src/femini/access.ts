@@ -38,5 +38,14 @@ export const swapNeedsApproval = () => serverEdition;
 /** The size-swap button on a scan upload refused for «الرصيد لا يسمح» (OrderSheets `UploadSheet`). */
 export const swapsFromScan = canSwap;
 
+/**
+ * The factory (المصنع / MRP, domain/factory.ts) is the admin's alone: to every other account it does not exist (no menu, no
+ * pages, no permission to give, and the server never sends its data). Rules.php / SyncService.php check the same.
+ */
+export const seesFactory = () => !serverEdition || isAdminUser();
+export const runsFactory = seesFactory;
+export const seesFactoryMoney = seesFactory;
+export const takesPayments = seesFactory;
+
 /** the stocktake (CNT) */
 export const canCount = () => !serverEdition || can('count');

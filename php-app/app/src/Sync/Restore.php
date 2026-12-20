@@ -75,13 +75,17 @@ final class Restore
             foreach (['docs', 'orders', 'pickups', 'closes', 'shops', 'emps', 'archPk', 'archDocs', 'oldOrd', 'holds', 'settles', 'mkrec', 'mkpost', 'mfg', 'fdel'] as $c) {
                 $coll[$c] = (object)['up' => $list($S->$c ?? [])];
             }
+            // the factory (المصنع / MRP): in the backup under its boot keys; without them (an older backup) it starts empty
+            foreach (['fcl' => 'f_clients', 'fmd' => 'f_models', 'fmt' => 'f_mats', 'fmv' => 'f_mmoves', 'fjb' => 'f_jobs', 'fpy' => 'f_pay'] as $k => $c) {
+                $coll[$c] = (object)['up' => $list($S->$k ?? [])];
+            }
             $coll['sup_items'] = (object)['up' => $list($S->sup->items ?? [])];
             $coll['sup_log'] = (object)['up' => $list($S->sup->log ?? [])];
             $req->coll = (object)$coll;
             $req->meta = new \stdClass();
             $metaSrc = ['mid' => $S->mid ?? null, 'did' => $S->did ?? null, 'seq' => $S->seq ?? null, 'sup_eid' => $S->sup->eid ?? null,
                 'st' => $S->st ?? null, 'costs' => $S->costs ?? null, 'alias' => $S->alias ?? null, 'img' => $S->img ?? null,
-                'cat' => $S->cat ?? null, 'lock' => $S->lock ?? null, 'bk' => $S->bk ?? null];
+                'cat' => $S->cat ?? null, 'lock' => $S->lock ?? null, 'bk' => $S->bk ?? null, 'f_st' => $S->fst ?? null];
             foreach ($metaSrc as $k => $v) {
                 if ($v !== null) {
                     $req->meta->$k = $v;

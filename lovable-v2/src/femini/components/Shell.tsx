@@ -1,5 +1,6 @@
 import logo from '@/femini/assets/femini-logo.png';
-import { approvesReturns, canSwap, seesCollections, swapSide } from '@/femini/access';
+import { approvesReturns, canSwap, seesCollections, seesFactory, swapSide } from '@/femini/access';
+import { FAC_NAV } from '@/femini/components/factory/kit';
 import { Notifications } from '@/femini/components/Notifications';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
@@ -53,6 +54,10 @@ const factoryOnly = isFactoryOnly();
 const DELIVERIES_NAV = { to: '/deliveries', label: 'توريدات المصنع', icon: Truck } as const;
 const MENU: NavItem[] = factoryOnly ? [MFG_NAV, DELIVERIES_NAV] : serverEdition ? NAV.flatMap((n): NavItem[] => (n.to === '/files' ? [TEAM_NAV, n] : n.to === '/orders' ? [n, TICKETS_NAV] : n.to === '/' ? [n, LATE_NAV] : n.to === '/operations' ? [n, MFG_NAV] : n.to === '/ledger' ? [n, ...(can('team') ? [ACTIVITY_NAV] : [])] : [n])) : [...NAV];
 
+/** the factory (المصنع / MRP): its own menu, behind the switch at the top of the side menu */
+const FAC_MENU: NavItem[] = seesFactory() ? [...FAC_NAV] : [];
+const ALL_MENU: NavItem[] = [...MENU, ...FAC_MENU];
+
 export default function Shell({ children }: { children: ReactNode }) {
   useEffect(() => startAccount(), []);   // the signed-in account's name is who did each operation
   useActivityReport();   // server edition: the activity log (when, how long, what was done)
@@ -94,8 +99,11 @@ export default function Shell({ children }: { children: ReactNode }) {
   const setMini = (v: boolean) => { setMiniState(v); try { localStorage.setItem('femini-rail', v ? 'mini' : 'full'); } catch { /* private mode */ } };
   useEffect(() => setMenu(false), [path]);   // a choice in the phone menu closes it
   const routerNav = useRouter();
-  useEffect(() => { if (factoryOnly && path !== '/mfg' && path !== '/deliveries' && path !== '/settings') void routerNav.navigate({ to: '/mfg' as never }); }, [path, routerNav]);   // the factory sees only its page (and its own account in Settings)
-  const current = MENU.find((n) => (n.to === '/' ? path === '/' : path.startsWith(n.to)));
+  useEffect(() => { if (factoryOnly && path !== '/mfg' && path !== '/deliveries' && path !== '/settings' && !(FAC_MENU.length && path.startsWith('/factory'))) void routerNav.navigate({ to: '/mfg' as never }); }, [path, routerNav]);   // the factory sees only its page (and its own account in Settings)
+  // the side menu shows one part at a time: the warehouse (المخزن) or the factory (المصنع)
+  const inFactory = FAC_MENU.length > 0 && path.startsWith('/factory');
+  const shown = inFactory ? FAC_MENU : MENU;
+  const current = [...FAC_MENU].reverse().find((n) => path === n.to || path.startsWith(`${n.to}/`)) ?? MENU.find((n) => (n.to === '/' ? path === '/' : path.startsWith(n.to)));
   const router = useRouter();
   // Like the original app (all views ready in one page): preload every section's code once the app is idle,
   // so the first click on a section never waits for its files to download.
@@ -103,7 +111,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     let i = 0;
     let stop = false;
     const next = () => {
-      const item = MENU[i++];
+      const item = ALL_MENU[i++];
       if (!item || stop) return;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       router.preloadRoute({ to: item.to as any }).catch(() => {}).finally(() => whenIdle(next));
@@ -142,10 +150,21 @@ export default function Shell({ children }: { children: ReactNode }) {
           </div>
           <button type="button" className="rounded-lg p-1.5 text-rail-mute hover:bg-lav md:hidden" onClick={() => setMenu(false)} aria-label="اقفل القائمة"><X className="size-5" /></button>
         </div>
-        <span className={`mb-1 px-3 text-[11px] font-semibold tracking-wide text-rail-mute ${mini ? 'md:hidden' : ''}`}>القائمة</span>
-        {MENU.filter((n) => n.to !== '/settings').map(({ to, label, icon: Icon }) => (
+        {FAC_MENU.length > 0 && (
+          <div role="tablist" aria-label="الجزء" className={`mb-3 grid grid-cols-2 gap-1 rounded-xl border border-line bg-surface p-1 ${mini ? 'md:grid-cols-1' : ''}`}>
+            {([[false, factoryOnly ? '/mfg' : '/', 'المخزن', Boxes], [true, '/factory', 'المصنع', Factory]] as const).map(([fac, to, label, Icon]) => (
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              <Link key={label} to={to as any} role="tab" aria-selected={inFactory === fac} title={mini ? label : undefined}
+                className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[13px] font-semibold transition ${inFactory === fac ? 'bg-accent text-on-accent shadow-sm' : 'text-rail-mute hover:bg-lav hover:text-on-rail'}`}>
+                <Icon className="size-4 shrink-0" strokeWidth={1.8} /><span className={mini ? 'md:sr-only' : ''}>{label}</span>
+              </Link>
+            ))}
+          </div>
+        )}
+        <span className={`mb-1 px-3 text-[11px] font-semibold tracking-wide text-rail-mute ${mini ? 'md:hidden' : ''}`}>{inFactory ? 'المصنع' : 'القائمة'}</span>
+        {shown.filter((n) => n.to !== '/settings').map(({ to, label, icon: Icon }) => (
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          <Link key={to} to={to as any} preload="intent" activeOptions={{ exact: to === '/' }} title={mini ? label : undefined}
+          <Link key={to} to={to as any} preload="intent" activeOptions={{ exact: to === '/' || to === '/factory' }} title={mini ? label : undefined}
             className="group relative flex flex-row items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-rail-mute transition hover:bg-lav hover:text-on-rail data-[status=active]:bg-accent-soft data-[status=active]:text-accent">
             <Icon className="size-[18px] shrink-0" strokeWidth={1.8} />
             <span className={mini ? 'md:sr-only' : ''}>{label}</span>
@@ -178,7 +197,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             </button>
             <Notifications />
           </div>
-          <CommandPalette items={MENU.map((n) => ({ to: n.to, label: n.label }))} />
+          <CommandPalette items={ALL_MENU.map((n) => ({ to: n.to, label: n.to.startsWith('/factory') ? `المصنع › ${n.label}` : n.label }))} />
         </header>
         <main className="mx-auto max-w-[1320px] px-4 pt-6 pb-12 md:px-8 md:pb-14 print:max-w-none print:p-0">{children}</main>
       </div>

@@ -98,6 +98,8 @@ export interface Snapshot {
   costs: Record<string, { cost: number; price: number }>;
   /** server edition: every day up to this date is closed */
   lock?: string | null;
+  /** the factory (المصنع / MRP): clients, models, materials, work orders, payments: domain/factory.ts */
+  fac: import('./factory').FacState;
 }
 
 /** A customer return waiting for approval (in its draft's hdr.review): who sent it, and the notes both ways. */

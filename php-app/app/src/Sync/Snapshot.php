@@ -56,12 +56,22 @@ final class Snapshot
             'mkpost'   => $live($data['coll']['mkpost']),
             'mfg'      => $live($data['coll']['mfg'] ?? []),
             'fdel'     => $live($data['coll']['fdel'] ?? []),
+            'fcl'      => $live($data['coll']['f_clients'] ?? []),
+            'fmd'      => $live($data['coll']['f_models'] ?? []),
+            'fmt'      => $live($data['coll']['f_mats'] ?? []),
+            'fmv'      => $live($data['coll']['f_mmoves'] ?? []),
+            'fjb'      => $live($data['coll']['f_jobs'] ?? []),
+            'fpy'      => $live($data['coll']['f_pay'] ?? []),
+            'fst'      => (object)$meta('f_st', []),
             'audit'    => array_slice($data['audit'], -300),
             'roles'    => self::rolesForApp($user),
             'users'    => self::usersForApp($user),
             'cur'      => $user['id'],
             'actor'    => $user['name'],
         ];
+        if (!Permissions::isAdmin($user)) {   // the factory is the admin's alone: others do not even get its (empty) keys
+            unset($state['fcl'], $state['fmd'], $state['fmt'], $state['fmv'], $state['fjb'], $state['fpy'], $state['fst']);
+        }
         if ($state['cat'] === null) {
             unset($state['cat']);   // the app builds its default catalog when it is missing
         }

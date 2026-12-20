@@ -62,5 +62,5 @@ export function useActivityReport() {
     send();
     return () => { clearInterval(tick); clearInterval(report); document.removeEventListener('visibilitychange', hide); ['pointerdown', 'keydown', 'scroll', 'touchstart'].forEach((e) => removeEventListener(e, touch)); state.started = false; };
   }, []);
-  useEffect(() => { if (serverEdition) logActivity('page', decodeURIComponent(path)); }, [path]);
+  useEffect(() => { if (serverEdition && !path.startsWith('/factory')) logActivity('page', decodeURIComponent(path)); }, [path]);   // the factory is the admin's alone: never in the activity log others read
 }
