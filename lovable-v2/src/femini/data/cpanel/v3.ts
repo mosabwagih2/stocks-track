@@ -17,6 +17,7 @@ import type { Settlement } from '@/femini/domain/settle';
 import type { MkPost, Recipe } from '@/femini/domain/market';
 import type { MfgOrder } from '@/femini/domain/mfg';
 import type { FactoryDelivery } from '@/femini/domain/delivery';
+import type { FacState } from '@/femini/domain/factory';
 import { cairoDay } from '@/femini/domain/dates';
 import type { State } from '../memory';
 
@@ -30,7 +31,12 @@ export const COLLS = {
   archDocs: (r: Row) => String(r.d?.id), oldOrd: (r: Row) => String(r.ref), holds: (r: Row) => String(r.no),
   settles: (r: Row) => String(r.id), mkrec: (r: Row) => String(r.id), mkpost: (r: Row) => String(r.id),
   mfg: (r: Row) => String(r.id), fdel: (r: Row) => String(r.id),
+  // the factory (المصنع / MRP): domain/factory.ts, one collection per list
+  f_clients: (r: Row) => String(r.id), f_models: (r: Row) => String(r.id), f_mats: (r: Row) => String(r.id),
+  f_mmoves: (r: Row) => String(r.id), f_jobs: (r: Row) => String(r.id), f_pay: (r: Row) => String(r.id),
 } as const;
+/** the factory's lists: app field → server collection */
+const FAC_COLLS = [['clients', 'f_clients'], ['models', 'f_models'], ['mats', 'f_mats'], ['moves', 'f_mmoves'], ['jobs', 'f_jobs'], ['pays', 'f_pay']] as const;
 export type Coll = keyof typeof COLLS;
 
 export interface ServerFile { id: number; kind: string; ownerType: string; ownerId: string; name: string; mime: string; size: number; hasThumb: boolean; uploadedAt: string; key?: string }
@@ -70,11 +76,12 @@ export function mirrorFromBoot(b: Boot): Mirror {
   const lists: Record<Coll, unknown[]> = {
     docs: s.docs ?? [], orders: s.orders ?? [], pickups: s.pickups ?? [], sup_items: s.sup?.items ?? [], sup_log: s.sup?.log ?? [], closes: s.closes ?? [],
     shops: s.shops ?? [], emps: s.emps ?? [], archPk: s.archPk ?? [], archDocs: s.archDocs ?? [], oldOrd: s.oldOrd ?? [], holds: s.holds ?? [], settles: s.settles ?? [], mkrec: s.mkrec ?? [], mkpost: s.mkpost ?? [], mfg: s.mfg ?? [], fdel: s.fdel ?? [],
+    f_clients: s.fcl ?? [], f_models: s.fmd ?? [], f_mats: s.fmt ?? [], f_mmoves: s.fmv ?? [], f_jobs: s.fjb ?? [], f_pay: s.fpy ?? [],
   };
   for (const c of Object.keys(COLLS) as Coll[]) for (const r of lists[c]) m.rows[c].set(COLLS[c](r as Row), r as Row);
   for (const mv of s.moves ?? []) { m.moves.push(mv); m.moveIds.add(mv.id); }
   m.moves.sort((a, b) => a.id - b.id);
-  const meta: Record<string, unknown> = { mid: s.mid, did: s.did, seq: s.seq, sup_eid: s.sup?.eid, bk: s.bk, st: s.st, costs: s.costs, alias: s.alias, img: s.img, cat: s.cat, lock: s.lock };
+  const meta: Record<string, unknown> = { mid: s.mid, did: s.did, seq: s.seq, sup_eid: s.sup?.eid, bk: s.bk, st: s.st, costs: s.costs, alias: s.alias, img: s.img, cat: s.cat, lock: s.lock, f_st: s.fst };
   for (const [k, v] of Object.entries(meta)) if (v !== undefined) m.meta[k] = v;
   m.rev = b.rev ?? 0; m.files = b.files ?? [];
   return m;
@@ -270,6 +277,7 @@ export function toLovable(m: Mirror): State {
     mkposts: rows<MkPost>('mkpost').map((x) => structuredClone(x)),
     mfg: rows<MfgOrder>('mfg').map((x) => structuredClone(x)),
     fdel: rows<FactoryDelivery>('fdel').map((x) => structuredClone(x)),
+    fac: { ...(Object.fromEntries(FAC_COLLS.map(([k, c]) => [k, rows<Row>(c).map((x) => structuredClone(x))])) as Omit<FacState, 'st'>), st: meta.f_st && typeof meta.f_st === 'object' && !Array.isArray(meta.f_st) ? structuredClone(meta.f_st) : {} },
     lock: typeof meta.lock === 'string' ? meta.lock : '',
     did: Number(meta.did) || 1,
   };
@@ -317,6 +325,7 @@ export function toPush(S: State, m: Mirror, actor: string, now = Date.now()): Pu
   sync('mkpost', S.mkposts ?? [], (x) => x.id, (x) => structuredClone(x));
   sync('mfg', S.mfg ?? [], (x) => x.id, (x) => structuredClone(x));
   sync('fdel', S.fdel ?? [], (x) => x.id, (x) => structuredClone(x));
+  for (const [k, c] of FAC_COLLS) sync(c, (S.fac?.[k] ?? []) as { id: string }[], (x) => x.id, (x) => structuredClone(x));
   sync('archPk', S.archivedPickups ?? [], (a) => a.pickup.id, (a, orig) => ({ ...(orig ?? (a.by ? { by: a.by, at: a.at } : {})), p: pickupV(a.pickup, orig?.p), orders: a.orders.map((o) => orderV(o, (orig?.orders ?? []).find((x: Row) => x.ref === o.ref))) }));
   sync('archDocs', S.archivedDrafts ?? [], (d) => d.id, (d, orig) => (orig ?? { d: m.rows.docs.get(d.id) ?? draftV(d, undefined, { actor, now }), at: now, by: actor }), (r) => isOwnedArchDoc(r as Row));
   let cn = Math.max(0, ...[...m.rows.closes.keys()].map((k) => Number(String(k).replace(/\D/g, '')) || 0));
@@ -335,6 +344,7 @@ export function toPush(S: State, m: Mirror, actor: string, now = Date.now()): Pu
     lock: S.lock ?? '',
     ...(S.lastBackup ? { bk: Date.parse(S.lastBackup) } : {}),
     // the settings object keeps its other keys; only the planning days change here
+    ...(S.fac && Object.keys(S.fac.st ?? {}).length ? { f_st: structuredClone(S.fac.st) } : {}),
     ...(S.plan || S.levels ? { st: { ...(meta.st ?? {}), ...(S.plan ? { cover: S.plan.cover, target: S.plan.target } : {}), ...(S.levels ? { lv: { ...S.levels } } : {}) } } : {}),
   };
   for (const [k, v] of Object.entries(want)) {
@@ -348,6 +358,7 @@ export function toPush(S: State, m: Mirror, actor: string, now = Date.now()): Pu
     if (k === 'seq' && same(cur ?? {}, v)) continue;
     if (k === 'cat' && cur !== undefined && same(cur, v)) continue;
     if (k === 'st' && same(cur ?? {}, v)) continue;
+    if (k === 'f_st' && same(cur ?? {}, v)) continue;
     if (k === 'cat' && cur === undefined && same(catL(undefined), S.cat)) continue;
     if (!same(cur, v)) push.meta[k] = v;
   }
@@ -377,5 +388,6 @@ export function stateFromPull(p: Pulled): Row {
     pickups: live('pickups'), orders: live('orders'), emps: live('emps'), sup: { log: live('sup_log'), items: live('sup_items'), eid: mv('sup_eid') },
     st: mv('st') ?? {}, costs: mv('costs') ?? {}, alias: mv('alias') ?? {}, img: mv('img') ?? {}, cat: mv('cat'), lock: mv('lock') ?? '', bk: mv('bk'),
     shops: live('shops'), closes: live('closes'), archPk: live('archPk'), archDocs: live('archDocs'), oldOrd: live('oldOrd'), holds: live('holds'), settles: live('settles'), mkrec: live('mkrec'), mkpost: live('mkpost'), mfg: live('mfg'), fdel: live('fdel'),
+    fcl: live('f_clients'), fmd: live('f_models'), fmt: live('f_mats'), fmv: live('f_mmoves'), fjb: live('f_jobs'), fpy: live('f_pay'), fst: mv('f_st') ?? {},
   };
 }

@@ -78,6 +78,8 @@ export interface Repo {
   /** free-size models: a free-size variant gets a code the server can move (while unused), and open orders' sized lines of
    * that model + colour go on it */
   fixFreeSize(i: { catalog: boolean; orders: boolean }): Promise<{ renamed: number; orders: number }>;
+  /** the factory (المصنع / MRP): one command on its state (domain/factory.ts applyFac); returns the id it made, if any */
+  factory(cmd: import('@/femini/domain/factory').FacCmd): Promise<string | undefined>;
   /** the day's production order, made by the system (or made again while the factory has not started it) */
   saveMfg(o: import('@/femini/domain/mfg').MfgOrder): Promise<'new' | 'remade'>;
   /** the factory's state of a production order (started / closed) */

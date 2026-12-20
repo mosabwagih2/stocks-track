@@ -642,6 +642,49 @@ $mfgRows = array_values(array_filter($snapF['coll']['mfg'] ?? [], static fn($r) 
 ok('the factory reads it back as it saved it', $s === 200 && ($mfgRows[0]['row']['status'] ?? '') === 'working', $snapF['coll']['mfg'] ?? null);
 ok('the notice of the day\'s order goes to the factory once', \Femini\Ops\Tick::mfgNotice($mfgDay) >= 1 && \Femini\Ops\Tick::mfgNotice($mfgDay) === 0);
 
+// ================= the factory (المصنع / MRP): the admin's alone; to anyone else it does not exist. Ledgers written once.
+$fx = static fn(Client $c, array $coll, array $meta = []) => $c->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => $coll] + ($meta ? ['meta' => $meta] : []));
+[$s, $j] = $fx($admin, ['f_clients' => ['up' => [['id' => 'c1', 'name' => 'كرو سبورت', 'phone' => '', 'note' => '', 'own' => false, 'arch' => false]]]]);
+ok('the admin adds a factory client', $s === 200, $j);
+foreach (['factory' => $factory, 'warehouse supervisor' => $sup] as $who => $c) {
+    [$s, $j] = $fx($c, ['f_clients' => ['up' => [['id' => 'c2', 'name' => 'تاني', 'phone' => '', 'note' => '', 'own' => false, 'arch' => false]]]]);
+    ok("the $who cannot write to it (403), and the answer names nothing", $s === 403 && !str_contains(json_encode($j, JSON_UNESCAPED_UNICODE), 'مصنع') && !str_contains(json_encode($j), 'f_'), $j);
+    [$s, $j] = $fx($c, ['f_clients' => ['gone' => ['c1']]]);
+    ok("the $who cannot remove its rows (403, not the factory's message)", $s === 403 && !str_contains(json_encode($j, JSON_UNESCAPED_UNICODE), 'مصنع'), $j);
+    [$s, $j] = $fx($c, [], ['f_st' => ['workers' => 1]]);
+    ok("the $who cannot write its settings (403)", $s === 403, $j);
+}
+$fmv = ['id' => 'v1', 'date' => date('Y-m-d'), 'mt' => 'x1', 'q' => 50, 'k' => 'rcv', 'jb' => '', 'note' => '', 'by' => 'المدير', 't' => gmdate('c')];
+[$s, $j] = $fx($admin, ['f_mmoves' => ['up' => [$fmv]]]);
+ok('a material move under its own name is written', $s === 200, $j);
+[$s, $j] = $fx($admin, ['f_mmoves' => ['up' => [['q' => 500] + $fmv]]]);
+ok('and is never changed after (409 immutable)', $s === 409 && $j['error'] === 'immutable', $j);
+[$s, $j] = $fx($admin, ['f_mmoves' => ['up' => [['id' => 'v2', 'by' => 'المصنع'] + $fmv]]]);
+ok('a material move in someone else\'s name is refused (403 forged_actor)', $s === 403 && $j['error'] === 'forged_actor', $j);
+$fpy = ['id' => 'p1', 'cl' => 'c1', 'date' => date('Y-m-d'), 'amt' => 5000, 'k' => 'pay', 'note' => '', 'by' => 'المدير', 't' => gmdate('c'), 'arch' => false];
+[$s, $j] = $fx($admin, ['f_pay' => ['up' => [$fpy]]]);
+ok('the admin records a payment', $s === 200, $j);
+[$s, $j] = $fx($admin, ['f_pay' => ['up' => [['arch' => true] + $fpy]]]);
+ok('a payment may be archived', $s === 200, $j);
+[$s, $j] = $fx($admin, ['f_pay' => ['up' => [['amt' => 1, 'arch' => true] + $fpy]]]);
+ok('but its amount never changes (409 immutable)', $s === 409 && $j['error'] === 'immutable', $j);
+[$s, $j] = $fx($admin, ['f_clients' => ['gone' => ['c1']]]);
+ok('the factory\'s rows are never removed, even by the admin (409)', $s === 409 && $j['error'] === 'immutable', $j);
+[$s, $j] = $fx($admin, [], ['f_st' => ['workers' => 12, 'hours' => 8, 'eff' => 75, 'minCost' => 1.5, 'overhead' => 15, 'days' => 6]]);
+ok('the admin saves the hall settings', $s === 200, $j);
+[$s, $snapA] = $admin->call('GET', '/api/sync/pull?since=0');
+ok('the admin reads its rows back', $s === 200 && count(array_filter($snapA['coll']['f_clients'] ?? [], static fn($r) => !$r['gone'])) === 1 && count($snapA['coll']['f_mmoves'] ?? []) === 1 && isset($snapA['meta']['f_st']), array_keys($snapA['coll']));
+foreach (['factory' => $factory, 'warehouse supervisor' => $sup, 'packer' => $packer] as $who => $c) {
+    [$s, $snapX] = $c->call('GET', '/api/sync/pull?since=0');
+    $leak = array_values(array_filter(array_merge(array_keys($snapX['coll'] ?? []), array_keys($snapX['meta'] ?? [])), static fn($k) => str_starts_with((string)$k, 'f_')));
+    ok("the $who's pull has nothing of it, not even the names", $s === 200 && $leak === [] && !str_contains(json_encode($snapX, JSON_UNESCAPED_UNICODE), 'كرو سبورت'), $leak);
+}
+$boot = \Femini\Sync\Snapshot::build(['id' => 'x', 'name' => 'x', 'role' => 'admin', 'perms' => ['*']])['state'];
+ok('the admin\'s page boots with the factory (fcl, fmv, fpy, fst)', count($boot['fcl'] ?? []) === 1 && count($boot['fmv'] ?? []) === 1 && count($boot['fpy'] ?? []) === 1 && (($boot['fst']->workers ?? null) === 12), array_intersect_key($boot, array_flip(['fcl', 'fst'])));
+$bootM = \Femini\Sync\Snapshot::build(['id' => 'y', 'name' => 'y', 'role' => 'manager', 'perms' => \Femini\Auth\Permissions::DEFAULT_ROLES['manager']['perms']])['state'];
+ok('the manager\'s page boot has no factory key at all', array_values(array_intersect(array_keys($bootM), ['fcl', 'fmd', 'fmt', 'fmv', 'fjb', 'fpy', 'fst'])) === [], array_keys($bootM));
+ok('no role can be given a factory permission', !array_intersect(array_keys(\Femini\Auth\Permissions::ALL), ['mrp', 'mrpmoney']));
+
 // ================= collections and the day close: the admin's alone (the sheets, their originals, and the right to upload one)
 $stl = ['id' => 'STL-T1', 'date' => $mfgDay, 'source' => 'test', 'by' => 'المدير', 'rows' => [], 'totals' => ['due' => 0]];
 [$s, $j] = $sup->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['settles' => ['up' => [$stl]]]]);
@@ -954,6 +997,9 @@ ok('the parts are checked as one backup', $s === 200 && ($j['summary']['moves'] 
 ok('and restored from the same upload', $s === 200 && str_starts_with((string)($j['safety'] ?? ''), 'before-') && (int)Database::value('SELECT COUNT(*) FROM moves') === $movesBefore, $j);
 $fdStatus = static fn(string $k) => json_decode((string)Database::value("SELECT payload FROM coll_rows WHERE coll = 'fdel' AND k = ? AND gone = 0", [$k]), true)['status'] ?? null;
 ok('a received delivery and a draft come back as they were', $fdStatus('FD-RST-1') === 'full' && $fdStatus('FD-RST-2') === 'draft', [$fdStatus('FD-RST-1'), $fdStatus('FD-RST-2')]);
+$facN = static fn(string $c) => (int)Database::value('SELECT COUNT(*) FROM coll_rows WHERE coll = ? AND gone = 0', [$c]);
+$facSt = json_decode((string)Database::value("SELECT v FROM meta WHERE k = 'f_st'"), true);
+ok('the factory comes back with the backup (clients, ledger, payments, settings)', $facN('f_clients') === 1 && $facN('f_mmoves') === 1 && $facN('f_pay') === 1 && ($facSt['workers'] ?? null) === 12, [$facN('f_clients'), $facN('f_mmoves'), $facN('f_pay'), $facSt]);
 [$s, $j] = $admin->call('POST', '/api/admin/restore', null, ['upload' => $tok, 'n' => (string)$nParts, 'mode' => 'check']);
 ok('the parts are removed after the restore', $s === 422 && ($j['error'] ?? '') === 'no_file', $j);
 array_map('unlink', glob("$partsDir/*") ?: []); @rmdir($partsDir);

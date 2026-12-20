@@ -438,10 +438,26 @@ final class Rules
 
     public function checkRows(string $coll, array $row, ?array $old = null): void
     {
-        if (in_array($coll, ['sup_log', 'closes'], true)) {
+        if (in_array($coll, ['sup_log', 'closes', 'f_mmoves', 'f_pay'], true)) {
             $this->checkActorField($row['by'] ?? null, $old['by'] ?? null);
         }
         switch ($coll) {
+            // the factory (المصنع / MRP) is the admin's alone; the materials' ledger and the payments are written once (a
+            // payment may be archived). Mirrored in lovable-v2 fake-server.ts.
+            case 'f_clients':
+            case 'f_models':
+            case 'f_mats':
+            case 'f_jobs':
+                $this->needAdmin();
+                break;
+            case 'f_mmoves':
+                $this->needAdmin();
+                $this->checkWrittenOnce($coll, $row, $old, []);
+                break;
+            case 'f_pay':
+                $this->needAdmin();
+                $this->checkWrittenOnce($coll, $row, $old, ['arch']);
+                break;
             case 'sup_items':
                 $this->need('supplies');
                 break;
@@ -495,6 +511,28 @@ final class Rules
                 break;
             default: // emps, archDocs: any signed-in user
                 break;
+        }
+    }
+
+    /** The factory: to anyone but the admin it does not exist, so the answer names nothing. */
+    private function needAdmin(): void
+    {
+        if (!Permissions::isAdmin($this->user)) {
+            throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بالإجراء ده.');
+        }
+    }
+
+    /** A ledger row of the factory: a later push may not change it, except the fields in $mutable. */
+    private function checkWrittenOnce(string $coll, array $row, ?array $old, array $mutable): void
+    {
+        if ($old === null) {
+            return;
+        }
+        foreach ($mutable as $f) {
+            unset($row[$f], $old[$f]);
+        }
+        if (Collections::encode(self::sortKeys($row)) !== Collections::encode(self::sortKeys($old))) {
+            throw new HttpError(409, 'immutable', 'الحركة دي اتسجلت ومينفعش تتعدّل. سجّل حركة تصحيح.', ['coll' => $coll]);
         }
     }
 

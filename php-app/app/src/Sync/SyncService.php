@@ -150,7 +150,11 @@ final class SyncService
         }
         // Unit costs and prices are only for roles that may see money (or edit the settings): the browser hiding them is not enough.
         $seeMoney = Permissions::can($this->user, 'money');   // the settings alone never show money (supply prices)
+        $admin = Permissions::isAdmin($this->user);
         foreach (array_keys(Collections::ROWS) as $name) {
+            if (Collections::isFactory($name) && !$admin) {   // the factory is the admin's alone: others never learn it exists
+                continue;
+            }
             if ($name === 'settles' && !Permissions::isAdmin($this->user)) {   // collections and the day close are the admin's alone
                 $out['coll'][$name] = [];
                 continue;
@@ -162,7 +166,7 @@ final class SyncService
             $out['coll'][$name] = $rows;
         }
         foreach (Database::all('SELECT k, v, rev FROM meta WHERE rev > ?', [$since]) as $r) {
-            if ($r['k'] === 'costs' && !$seeMoney) {
+            if (($r['k'] === 'costs' && !$seeMoney) || (Collections::isFactory($r['k']) && !$admin)) {
                 continue;
             }
             $out['meta'][$r['k']] = ['v' => json_decode($r['v']), 'rev' => (int)$r['rev']];
@@ -427,6 +431,12 @@ final class SyncService
             } elseif ($name === 'pickups') {
                 $rules->checkPickup();
             } else {
+                if (Collections::isFactory($name)) {   // the factory's rows are archived, never removed (the admin's alone)
+                    if (!Permissions::isAdmin($this->user)) {
+                        throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بالإجراء ده.');
+                    }
+                    throw new HttpError(409, 'immutable', 'بيانات المصنع مبتتمسحش، بتتأرشف.', ['coll' => $name]);
+                }
                 $rules->checkRows($name, is_array($old) ? $old : [], $old);
             }
             $this->markGone($name, $key, $ctx->rev);
