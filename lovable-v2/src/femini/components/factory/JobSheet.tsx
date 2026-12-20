@@ -4,23 +4,24 @@
  * warehouse), its log. And the form of a new order.
  */
 import { useMemo, useState } from 'react';
-import { Ban, Check, PackageCheck, Plus, Scissors, Send, Shirt, Sparkles } from 'lucide-react';
-import { Alert, Button, Field, Pill, Sheet, Tabs, TableWrap, td, th } from '@/femini/components/ui';
+import { Ban, Check, PackageCheck, Printer, Send } from 'lucide-react';
+import { Alert, Button, Field, Pill, Seg, Sheet, Tabs, TableWrap, td, th } from '@/femini/components/ui';
 import { cn } from '@/femini/cn';
 import { repo } from '@/femini/data';
 import { useAct } from '@/femini/hooks/data';
 import { seesFactoryMoney, runsFactory } from '@/femini/access';
 import { can } from '@/femini/data/cpanel/ops';
 import { serverEdition } from '@/femini/data';
-import { dlvQty, FAC_STAGES, jobAxes, jobNeeds, jobNo, jobQty, matBalance, remainCells, splitCell, stageIdx, type FacJob, type FacStage, type FacState } from '@/femini/domain/factory';
+import { dlvCells, dlvQty, FAC_STAGES, jobAxes, jobCost, jobNeeds, jobNo, jobQty, matBalance, PROD_STEPS, remainCells, splitCell, stageIdx, stepCells, stepRoom, type FacJob, type FacStage, type FacState, type ProdStep } from '@/femini/domain/factory';
+import { printJob } from './print';
 import type { Derived } from '@/femini/hooks/data';
 import { Bar, clientName, GridTable, JobNo, KIND_AR, matOf, modelLabel, modelOf, money, qtyFmt, StagePill, useFacRun } from './kit';
 
-type Tab = 'work' | 'mats' | 'dlv' | 'log';
+type Tab = 'work' | 'prod' | 'mats' | 'cost' | 'dlv' | 'log';
 
 export function JobSheet({ f, d, id, onClose }: { f: FacState; d: Derived; id: string; onClose: () => void }) {
   const j = f.jobs.find((x) => x.id === id);
-  const [tab, setTab] = useState<Tab>('work');
+  const [tab, setTab] = useState<Tab>('prod');
   if (!j) return null;
   const m = modelOf(f, j.md); const total = jobQty(j); const open = !j.cx && !j.arch && j.st !== 'done'; const edit = open && runsFactory();
   return (
@@ -32,11 +33,18 @@ export function JobSheet({ f, d, id, onClose }: { f: FacState; d: Derived; id: s
           <Info label="الكمية" value={<span className="num">{total} قطعة</span>} />
           <Info label="تسليم العميل" value={<span className={cn('num', j.due && j.due < d.today && open && 'text-crit')}>{j.due || '—'}</span>} />
         </div>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" onClick={() => printJob(f, j, 'card')}><Printer className="size-4" /> كارت الشغل</Button>
+          <Button size="sm" onClick={() => printJob(f, j, 'cut')}><Printer className="size-4" /> تذكرة القص</Button>
+          {j.mfg && <Pill tone="info">من أوردر المخزن {j.mfg.slice(4)}</Pill>}
+        </div>
         {j.cx && <Alert tone="crit">اتلغى يوم {j.cx.date} ({j.cx.by}){j.cx.reason ? `: ${j.cx.reason}` : ''}</Alert>}
         <Stepper j={j} edit={edit} />
-        <Tabs value={tab} onChange={setTab} tabs={[['work', 'الإنتاج'], ['mats', 'الخامات'], ['dlv', `التسليم (${dlvQty(j)}/${total})`], ['log', 'السجل']]} />
+        <Tabs value={tab} onChange={setTab} tabs={[['prod', 'الإنتاج'], ['work', 'الأمر'], ['mats', 'الخامات'], ...(seesFactoryMoney() ? [['cost', 'التكلفة الفعلية'] as [Tab, string]] : []), ['dlv', `التسليم (${dlvQty(j)}/${total})`], ['log', 'السجل']]} />
+        {tab === 'prod' && <ProdTab f={f} d={d} j={j} edit={edit} />}
         {tab === 'work' && <WorkTab f={f} j={j} edit={edit} />}
         {tab === 'mats' && <MatsTab f={f} j={j} edit={edit} />}
+        {tab === 'cost' && seesFactoryMoney() && <CostTab f={f} j={j} />}
         {tab === 'dlv' && <DlvTab f={f} d={d} j={j} />}
         {tab === 'log' && (
           <ul className="grid gap-2 text-sm">
@@ -74,19 +82,13 @@ function Stepper({ j, edit }: { j: FacJob; edit: boolean }) {
 }
 
 function WorkTab({ f, j, edit }: { f: FacState; j: FacJob; edit: boolean }) {
-  const run = useFacRun(); const total = jobQty(j); const m = modelOf(f, j.md);
+  const run = useFacRun(); const m = modelOf(f, j.md);
   const { colors, sizes } = jobAxes(j, m);
   const [due, setDue] = useState(j.due); const [price, setPrice] = useState(String(j.price)); const [note, setNote] = useState(j.note);
   const [grid, setGrid] = useState<Record<string, number> | null>(null);
-  const counters: { f: 'cut' | 'sewn' | 'fin'; label: string; icon: typeof Scissors; v: number }[] = [
-    { f: 'cut', label: 'اتقص', icon: Scissors, v: j.cut }, { f: 'sewn', label: 'اتخيط', icon: Shirt, v: j.sewn }, { f: 'fin', label: 'اتشطب واتغلف', icon: Sparkles, v: j.fin },
-  ];
   const changed = due !== j.due || note !== j.note || (seesFactoryMoney() && Number(price) !== j.price);
   return (
     <div className="grid gap-4">
-      <div className="grid gap-3 sm:grid-cols-3">
-        {counters.map((c) => <Counter key={c.f} {...c} total={total} edit={edit} onAdd={(q) => run({ k: 'prod', id: j.id, f: c.f, q }, `${jobNo(j)}: ${c.label} ${q > 0 ? '+' : ''}${q}`)} />)}
-      </div>
       <div className="grid gap-2">
         <div className="flex items-center gap-2"><b className="text-sm">الكميات (لون × مقاس)</b>{edit && stageIdx(j.st) < stageIdx('cut') && !j.dlv.length && (grid ? <><Button size="sm" variant="primary" className="ms-auto" onClick={async () => { if (await run({ k: 'jobEdit', id: j.id, grid }, 'اتعدلت الكميات')) setGrid(null); }}>احفظ الكميات</Button><Button size="sm" variant="ghost" onClick={() => setGrid(null)}>إلغاء</Button></> : <Button size="sm" variant="ghost" className="ms-auto" onClick={() => setGrid({ ...j.grid })}>عدّل الكميات</Button>)}</div>
         <GridTable colors={colors} sizes={sizes} value={grid ?? j.grid} onChange={grid ? setGrid : undefined} />
@@ -107,23 +109,123 @@ function WorkTab({ f, j, edit }: { f: FacState; j: FacJob; edit: boolean }) {
   );
 }
 
-function Counter({ label, icon: Icon, v, total, edit, onAdd }: { label: string; icon: typeof Scissors; v: number; total: number; edit: boolean; onAdd: (q: number) => Promise<unknown> }) {
-  const [q, setQ] = useState('');
-  const add = async (sign: 1 | -1) => { const n = Math.floor(Number(q)); if (!n) return; if (await onAdd(sign * n)) setQ(''); };
+/**
+ * الإنتاج: where every colour × size stands (ordered, cut, sewn, finished, delivered), the day's entry of a step (a correction
+ * subtracts), and every entry so far.
+ */
+function ProdTab({ f, d, j, edit }: { f: FacState; d: Derived; j: FacJob; edit: boolean }) {
+  const run = useFacRun(); const m = modelOf(f, j.md); const ax = jobAxes(j, m);
+  // only the order's colours and sizes: an entry never goes to a cell the order does not have
+  const keys = Object.keys(j.grid).map(splitCell);
+  const colors = ax.colors.filter((c) => keys.some(([x]) => x === c)); const sizes = ax.sizes.filter((z) => keys.some(([, y]) => y === z));
+  const [s, setS] = useState<ProdStep>(j.cut === 0 ? 'cut' : j.sewn < j.cut ? 'sew' : 'fin');
+  const [grid, setGrid] = useState<Record<string, number>>({}); const [date, setDate] = useState(d.today); const [note, setNote] = useState(''); const [fix, setFix] = useState(false);
+  const cut = stepCells(j, 'cut'), sew = stepCells(j, 'sew'), fin = stepCells(j, 'fin'), dlv = dlvCells(j);
+  const room = stepRoom(j, s);
+  const cutLeft = Object.fromEntries(Object.entries(j.grid).map(([k, q]) => [k, Math.max(0, q - (cut[k] ?? 0))]));
+  // cutting may go a little over the order (no limit); sewing and finishing come out of the step before; a correction out of the step itself
+  const max = fix ? (s === 'cut' ? cut : s === 'sew' ? sew : fin) : room ?? undefined;
+  const fill = fix ? null : room ?? (s === 'cut' ? cutLeft : null);
+  const step = PROD_STEPS.find((x) => x.key === s)!; const q = Object.values(grid).reduce((a, n) => a + n, 0);
+  const save = async () => {
+    const g = fix ? Object.fromEntries(Object.entries(grid).map(([k, n]) => [k, -n])) : grid;
+    if (await run({ k: 'output', id: j.id, s, grid: g, date, note }, `${jobNo(j)}: ${step.label} ${fix ? '−' : '+'}${q}`)) { setGrid({}); setNote(''); setFix(false); }
+  };
+  const rows = Object.keys(j.grid).sort((a, b) => colors.indexOf(splitCell(a)[0]) - colors.indexOf(splitCell(b)[0]) || sizes.indexOf(splitCell(a)[1]) - sizes.indexOf(splitCell(b)[1]));
+  const cell = (n: number, of: number) => <td className={cn(td, 'text-center font-mono tabular-nums', !n ? 'text-muted' : n >= of ? 'text-good' : '')}>{n || '·'}</td>;
+  const total = jobQty(j);
   return (
-    <div className="rounded-xl border border-line bg-surface p-3">
-      <div className="flex items-center gap-2 text-sm text-muted"><Icon className="size-4" />{label}</div>
-      <div className="mt-1 flex items-baseline gap-1"><b className="num font-display text-2xl">{v}</b><span className="num text-sm text-muted">/ {total}</span></div>
-      <Bar value={v} total={total} tone={v >= total ? 'good' : 'accent'} className="mt-2" />
+    <div className="grid gap-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {[['القص', j.cut], ['الخياطة', j.sewn], ['التشطيب', j.fin], ['التسليم', dlvQty(j)]].map(([l, v]) => (
+          <div key={l as string} className="rounded-xl border border-line bg-surface p-2.5"><div className="text-xs text-muted">{l}</div><div className="flex items-baseline gap-1"><b className="num font-display text-xl">{v}</b><span className="num text-xs text-muted">/ {total}</span></div><Bar value={v as number} total={total} tone={(v as number) >= total ? 'good' : 'accent'} className="mt-1.5" /></div>
+        ))}
+      </div>
+      <TableWrap maxHeight="18rem">
+        <table className="w-full border-collapse text-sm">
+          <thead><tr><th className={th}>اللون · المقاس</th><th className={cn(th, 'text-center')}>المطلوب</th><th className={cn(th, 'text-center')}>اتقص</th><th className={cn(th, 'text-center')}>اتخيط</th><th className={cn(th, 'text-center')}>اتشطب</th><th className={cn(th, 'text-center')}>اتسلّم</th></tr></thead>
+          <tbody>{rows.map((k) => { const o = j.grid[k]; return <tr key={k}><td className={cn(td, 'whitespace-nowrap')}>{k.replace('|', ' · ')}</td><td className={cn(td, 'text-center font-mono tabular-nums font-semibold')}>{o}</td>{cell(cut[k] ?? 0, o)}{cell(sew[k] ?? 0, o)}{cell(fin[k] ?? 0, o)}{cell(dlv[k] ?? 0, o)}</tr>; })}</tbody>
+        </table>
+      </TableWrap>
+      {(j.cut || j.sewn || j.fin) > 0 && !(j.prod ?? []).length && <Alert>الأرقام دي اتسجلت قبل التسجيل بالمقاس، فتفاصيل المقاسات بتبدأ من أول تسجيل جديد.</Alert>}
       {edit && (
-        <div className="mt-3 flex gap-1.5">
-          <input type="number" min={1} inputMode="numeric" value={q} onChange={(e) => setQ(e.target.value)} placeholder="العدد" aria-label={`عدد ${label}`} className="w-20 min-w-0 flex-1 text-center" onKeyDown={(e) => { if (e.key === 'Enter') void add(1); }} />
-          <Button size="sm" variant="primary" onClick={() => void add(1)} title="زوّد"><Plus className="size-4" /></Button>
-          <Button size="sm" variant="ghost" onClick={() => void add(-1)} title="صحّح (اطرح)">−</Button>
+        <div className="grid gap-3 rounded-xl border border-line p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <b className="text-sm">سجّل إنتاج</b>
+            <Seg value={s} onChange={(v) => { setS(v); setGrid({}); }} options={PROD_STEPS.map((x) => [x.key, x.label])} label="المرحلة" />
+            <label className="ms-auto flex items-center gap-1.5 text-xs"><input type="checkbox" checked={fix} onChange={(e) => { setFix(e.target.checked); setGrid({}); }} />تصحيح (اطرح من اللي اتسجل)</label>
+          </div>
+          {room && !fix && <p className="text-xs text-muted">الحد لكل خانة: اللي خرج من {PROD_STEPS.find((x) => x.key === (s === 'sew' ? 'cut' : 'sew'))!.label} ولسه ما دخلش {step.label}.</p>}
+          <GridTable colors={colors} sizes={sizes} value={grid} onChange={setGrid} max={max} />
+          <div className="grid gap-3 sm:grid-cols-[auto_1fr_auto]">
+            <Field label="اليوم"><input type="date" value={date} max={d.today} onChange={(e) => setDate(e.target.value)} /></Field>
+            <Field label="ملاحظة"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder={fix ? 'سبب التصحيح…' : 'الخط، الوردية، الماركر…'} /></Field>
+            <div className="flex items-end gap-2">
+              {fill && <Button variant="ghost" onClick={() => setGrid(Object.fromEntries(Object.entries(fill).filter(([, n]) => n > 0)))}>{s === 'cut' ? 'كل الباقي' : 'كل المتاح'}</Button>}
+              <Button variant={fix ? 'danger' : 'primary'} disabled={!q} onClick={() => void save()}>{fix ? `اطرح ${q}` : `سجّل ${q || ''}`} {step.label}</Button>
+            </div>
+          </div>
         </div>
+      )}
+      {(j.prod ?? []).length > 0 && (
+        <TableWrap maxHeight="16rem">
+          <table className="w-full border-collapse text-sm">
+            <thead><tr><th className={th}>اليوم</th><th className={th}>المرحلة</th><th className={th}>القطع</th><th className={th}>التفاصيل</th><th className={th}>سجّله</th></tr></thead>
+            <tbody>{[...(j.prod ?? [])].reverse().map((p) => (
+              <tr key={p.id}>
+                <td className={cn(td, 'font-mono tabular-nums')}>{p.date}</td>
+                <td className={td}>{PROD_STEPS.find((x) => x.key === p.s)?.label}</td>
+                <td className={cn(td, 'font-mono tabular-nums font-semibold', p.q < 0 && 'text-crit')}>{p.q > 0 ? `+${p.q}` : p.q}</td>
+                <td className={cn(td, 'text-xs text-muted')}>{Object.entries(p.grid).map(([k, n]) => `${k.replace('|', ' ')}: ${n}`).join('، ')}{p.note ? ` · ${p.note}` : ''}</td>
+                <td className={cn(td, 'text-xs')}>{p.by}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </TableWrap>
       )}
     </div>
   );
+}
+
+/** التكلفة الفعلية: what the order took of each material (against what the pieces should take), labour, overhead, per piece */
+function CostTab({ f, j }: { f: FacState; j: FacJob }) {
+  const c = jobCost(f, j);
+  return (
+    <div className="grid gap-4">
+      {c.est && <Alert>لسه ما اتقصّش حاجة: الأرقام دي تقديرية من خامات الموديل على كمية الأمر كلها. بعد القص والصرف بتبقى فعلية.</Alert>}
+      {c.matStd && <Alert>لسه ما اتصرفش خامات للأمر: الخامات محسوبة من الموديل. اصرفها من تبويب الخامات علشان تبقى فعلية.</Alert>}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <CostBox label="تكلفة القطعة" value={money(c.per)} sub={`المعيارية ${money(c.std)}`} tone={c.std && c.per > c.std * 1.05 ? 'crit' : undefined} />
+        <CostBox label="سعر القطعة" value={money(c.price)} />
+        <CostBox label="الربح في القطعة" value={money(c.margin)} sub={`${c.pct}%`} tone={c.margin < 0 ? 'crit' : 'good'} />
+        <CostBox label="اتحاسب عليه لحد دلوقتي" value={money(c.billed)} sub={`${dlvQty(j)} قطعة اتسلّمت`} />
+      </div>
+      <TableWrap>
+        <table className="w-full border-collapse text-sm">
+          <thead><tr><th className={th}>الخامة</th><th className={th}>المفروض ({c.basis} قطعة)</th><th className={th}>اتصرف فعلًا</th><th className={th}>الهالك</th><th className={th}>التكلفة</th></tr></thead>
+          <tbody>
+            {c.mats.map((x) => { const t = matOf(f, x.mt); return (
+              <tr key={x.mt}>
+                <td className={td}><b>{t?.name ?? '—'}</b> <span className="text-xs text-muted">({t?.unit})</span></td>
+                <td className={cn(td, 'font-mono tabular-nums')}>{qtyFmt(x.std)}</td>
+                <td className={cn(td, 'font-mono tabular-nums')}>{qtyFmt(x.used)}</td>
+                <td className={cn(td, 'font-mono tabular-nums', x.waste !== null && x.waste > 10 && 'font-semibold text-crit')}>{x.waste === null ? '—' : `${x.waste}%`}</td>
+                <td className={cn(td, 'font-mono tabular-nums')}>{money(x.cost)}</td>
+              </tr>
+            ); })}
+            <tr className="bg-lav/60"><td className={cn(td, 'font-semibold')} colSpan={4}>الخامات</td><td className={cn(td, 'font-mono tabular-nums font-semibold')}>{money(c.mat)}</td></tr>
+            <tr><td className={td} colSpan={4}>شغل الخياطة ({c.basis} قطعة)</td><td className={cn(td, 'font-mono tabular-nums')}>{money(c.lab)}</td></tr>
+            <tr><td className={td} colSpan={4}>مصاريف عامة</td><td className={cn(td, 'font-mono tabular-nums')}>{money(c.ovh)}</td></tr>
+            <tr className="bg-lav/60"><td className={cn(td, 'font-bold')} colSpan={4}>الإجمالي</td><td className={cn(td, 'font-mono tabular-nums font-bold text-accent')}>{money(c.tot)}</td></tr>
+          </tbody>
+        </table>
+      </TableWrap>
+      <p className="text-xs text-muted">الخامات بمتوسط سعر الشراء، على المصروف للأمر ناقص المرتجع منه. الهالك = المصروف ÷ المفروض للقطع اللي اتعملت − 1.</p>
+    </div>
+  );
+}
+function CostBox({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: 'crit' | 'good' }) {
+  return <div className="rounded-xl border border-line bg-surface p-2.5"><div className="text-xs text-muted">{label}</div><b className={cn('num font-display text-lg', tone === 'crit' && 'text-crit', tone === 'good' && 'text-good')}>{value}</b>{sub && <div className="num text-xs text-muted">{sub}</div>}</div>;
 }
 
 function MatsTab({ f, j, edit }: { f: FacState; j: FacJob; edit: boolean }) {
