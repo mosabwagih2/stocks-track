@@ -1,0 +1,151 @@
+/**
+ * المبيعات والمتابعة (CRM): quotations and what came of them, the follow-ups due with clients, the samples waiting for the
+ * client's answer (and the bulk order from an approved one), and what each client owes by how late it is.
+ */
+import { useState } from 'react';
+import { Check, PhoneCall, Plus, X } from 'lucide-react';
+import { PageHead } from '@/femini/components/PageHead';
+import { Spinner } from '@/femini/components/Spinner';
+import { ErrorBox } from '@/femini/components/shared';
+import { Button, Empty, Kpi, Pill, Tabs, TableWrap, td, th } from '@/femini/components/ui';
+import { cn, fmt } from '@/femini/cn';
+import { runsFactory, seesFactoryMoney } from '@/femini/access';
+import { ACT_KIND_AR, AGE_BUCKETS, aging, credit, dueActs, qtNo, qtOpen, qtValue, QT_STATE_AR, salesFunnel, statement, type FacJob } from '@/femini/domain/factory';
+import { JobSheet, NewJobSheet } from '@/femini/components/factory/JobSheet';
+import { ActForm, QT_TONE, QuoteForm, QuoteSheet } from '@/femini/components/factory/Sales';
+import { clientName, JobNo, modelLabel, modelOf, money, useFac, useFacRun } from '@/femini/components/factory/kit';
+
+type Tab = 'qt' | 'fu' | 'sm' | 'age';
+
+export default function FacSales() {
+  const { d, f, isLoading, error } = useFac(); const run = useFacRun();
+  const [tab, setTab] = useState<Tab>('qt'); const [qt, setQt] = useState<string | null>(null); const [newQt, setNewQt] = useState(false);
+  const [act, setAct] = useState<{ cl?: string } | null>(null); const [job, setJob] = useState<string | null>(null); const [bulk, setBulk] = useState<FacJob | null>(null);
+  if (error) return <ErrorBox error={error} />;
+  if (isLoading || !d) return <Spinner />;
+  const money$ = seesFactoryMoney(); const can = runsFactory();
+  const fn = salesFunnel(f); const due = dueActs(f, d.today);
+  const approved = f.jobs.filter((j) => j.kind === 'sample' && !j.arch && !j.cx && j.appr?.ok && !f.jobs.some((x) => x.from === j.id));
+  const ages = f.clients.filter((c) => !c.arch).map((c) => ({ c, a: aging(f, c.id, d.today), cr: credit(f, c.id), bal: statement(f, c.id).bal })).filter((r) => r.bal > 0 || r.cr.over).sort((a, b) => b.a.overdue - a.a.overdue || b.bal - a.bal);
+  const overdue = ages.reduce((a, r) => a + r.a.overdue, 0);
+  const qts = [...f.qts].filter((q) => !q.arch).sort((a, b) => Number(qtOpen(b)) - Number(qtOpen(a)) || b.no - a.no);
+  return (
+    <div className="grid gap-4">
+      <PageHead title="المبيعات والمتابعة" sub="عروض الأسعار ونتيجتها، المتابعة مع العملاء، العينات اللي مستنية رد، والفلوس المتأخرة عند كل عميل.">
+        {can && <div className="flex gap-2"><Button onClick={() => setAct({})}><PhoneCall className="size-4" /> متابعة</Button><Button variant="primary" onClick={() => setNewQt(true)}><Plus className="size-4" /> عرض سعر</Button></div>}
+      </PageHead>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <Kpi label="عروض مستنية رد" value={fmt(fn.open.length)} sub={money$ ? money(fn.open.reduce((a, q) => a + qtValue(q), 0)) : undefined} onClick={() => setTab('qt')} />
+        <Kpi label="نسبة القبول" value={fn.rate == null ? '—' : `${fn.rate}%`} sub={`${fn.won.length} اتقبل · ${fn.lost.length} اترفض`} />
+        <Kpi label="متابعات ميعادها جه" value={fmt(due.length)} tone={due.length ? 'warn' : 'good'} onClick={() => setTab('fu')} />
+        <Kpi label="عينات مستنية رد العميل" value={fmt(fn.samples.length)} tone={fn.samples.length ? 'warn' : undefined} onClick={() => setTab('sm')} />
+        {money$ && <Kpi label="فلوس متأخرة عند العملاء" value={money(overdue)} tone={overdue ? 'crit' : 'good'} onClick={() => setTab('age')} />}
+      </div>
+      <Tabs value={tab} onChange={setTab} tabs={[['qt', `عروض الأسعار (${qts.length})`], ['fu', `المتابعات (${due.length})`], ['sm', `العينات (${fn.samples.length + approved.length})`], ...(money$ ? [['age', 'أعمار الديون'] as [Tab, string]] : [])]} />
+
+      {tab === 'qt' && (!qts.length ? <Empty>لسه مفيش عروض أسعار. اعمل عرض للعميل، ولما يوافق يتحول لأوامر شغل بضغطة.</Empty> : (
+        <TableWrap>
+          <table className="w-full border-collapse text-sm">
+            <thead><tr><th className={th}>العرض</th><th className={th}>العميل</th><th className={th}>الموديلات</th><th className={th}>التاريخ</th><th className={th}>صالح لحد</th><th className={th}>الحالة</th>{money$ && <th className={th}>القيمة</th>}</tr></thead>
+            <tbody>{qts.map((q) => (
+              <tr key={q.id} className="cursor-pointer hover:bg-lav/50" onClick={() => setQt(q.id)}>
+                <td className={cn(td, 'font-mono font-semibold')} dir="ltr">{qtNo(q)}</td><td className={td}>{clientName(f, q.cl)}</td>
+                <td className={cn(td, 'text-xs')}>{q.lines.map((l) => `${modelLabel(modelOf(f, l.md))} × ${l.q}`).join('، ')}</td>
+                <td className={cn(td, 'font-mono tabular-nums')}>{q.date}</td>
+                <td className={cn(td, 'font-mono tabular-nums', qtOpen(q) && q.valid && q.valid < d.today && 'text-crit')}>{q.valid || '—'}</td>
+                <td className={td}><Pill tone={QT_TONE[q.st]}>{QT_STATE_AR[q.st]}</Pill></td>
+                {money$ && <td className={cn(td, 'font-mono tabular-nums')}>{money(qtValue(q))}</td>}
+              </tr>
+            ))}</tbody>
+          </table>
+        </TableWrap>
+      ))}
+
+      {tab === 'fu' && (
+        <div className="grid gap-4">
+          {!due.length ? <Empty>مفيش متابعات ميعادها جه. لما تسجل متابعة مع عميل حط يوم المتابعة الجاية، وهتظهر هنا في ميعادها.</Empty> : (
+            <TableWrap>
+              <table className="w-full border-collapse text-sm">
+                <thead><tr><th className={th}>الميعاد</th><th className={th}>العميل</th><th className={th}>آخر حاجة</th><th className={th} /></tr></thead>
+                <tbody>{due.map((a) => (
+                  <tr key={a.id}>
+                    <td className={cn(td, 'font-mono tabular-nums', a.next < d.today && 'font-semibold text-crit')}>{a.next}</td>
+                    <td className={cn(td, 'font-semibold')}>{clientName(f, a.cl)}</td>
+                    <td className={td}><span className="text-xs text-muted">{ACT_KIND_AR[a.k]} {a.date} ·</span> {a.note}</td>
+                    <td className={td}>{can && <span className="flex gap-2"><Button size="sm" variant="primary" onClick={() => setAct({ cl: a.cl })}>سجّل المتابعة</Button><Button size="sm" variant="ghost" onClick={() => void run({ k: 'actDone', id: a.id }, 'اتقفلت المتابعة')}>مش محتاجة</Button></span>}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </TableWrap>
+          )}
+          <b className="text-sm">آخر المتابعات</b>
+          {!f.acts.length ? <Empty>لسه مفيش.</Empty> : (
+            <ul className="grid gap-2 text-sm">{[...f.acts].sort((a, b) => b.t.localeCompare(a.t)).slice(0, 30).map((a) => (
+              <li key={a.id} className="flex flex-wrap gap-x-3 border-b border-grid pb-2"><span className="num text-xs text-muted">{a.date}</span><b>{clientName(f, a.cl)}</b><span className="text-xs text-muted">{ACT_KIND_AR[a.k]}</span><span className="flex-1">{a.note}</span>{a.next && <span className={cn('num text-xs', a.done ? 'text-muted line-through' : 'text-info')}>متابعة {a.next}</span>}<span className="text-xs text-muted">{a.by}</span></li>
+            ))}</ul>
+          )}
+        </div>
+      )}
+
+      {tab === 'sm' && (
+        <div className="grid gap-4">
+          <b className="text-sm">عينات اتسلّمت ومستنية رد العميل</b>
+          {!fn.samples.length ? <Empty>مفيش.</Empty> : (
+            <TableWrap>
+              <table className="w-full border-collapse text-sm">
+                <thead><tr><th className={th}>العينة</th><th className={th}>العميل</th><th className={th}>الموديل</th><th className={th}>اتسلمت</th><th className={th} /></tr></thead>
+                <tbody>{fn.samples.map((j) => (
+                  <tr key={j.id}>
+                    <td className={td}><button type="button" onClick={() => setJob(j.id)}><JobNo j={j} /></button></td><td className={td}>{clientName(f, j.cl)}</td><td className={td}>{modelLabel(modelOf(f, j.md))}</td>
+                    <td className={cn(td, 'font-mono tabular-nums')}>{j.dlv.at(-1)?.date}</td>
+                    <td className={td}>{can && <span className="flex gap-2">
+                      <Button size="sm" variant="primary" onClick={() => { const note = prompt('ملاحظات العميل على العينة (اختياري)'); if (note !== null) void run({ k: 'sample', id: j.id, ok: true, note }, 'العميل وافق على العينة'); }}><Check className="size-4" /> وافق</Button>
+                      <Button size="sm" variant="danger" onClick={() => { const note = prompt('العميل رفض ليه؟'); if (note !== null) void run({ k: 'sample', id: j.id, ok: false, note }, 'العميل رفض العينة'); }}><X className="size-4" /> رفض</Button>
+                    </span>}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </TableWrap>
+          )}
+          <b className="text-sm">عينات العميل وافق عليها ولسه ما اتفتحش منها أمر إنتاج</b>
+          {!approved.length ? <Empty>مفيش.</Empty> : (
+            <TableWrap>
+              <table className="w-full border-collapse text-sm">
+                <thead><tr><th className={th}>العينة</th><th className={th}>العميل</th><th className={th}>الموديل</th><th className={th}>ملاحظات العميل</th><th className={th} /></tr></thead>
+                <tbody>{approved.map((j) => (
+                  <tr key={j.id}>
+                    <td className={td}><button type="button" onClick={() => setJob(j.id)}><JobNo j={j} /></button></td><td className={td}>{clientName(f, j.cl)}</td><td className={td}>{modelLabel(modelOf(f, j.md))}</td>
+                    <td className={cn(td, 'text-xs')}>{j.appr?.note || '—'}</td>
+                    <td className={td}>{can && <Button size="sm" variant="primary" onClick={() => setBulk(j)}>افتح أمر إنتاج</Button>}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </TableWrap>
+          )}
+        </div>
+      )}
+
+      {tab === 'age' && money$ && (!ages.length ? <Empty>مفيش فلوس عند العملاء.</Empty> : (
+        <TableWrap>
+          <table className="w-full border-collapse text-sm">
+            <thead><tr><th className={th}>العميل</th><th className={th}>السداد</th>{AGE_BUCKETS.map((b) => <th key={b} className={th}>{b}</th>)}<th className={th}>الرصيد</th><th className={th}>حد الائتمان</th></tr></thead>
+            <tbody>{ages.map(({ c, a, cr, bal }) => (
+              <tr key={c.id}>
+                <td className={cn(td, 'font-semibold')}>{c.name}</td><td className={cn(td, 'text-xs')}>{a.terms ? `${a.terms} يوم` : 'عند التسليم'}</td>
+                {a.buckets.map((n, i) => <td key={i} className={cn(td, 'font-mono tabular-nums', n > 0 && i >= 2 && 'font-semibold text-crit', n > 0 && i === 1 && 'text-warn')}>{n ? money(n) : ''}</td>)}
+                <td className={cn(td, 'font-mono tabular-nums font-semibold')}>{money(bal)}</td>
+                <td className={cn(td, 'font-mono tabular-nums text-xs', cr.over && 'font-semibold text-crit')}>{cr.limit ? `${money(cr.used)} من ${money(cr.limit)}` : '—'}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </TableWrap>
+      ))}
+
+      {qt && <QuoteSheet f={f} d={d} id={qt} onClose={() => setQt(null)} onJob={(id) => { setQt(null); setJob(id); }} />}
+      {newQt && <QuoteForm f={f} d={d} onClose={() => setNewQt(false)} onMade={(id) => { setNewQt(false); setTab('qt'); setQt(id); }} />}
+      {act && <ActForm f={f} d={d} cl={act.cl} onClose={() => setAct(null)} />}
+      {job && <JobSheet f={f} d={d} id={job} onClose={() => setJob(null)} />}
+      {bulk && <NewJobSheet f={f} d={d} init={{ cl: bulk.cl, md: bulk.md, from: bulk.id }} onClose={() => setBulk(null)} onMade={(id) => { setBulk(null); setJob(id); }} />}
+    </div>
+  );
+}

@@ -704,6 +704,16 @@ ok('but may be archived', $s === 200, $j);
 ok('a supplier payment in someone else\'s name is refused (403 forged_actor)', $s === 403 && $j['error'] === 'forged_actor', $j);
 [$s, $j] = $factory->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['f_spay' => ['up' => [['id' => 'sp3', 'by' => 'المصنع'] + $fsp]]]]);
 ok('the factory cannot pay a supplier (403)', $s === 403, $j);
+// sales: quotations and follow-ups are the factory's like the rest
+[$s, $j] = $fx($admin, ['f_qt' => ['up' => [['id' => 'q1', 'no' => 1, 'cl' => 'c1', 'date' => date('Y-m-d'), 'valid' => '', 'lines' => [['md' => 'm1', 'q' => 100, 'price' => 300, 'note' => '']], 'st' => 'draft', 'why' => '', 'note' => '', 'log' => [], 'jobs' => [], 'arch' => false]]], 'f_act' => ['up' => [['id' => 'a1', 'cl' => 'c1', 'date' => date('Y-m-d'), 'k' => 'call', 'note' => 'اتصلت', 'next' => '', 'done' => false, 'by' => 'المدير', 't' => gmdate('c')]]]]);
+ok('the admin adds a quotation and a follow-up', $s === 200, $j);
+[$s, $j] = $fx($admin, ['f_act' => ['up' => [['id' => 'a1', 'cl' => 'c1', 'date' => date('Y-m-d'), 'k' => 'call', 'note' => 'اتصلت', 'next' => '', 'done' => true, 'by' => 'المدير', 't' => gmdate('c')]]]]);
+ok('and marks the follow-up done', $s === 200, $j);
+foreach (['factory' => $factory, 'warehouse supervisor' => $sup] as $who => $c) {
+    [$s, $j] = $fx($c, ['f_qt' => ['up' => [['id' => 'q2', 'no' => 2, 'cl' => 'c1', 'lines' => [], 'st' => 'draft']]]]);
+    [$s2, $j2] = $fx($c, ['f_act' => ['up' => [['id' => 'a2', 'cl' => 'c1', 'k' => 'call', 'note' => 'x']]]]);
+    ok("the $who cannot write quotations or follow-ups (403)", $s === 403 && $s2 === 403, [$j, $j2]);
+}
 [$s, $j] = $fx($admin, ['f_clients' => ['gone' => ['c1']]]);
 ok('the factory\'s rows are never removed, even by the admin (409)', $s === 409 && $j['error'] === 'immutable', $j);
 [$s, $j] = $fx($admin, [], ['f_st' => ['workers' => 12, 'hours' => 8, 'eff' => 75, 'minCost' => 1.5, 'overhead' => 15, 'days' => 6]]);
@@ -718,8 +728,9 @@ foreach (['factory' => $factory, 'warehouse supervisor' => $sup, 'packer' => $pa
 $boot = \Femini\Sync\Snapshot::build(['id' => 'x', 'name' => 'x', 'role' => 'admin', 'perms' => ['*']])['state'];
 ok('the admin\'s page boots with the factory (fcl, fmv, fpy, fst)', count($boot['fcl'] ?? []) === 1 && count($boot['fmv'] ?? []) === 1 && count($boot['fpy'] ?? []) === 1 && (($boot['fst']->workers ?? null) === 12), array_intersect_key($boot, array_flip(['fcl', 'fst'])));
 $bootM = \Femini\Sync\Snapshot::build(['id' => 'y', 'name' => 'y', 'role' => 'manager', 'perms' => \Femini\Auth\Permissions::DEFAULT_ROLES['manager']['perms']])['state'];
+ok('the admin\'s page boots with the sales (fqt, fat)', count($boot['fqt'] ?? []) === 1 && count($boot['fat'] ?? []) === 1, array_map('count', array_intersect_key($boot, array_flip(['fqt', 'fat']))));
 ok('the admin\'s page boots with the purchasing (fsu, fpo, fsp)', count($boot['fsu'] ?? []) === 1 && count($boot['fpo'] ?? []) === 1 && count($boot['fsp'] ?? []) === 1, array_map('count', array_intersect_key($boot, array_flip(['fsu', 'fpo', 'fsp']))));
-ok('the manager\'s page boot has no factory key at all', array_values(array_intersect(array_keys($bootM), ['fcl', 'fmd', 'fmt', 'fmv', 'fjb', 'fpy', 'fst', 'fsu', 'fpo', 'fsp'])) === [], array_keys($bootM));
+ok('the manager\'s page boot has no factory key at all', array_values(array_intersect(array_keys($bootM), ['fcl', 'fmd', 'fmt', 'fmv', 'fjb', 'fpy', 'fst', 'fsu', 'fpo', 'fsp', 'fqt', 'fat'])) === [], array_keys($bootM));
 ok('«صفحة التصنيع» exists and no role has it by default', isset(\Femini\Auth\Permissions::ALL['mrp']) && !array_filter(\Femini\Auth\Permissions::DEFAULT_ROLES, static fn($r) => in_array('mrp', $r['perms'], true)) && !Database::value("SELECT 1 FROM roles WHERE perms LIKE '%\"mrp\"%'"));
 [$s, $j] = $sup->call('PUT', '/api/roles/factory', ['perms' => ['mfg', 'fdsend', 'mrp']]);
 ok('only the admin gives it (403 for anyone else)', $s === 403, $j);
@@ -1055,6 +1066,7 @@ ok('a received delivery and a draft come back as they were', $fdStatus('FD-RST-1
 $facN = static fn(string $c) => (int)Database::value('SELECT COUNT(*) FROM coll_rows WHERE coll = ? AND gone = 0', [$c]);
 $facSt = json_decode((string)Database::value("SELECT v FROM meta WHERE k = 'f_st'"), true);
 ok('the factory comes back with the backup (clients, ledger, payments, settings)', $facN('f_clients') === 1 && $facN('f_mmoves') === 1 && $facN('f_pay') === 1 && ($facSt['workers'] ?? null) === 12, [$facN('f_clients'), $facN('f_mmoves'), $facN('f_pay'), $facSt]);
+ok('and with its sales (quotations, follow-ups)', $facN('f_qt') === 1 && $facN('f_act') === 1, [$facN('f_qt'), $facN('f_act')]);
 ok('and with its purchasing (suppliers, purchase orders, supplier payments)', $facN('f_sup') === 1 && $facN('f_po') === 1 && $facN('f_spay') === 1, [$facN('f_sup'), $facN('f_po'), $facN('f_spay')]);
 [$s, $j] = $admin->call('POST', '/api/admin/restore', null, ['upload' => $tok, 'n' => (string)$nParts, 'mode' => 'check']);
 ok('the parts are removed after the restore', $s === 422 && ($j['error'] ?? '') === 'no_file', $j);

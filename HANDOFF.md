@@ -175,14 +175,14 @@ there. `php-app/tests/` has the PHP test scripts (run on a server with PHP).
 ## 8. The factory (المصنع / MRP): «صفحة التصنيع»
 The side menu has a switch at the top: **المخزن** (everything above) and **المصنع**. The factory part:
 - Pages `/factory` (board by stage), `/factory/jobs` (work orders), `/factory/plan` (hall capacity + material needs),
-  `/factory/purchasing` (المشتريات والموردين), `/factory/materials`, `/factory/models`, `/factory/clients` (account statements). Code: `lovable-v2/src/femini/pages/factory/`,
+  `/factory/sales` (المبيعات والمتابعة), `/factory/purchasing` (المشتريات والموردين), `/factory/materials`, `/factory/models`, `/factory/clients` (account statements). Code: `lovable-v2/src/femini/pages/factory/`,
   `components/factory/` (the order sheet, shared kit).
 - Rules: `domain/factory.ts` (pure; `applyFac(state, cmd, ctx)` runs one command) with `factory.test.ts`; the repo command is
   `repo.factory(cmd)` (memory.ts). Stages: جديد → الباترون → الماركر → القص → صالة الإنتاج → التشطيب والتغليف → جاهز → اتسلّم.
 - Cost of a piece: materials × (1 + waste %) × price + work (piece rate, or seconds ÷ 60 × minute cost) + overhead %.
   Hall capacity a day = workers × hours × 60 × efficiency %; orders are planned one after another by due date (Friday off).
-- Server: collections `f_clients`, `f_models`, `f_mats`, `f_mmoves`, `f_jobs`, `f_pay`, `f_sup`, `f_po`, `f_spay` and meta
-  `f_st` (Collections.php), boot keys `fcl fmd fmt fmv fjb fpy fsu fpo fsp fst` (Snapshot.php, Restore.php, v3.ts).
+- Server: collections `f_clients`, `f_models`, `f_mats`, `f_mmoves`, `f_jobs`, `f_pay`, `f_sup`, `f_po`, `f_spay`, `f_qt`, `f_act`
+  and meta `f_st` (Collections.php), boot keys `fcl fmd fmt fmv fjb fpy fsu fpo fsp fqt fat fst` (Snapshot.php, Restore.php, v3.ts).
 - **Permission «صفحة التصنيع» (`mrp`).** The admin has it; no role has it by default (not even المصنع or المدير). The admin
   gives it to a role from Settings → users → صلاحيات الأدوار, and can take it back. Without it the factory does not exist:
   no menu switch, no `/factory` routes, no factory data in the boot or any pull (SyncService::pull, Snapshot.php), and a
@@ -209,7 +209,17 @@ The side menu has a switch at the top: **المخزن** (everything above) and *
   `poRecv`); receiving puts the quantity into stock as a `rcv` move at the order's price (FacMove.po) and updates the material's
   cost; suppliers (`f_sup`) with their account (`supStatement`: received at the order price + opening, less payments and
   discounts, `f_spay`, command `spay`). Older states without these lists are filled in by `facOf`.
-- Printouts (`components/factory/print.ts`): كارت الشغل (job card) and تذكرة القص (cut ticket), A4.
+- Sales (`/factory/sales`, `components/factory/Sales.tsx`):
+  - Quotations (`f_qt`, «ع-0001»: draft → sent → won / lost with the reason; commands `quote`, `quoteState`, `quoteWin`). A won
+    one opens a work order per model from the colour × size typed in, at the quotation's price (FacJob.qt); printable.
+  - Samples: a sample job gets the client's answer (FacJob.appr, command `sample`); a bulk order opens from an approved one
+    (FacJob.from; a refused one cannot).
+  - Clients have payment days (`terms`) and a credit limit (`limit`): `aging` spreads what is owed by how late it is (the
+    payments pay the oldest first), `credit` = balance + orders not delivered against the limit. A new order warns when the
+    client is late paying or would go over (a warning, not a block).
+  - Follow-ups (`f_act`, command `act`): what was done with a client and the day to follow up; `dueActs` lists the due ones;
+    a new follow-up with the client closes the ones that were due.
+- Printouts (`components/factory/print.ts`): كارت الشغل (job card), تذكرة القص (cut ticket) and عرض سعر (quotation), A4.
 - Backups and restore: the downloaded backup carries the factory under its boot keys; `Restore::run` (restore from a backup
   and «بداية جديدة») puts it back. Server safety copies are table dumps and always hold it.
 - Built in the separate project `mosabwagih2/femini-mrp` and brought here without its name or deploy settings.
