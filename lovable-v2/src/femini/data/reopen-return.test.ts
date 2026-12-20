@@ -46,12 +46,10 @@ it('opening a confirmed return puts the stock back, frees the orders, and hands 
   await expect(r.reopenReturn(doc)).rejects.toThrow(/اتعكس/);                                           // the old one stays reversed, once
 });
 
-it('refused: a day that is closed, pieces already moved on, and a document that is not a return', async () => {
+it('refused: pieces already moved on, and a document that is not a return (a closed day is not)', async () => {
   const r = createMemoryRepo(); const o = await shipped(r);
   const { doc } = await confirm(r, o, {}, returnLines([o], {}));
-  await r.closeDay(cairoToday());
-  await expect(r.reopenReturn(doc)).rejects.toThrow(/مقفول/);
-  await r.reopenDay(cairoToday());
+  await r.closeDay(cairoToday());   // a closed day refuses nothing: what follows is refused for its own reasons
   // the pieces leave the shelf again (cleaning): they cannot be taken back out of the return
   const sku = o.lines[0]; const have = (await r.snapshot()).balances[sku]?.READY ?? 0;
   await r.postOp({ type: 'CLN', date: cairoToday(), hdr: { from: 'READY', to: 'DIRTY', reason: 't' }, lines: [{ sku, q: have }] });

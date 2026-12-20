@@ -7,13 +7,11 @@ import { NoteBox, Alert, Button, Card, Chip, Empty, Field, Pill, Seg, Sheet, Tab
 import { ErrorBox, Photo, PhotoInput } from '@/femini/components/shared';
 import { VariantPicker } from '@/femini/components/VariantPicker';
 import { FileDrop } from '@/femini/components/FileDrop';
-import { DayLock } from '@/femini/components/DayLock';
 import { Spinner } from '@/femini/components/Spinner';
 import { LOCS, LOC_AR, TYPE_AR, sortColors } from '@/femini/domain/constants';
 import { qty } from '@/femini/domain/ledger';
 import { findByCode, skuLabel } from '@/femini/domain/orders';
 import { addDays, dmy } from '@/femini/domain/dates';
-import { dayClosed } from '@/femini/domain/reports';
 import { buildOp, effects, GROUP_AR, MAY_GO_NEGATIVE, OPS, returnLines, type OpGroup, type OpHdr, type OpLine, type OpType, type ReturnExtra, type ReturnExtras, type ReturnMark, type ReturnMarks } from '@/femini/domain/ops';
 import { LostOrders } from '@/femini/components/LostOrders';
 import { returnCodesFromSheet } from '@/femini/domain/returnsSheet';
@@ -582,7 +580,6 @@ function OpForm({ d, type, draft, prefill, inbox, onDone, onBack, onOpen }: { d:
               <Field label="السبب" className="sm:col-span-3"><input value={hdr.reason ?? ''} onChange={(e) => setHdr({ ...hdr, reason: e.target.value })} placeholder="بقعة، خيط، غسيل..." /></Field></>}
             {type === 'FSD' && <div className="sm:col-span-2"><Field label="نوع الإرسال"><Seg value={hdr.kind ?? 'wash'} onChange={(kind) => { setHdr({ ...hdr, kind }); set(() => []); }} options={[['wash', 'غسيل (هيرجع)'], ['scrap', 'تسليم هالك']]} /></Field></div>}
           </div>
-            <DayLock d={d} day={date} className="mt-3" />
             {type === 'RCV' && <div className="mt-3"><PhotoInput file={photo} onChange={setPhoto} label="صورة الورقة الموقّعة من الطرفين" /></div>}
           </Card>
           {type === 'LOS' && <Card title="الأوردرات اللي فيها قطع مفقودة" hint="اضغط على القطعة الناقصة تختارها">
@@ -614,20 +611,20 @@ function OpForm({ d, type, draft, prefill, inbox, onDone, onBack, onOpen }: { d:
               {swapReview && swapReview.notes.some((n) => n.text) && <ul className="grid max-h-40 gap-1 overflow-auto text-xs">{swapReview.notes.filter((n) => n.text).map((n, i) => <li key={i}><b>{n.by}</b>{n.kind === 'reject' ? ' (رجّعه)' : ''}: {n.text}</li>)}</ul>}
               <NoteBox value={rnote} onChange={setRnote} placeholder={swapApprover ? 'ملاحظة (لازم لو هترجّعه)' : `ملاحظة ${toOther} (اختياري)`} className="w-full" />
               {swapApprover ? <>
-                <Button variant="primary" className="w-full" disabled={!r.ok || busy || dayClosed(d.snap, d.today)} onClick={() => void answerSwap(true)}>وافق وسجّل التبديل ({fmt(total)} قطعة)</Button>
+                <Button variant="primary" className="w-full" disabled={!r.ok || busy} onClick={() => void answerSwap(true)}>وافق وسجّل التبديل ({fmt(total)} قطعة)</Button>
                 <Button className="w-full" disabled={busy} onClick={() => void answerSwap(false)}>رجّعه {swapReview!.side === 'mgr' ? 'للمدير' : 'للمخزن'} يعدّل</Button>
-              </> : <Button variant="primary" className="w-full" disabled={!r.ok || busy || dayClosed(d.snap, date)} onClick={() => void sendSwap()}>{swapReview?.state === 'pending' ? 'ابعت التعديل للموافقة' : swapReview ? 'ابعته تاني للموافقة' : `ابعت ${toOther} يوافق`} ({fmt(total)} قطعة)</Button>}
+              </> : <Button variant="primary" className="w-full" disabled={!r.ok || busy} onClick={() => void sendSwap()}>{swapReview?.state === 'pending' ? 'ابعت التعديل للموافقة' : swapReview ? 'ابعته تاني للموافقة' : `ابعت ${toOther} يوافق`} ({fmt(total)} قطعة)</Button>}
               {!swapApprover && <Button className="w-full" onClick={saveDraft} disabled={busy}><Save className="size-4" /> حفظ كمسودة</Button>}
               <p className="text-xs text-muted">{swapApprover ? 'لما توافق، القطع بتتبدّل في المخزون على طول، بالظبط زي الطلب.' : `التبديل مش بيحرّك المخزون غير لما ${swapOther} يوافق عليه.`}</p>
             </div> : <>
             {isRtn && <ReturnReviewBox review={review} approver={approver} note={rnote} setNote={setRnote} onNote={draftId && review ? addNote : undefined} />}
-            {!isRtn || (approver && !review) ? <Button variant="primary" className="mt-4 w-full" disabled={!r.ok || busy || dayClosed(d.snap, date)} onClick={confirm}>تأكيد وتسجيل {fmt(total)} قطعة</Button>
+            {!isRtn || (approver && !review) ? <Button variant="primary" className="mt-4 w-full" disabled={!r.ok || busy} onClick={confirm}>تأكيد وتسجيل {fmt(total)} قطعة</Button>
               : approver ? <div className="mt-4 grid gap-2">
                 {partial && <div className="grid gap-2 rounded-xl border border-line bg-lav p-3">
                   <p className="text-sm font-semibold">{pickRefs.length ? <>اخترت <b className="num">{fmt(pickRefs.length)}</b> أوردر · <b className="num">{fmt(pickPieces)}</b> قطعة</> : 'علّم أوردرات من القايمة (أو «اختار: كله سليم») عشان توافق عليهم لوحدهم'}</p>
                   {pickRefs.length > 0 && <>
                     {rPick.err.map((e) => <Alert key={e} tone="crit">{e}</Alert>)}
-                    <Button variant="primary" className="w-full" disabled={!rPick.ok || busy || dayClosed(d.snap, d.today)} onClick={() => void answerPart(true)}>وافق على المختارين ({fmt(pickPieces)} قطعة)</Button>
+                    <Button variant="primary" className="w-full" disabled={!rPick.ok || busy} onClick={() => void answerPart(true)}>وافق على المختارين ({fmt(pickPieces)} قطعة)</Button>
                     <Button className="w-full" disabled={busy} onClick={() => void answerPart(false)}>رجّع المختارين للمخزن يعدّل</Button>
                     {serverEdition && <Button className="w-full" disabled={busy} onClick={() => void ticketPart()}>افتح تذكرة للمختارين</Button>}
                     <p className="text-xs text-muted">الباقي بيفضل مستني موافقة. اللي يرجع للمخزن بيبقى مرتجع لوحده بالملاحظة. الأوردر اللي عليه تذكرة تقدر توافق عليه وقطعه تدخل المخزن، والتذكرة بتفضل مفتوحة لحد ما تقفلها.</p>
@@ -635,7 +632,7 @@ function OpForm({ d, type, draft, prefill, inbox, onDone, onBack, onOpen }: { d:
                 </div>}
                 {review?.state === 'rejected' && <p className="text-sm text-muted">رجع للمخزن يعدّله؛ لما يبعته تاني هتقدر توافق عليه.</p>}
               </div>
-              : <Button variant="primary" className="mt-4 w-full" disabled={!r.ok || busy || dayClosed(d.snap, date)} onClick={send}>{review ? 'ابعته تاني للموافقة' : 'ابعت لمدير المخزن يوافق'} ({fmt(total)} قطعة)</Button>}
+              : <Button variant="primary" className="mt-4 w-full" disabled={!r.ok || busy} onClick={send}>{review ? 'ابعته تاني للموافقة' : 'ابعت لمدير المخزن يوافق'} ({fmt(total)} قطعة)</Button>}
             {!(isRtn && approver && review) && <Button className="mt-2 w-full" onClick={saveDraft} disabled={busy}><Save className="size-4" /> حفظ كمسودة</Button>}
             </>}
           </Card>
@@ -669,12 +666,10 @@ function ShopActions({ d, doc }: { d: Derived; doc: Doc }) {
 function ReturnActions({ d, doc, onEdit }: { d: Derived; doc: Doc; onEdit: (draftId: string) => void }) {
   const act = useAct(); const [ask, setAsk] = useState(false); const [busy, setBusy] = useState(false);
   if (doc.status !== 'done' || !approvesReturns()) return null;   // undoing a confirmed return moves stock: the approver's
-  const closed = dayClosed(d.snap, doc.date);
   return (
     <div className="grid gap-3 rounded-xl border border-line bg-lav p-3">
-      <DayLock d={d} day={doc.date} />
       {!ask
-        ? <div><Button disabled={closed} onClick={() => setAsk(true)}><Pencil className="size-4" /> تعديل المرتجع</Button></div>
+        ? <div><Button onClick={() => setAsk(true)}><Pencil className="size-4" /> تعديل المرتجع</Button></div>
         : <div className="grid gap-2"><p className="text-sm">هيتفتح {doc.no} للتعديل: القطع اللي دخلت المخزون بترجع زي ما كانت، والأوردرات تبقى متاحة تاني، وتفتح لك الفورم بنفس البيانات تعدّلها وتأكّدها. المستند ده هيتعلّم «معكوس» وبيفضل في السجل.</p>
           <div className="flex gap-2"><Button variant="primary" disabled={busy} onClick={async () => { setBusy(true); const r = await act(() => repo.reopenReturn(doc.no), 'اتفتح المرتجع للتعديل'); setBusy(false); if (r) onEdit(r.draft); }}>أيوه، افتحه للتعديل</Button><Button onClick={() => setAsk(false)}>لأ</Button></div></div>}
     </div>
@@ -685,12 +680,10 @@ function ReturnActions({ d, doc, onEdit }: { d: Derived; doc: Doc; onEdit: (draf
 function ReceiveActions({ d, doc }: { d: Derived; doc: Doc }) {
   const act = useAct(); const [ask, setAsk] = useState(false); const [busy, setBusy] = useState(false);
   if (doc.status !== 'done') return null;
-  const closed = dayClosed(d.snap, doc.date);
   return (
     <div className="grid gap-3 rounded-xl border border-line bg-lav p-3">
-      <DayLock d={d} day={doc.date} />
       {!ask
-        ? <div><Button disabled={closed} onClick={() => setAsk(true)}><Undo2 className="size-4" /> عكس الاستلام</Button></div>
+        ? <div><Button onClick={() => setAsk(true)}><Undo2 className="size-4" /> عكس الاستلام</Button></div>
         : <div className="grid gap-2"><p className="text-sm">هيتعكس {doc.no}: القطع اللي دخلت بيه هتخرج من الجاهز بنفس تاريخه، فرصيد اليوم ده يرجع زي ما كان. المستند هيتعلّم «معكوس» وبيفضل في السجل، ومينفعش يرجع تاني.</p>
           <div className="flex gap-2"><Button variant="primary" disabled={busy} onClick={async () => { setBusy(true); const r = await act(() => repo.reverseReceive(doc.no), 'اتعكس الاستلام'); setBusy(false); if (r) setAsk(false); }}>أيوه، اعكسه</Button><Button onClick={() => setAsk(false)}>لأ</Button></div></div>}
     </div>

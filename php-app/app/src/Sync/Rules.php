@@ -9,7 +9,7 @@ use Femini\Http\HttpError;
 
 /**
  * Business rules the SERVER enforces on every change, whatever the browser sends:
- * permissions per operation type, the closed-day lock, immutable confirmed documents,
+ * permissions per operation type, immutable confirmed documents (a closed day refuses nothing: closing records its report),
  * and shape checks on ledger rows.
  */
 final class Rules
@@ -29,7 +29,7 @@ final class Rules
     /** @param bool $trustActors true only for the CLI import: documents keep the author recorded in the backup */
     public function __construct(
         private readonly array $user,
-        private readonly string $lockDate,
+        private readonly string $lockDate,   // the last closed day; kept for callers, refuses nothing (closing records the report only)
         private readonly string $today,
         private readonly bool $trustActors = false
     ) {
@@ -70,9 +70,6 @@ final class Rules
         $date = (string)($m['date'] ?? '');
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
             throw new HttpError(422, 'bad_move', 'تاريخ الحركة غلط.');
-        }
-        if ($type !== 'OPN') {
-            $this->assertOpenDay($date);
         }
         foreach (['from', 'to'] as $f) {
             if (!in_array($m[$f] ?? null, self::LOCATIONS, true)) {
@@ -170,7 +167,6 @@ final class Rules
                 throw new HttpError(403, 'forged_actor', 'اسم منفّذ المستند لازم يكون اسمك. حدّث الصفحة.');
             }
             if ($status === 'done') {
-                $this->assertOpenDay((string)($doc['date'] ?? ''));
             }
             return;
         }
@@ -194,7 +190,6 @@ final class Rules
             $this->need($perm);
         }
         if ($status === 'done') {
-            $this->assertOpenDay((string)($doc['date'] ?? ''));
         }
     }
 
@@ -570,13 +565,6 @@ final class Rules
                     throw new HttpError(409, 'counter_back', 'ترقيم المستندات ما ينفعش يرجع لورا.');
                 }
             }
-        }
-    }
-
-    private function assertOpenDay(string $date): void
-    {
-        if ($this->lockDate !== '' && $date !== '' && $date <= $this->lockDate) {
-            throw new HttpError(409, 'day_locked', "اليوم $date مقفول.", ['date' => $date]);
         }
     }
 

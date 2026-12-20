@@ -15,7 +15,6 @@ import { OrderSheet } from '@/femini/components/OrderSheets';
 import { Spinner } from '@/femini/components/Spinner';
 import { CHANNELS, channelName, TYPE_AR } from '@/femini/domain/constants';
 import { isManager, repo } from '@/femini/data';
-import { dayClosed } from '@/femini/domain/reports';
 import { fmt } from '@/femini/cn';
 import type { Derived } from '@/femini/hooks/data';
 import type { Doc, OriginalFile, Pickup } from '@/femini/domain/types';
@@ -34,7 +33,6 @@ function PickupSheet({ d, p, onClose }: { d: Derived; p: Pickup; onClose: () => 
         <Field label="التاريخ (اليوم اللي اتطلب فيه)"><DateField value={date} max={d.today} onChange={setDate} /></Field>
         <Field label="القناة"><select value={channel} onChange={(e) => setChannel(e.target.value)}>{CHANNELS.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
       </div>
-      {admin && (dayClosed(d.snap, p.date) || dayClosed(d.snap, date)) && <p className="-mt-2 text-xs text-muted">اليوم مقفول، بس كمدير تقدر تصحّح تاريخ البيك أب. البيك أب ما بيحرّكش مخزون، فالسجل ما بيتأثرش.</p>}
       <div className="flex gap-2"><Button variant="primary" disabled={!label.trim()} onClick={async () => { const r = await act(() => repo.pickupUpdate({ id: p.id, label, date, channel, force: admin }).then(() => true), 'تم حفظ التعديل'); if (r) onClose(); }}>حفظ التعديل</Button><Button onClick={() => { onClose(); nav(`/orders?pk=${p.id}`); }}>عرض أوردراته</Button></div>
       <div className="rounded-xl border border-line p-3"><h3 className="mb-1 font-display font-semibold">أرشفة البيك أب</h3>
         {shipped ? <Alert tone="warn">لا يمكن الأرشفة لأن فيه {shipped} أوردر مشحون (خُصم رصيده). يبقى البيك أب محفوظًا لحماية سجل الشحن.</Alert>
@@ -51,7 +49,7 @@ function ShipmentSheet({ d, doc, onClose }: { d: Derived; doc: Doc; onClose: () 
   // pieces of the sheet from the ledger (older sheets did not store the count)
   const pieces = d.snap.moves.filter((m) => m.doc === doc.no).reduce((a, m) => a + m.qty, 0);
   const orders = Number(doc.hdr.orders ?? (Array.isArray(doc.hdr.refs) ? (doc.hdr.refs as unknown[]).length : refs.length));
-  const [newDate, setNewDate] = useState(() => { const days = [...new Set(refs.filter((o) => o.status === 'shipped').map((o) => d.snap.pickups.find((p) => p.id === o.pickupId)?.date ?? ''))].filter(Boolean); return days.length === 1 ? days[0] : doc.date; }); const closed = dayClosed(d.snap, newDate);
+  const [newDate, setNewDate] = useState(() => { const days = [...new Set(refs.filter((o) => o.status === 'shipped').map((o) => d.snap.pickups.find((p) => p.id === o.pickupId)?.date ?? ''))].filter(Boolean); return days.length === 1 ? days[0] : doc.date; });
   // orders this sheet still carries out (a customer return stays on the order and moves with it)
   const movable = refs.filter((o) => o.status === 'shipped').length;
   const pkDays = [...new Set(refs.filter((o) => o.status === 'shipped').map((o) => d.snap.pickups.find((p) => p.id === o.pickupId)?.date ?? ''))].filter(Boolean);
@@ -60,10 +58,8 @@ function ShipmentSheet({ d, doc, onClose }: { d: Derived; doc: Doc; onClose: () 
             <p className="text-xs text-muted">الورقة المؤكدة ما بتتعدلش في السجل. النقل بيعكسها على يومها، ويسجّل أوردراتها ({movable}) تاني على اليوم الصحيح في حفظة واحدة، باسم نفس الموظف. المرتجعات بتفضل زي ما هي.{pkDays.length === 1 && pkDays[0] !== doc.date ? ` يوم البيك أب بتاعها: ${pkDays[0]}.` : ''}</p>
             <div className="flex flex-wrap items-end gap-2">
               <Field label="اليوم الصحيح"><DateField value={newDate} max={d.today} onChange={setNewDate} /></Field>
-              {closed && newDate !== doc.date && <Button size="sm" onClick={() => act(() => repo.reopenDay(newDate), `اتفتح يوم ${dmy(newDate)}`)}>افتح يوم {dmy(newDate)}</Button>}
-              <Button variant="primary" disabled={newDate === doc.date || closed || !movable} onClick={async () => { const r = await act(() => repo.redateShipment(doc.no, newDate), (x) => `اتنقلت الورقة: ${x.doc} على ${newDate} (${x.orders} أوردر)`); if (r) onClose(); }}>نقل الورقة لليوم ده</Button>
+              <Button variant="primary" disabled={newDate === doc.date || !movable} onClick={async () => { const r = await act(() => repo.redateShipment(doc.no, newDate), (x) => `اتنقلت الورقة: ${x.doc} على ${newDate} (${x.orders} أوردر)`); if (r) onClose(); }}>نقل الورقة لليوم ده</Button>
             </div>
-            {closed && newDate !== doc.date && <p className="text-xs text-warn">يوم {dmy(newDate)} مقفول؛ افتحه الأول (بيفتح الأيام اللي بعده لحد النهارده، وبتتقفل تاني بكره لوحدها).</p>}
           </div>;
   return (
     <Sheet title={`ملف شحن ${doc.no}`} onClose={onClose}>

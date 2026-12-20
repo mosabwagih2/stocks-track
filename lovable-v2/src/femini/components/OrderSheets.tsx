@@ -1,8 +1,6 @@
 import { swapsFromScan } from '@/femini/access';
-import { dayClosed } from '@/femini/domain/reports';
 import { nextPickupLabel, usedPickupSheet } from '@/femini/domain/sheetNames';
 import { DateField } from '@/femini/components/DateField';
-import { DayLock } from './DayLock';
 import { FileDrop } from './FileDrop';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Sheet, Button, Pill, Alert, Field, Kpi, TableWrap, th, td } from './ui';
@@ -111,7 +109,6 @@ export function UploadSheet({ d, mode: m0, onClose, manualRefs, date, file, onDo
   const act = useAct();
   // the day the pickup was requested / the orders left: today, or a past day for a forgotten upload
   const [day, setDay] = useState(() => (date && date <= d.today ? date : d.today));
-  const closed = dayClosed(d.snap, day);
   const dayText = day === d.today ? 'تاريخ اليوم' : `بتاريخ ${dmy(day)}`;
   const account = useAccountName();
   const [mode, setMode] = useState<Mode>(manualRefs ? 'scan' : m0);
@@ -185,7 +182,6 @@ export function UploadSheet({ d, mode: m0, onClose, manualRefs, date, file, onDo
         <DateField value={day} max={d.today} onChange={setDay} className="w-48" />
       </Field>
       {day !== d.today && <p className="-mt-2 text-xs text-muted">هيتسجل على يوم {dmy(day)} زي ما يكون اتعمل فيه. ينفع أي يوم قديم طالما مش مقفول.</p>}
-      <DayLock d={d} day={day} />
       {err && <Alert tone="crit">{err}</Alert>}
 
       {mode === 'scan' && scan && (
@@ -207,7 +203,7 @@ export function UploadSheet({ d, mode: m0, onClose, manualRefs, date, file, onDo
             <ul className="mt-1 list-disc ps-5">{neg.map((x) => <li key={x.sku}>{skuLabel(d.skuMap, x.sku)}: الجاهز {x.ready} والمطلوب يخرج {x.need}</li>)}</ul>
             {swapsFromScan() && <div className="mt-2 flex flex-wrap gap-2"><Button size="sm" onClick={() => { onClose(); nav('/operations?op=SWP'); }}>تبديل مقاس</Button></div>}</Alert>}
           {beforeCount.length > 0 && <Alert tone="crit"><b>{beforeCount.length} أوردر من بيك أب قديم</b> (اتأرشف مع «بداية جديدة» يوم {dmy(beforeCount[0].from)}) وتاريخ الشيت قبل الجرد، يعني قطعه خرجت قبل ما تتعدّ. غيّر تاريخ الشيت ليوم {dmy(beforeCount[0].from)} أو بعده: <span className="font-mono">{beforeCount.slice(0, 12).map((x) => x.ref).join('، ')}</span></Alert>}
-          <Button variant="primary" disabled={!scan.matched.length || neg.length > 0 || beforeCount.length > 0 || !(account ?? emp).trim() || closed || busy} onClick={async () => {
+          <Button variant="primary" disabled={!scan.matched.length || neg.length > 0 || beforeCount.length > 0 || !(account ?? emp).trim() || busy} onClick={async () => {
             setBusy(true); if (!account) localStorage.setItem('femini-last-emp', emp.trim());
             const r = await act(() => repo.shipOrders({ refs: scan.matched, employee: (account ?? emp).trim(), source: manualRefs ? 'تسجيل يدوي' : fname, file: manualRefs ? null : original, date: day }), (x) => `تم شحن ${x.shipped} أوردر وخصمها من المخزون`);
             setBusy(false); if (r) { onDone?.(`${r.doc} · ${r.shipped} أوردر اتشحن`); onClose(); }
@@ -224,7 +220,7 @@ export function UploadSheet({ d, mode: m0, onClose, manualRefs, date, file, onDo
           <Alert>البيك أب لا يخصم من المخزون، ويُحتسب طلبًا فقط إلى أن تُشحن الأوردرات. لا تُحفظ بيانات العملاء.</Alert>
           {usedSheet && <Alert tone="crit">الشيت ده اترفع قبل كده: <b>{usedSheet.label}</b> بتاريخ {dmy(usedSheet.date)}{usedSheet.archived ? ' (مؤرشف)' : ''}. مينفعش يترفع مرتين.</Alert>}
           {!pickup.orders.length && pickup.duplicates.length > 0 && <Alert tone="crit">كل أوردرات الشيت ده موجودة قبل كده (في بيك أب حالي أو مؤرشف).</Alert>}
-          <Button variant="primary" disabled={!pickup.orders.length || !!usedSheet || closed || busy} onClick={async () => {
+          <Button variant="primary" disabled={!pickup.orders.length || !!usedSheet || busy} onClick={async () => {
             setBusy(true); const label = nextPickupLabel(d.snap.pickups, d.snap.archivedPickups);
             const r = await act(() => repo.importPickup({ label, date: day, channel, source: fname, orders: pickup.orders, file: original }), (x) => `تم استيراد ${x.imported} أوردر. لم يُخصم أي رصيد بعد.`);
             setBusy(false); if (r) { onDone?.(`بيك أب ${label} · ${r.imported} أوردر`); onClose(); }

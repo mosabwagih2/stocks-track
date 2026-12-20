@@ -97,8 +97,7 @@ describe('server edition', () => {
     await r.moveState({ lines: [{ sku: skus[6], qty: 1 }], from: 'READY', to: 'DIRTY', reason: 'x' }); await check(srv, r);
     await r.postOp({ type: 'SHP', date: T, hdr: { shop: 'المحل' }, lines: [{ sku: skus[7], q: 2 }] }); await check(srv, r);
     await r.closeDay(T); await check(srv, r);
-    await expect(r.postOp({ type: 'CLN', date: T, hdr: { from: 'READY', to: 'DIRTY' }, lines: [{ sku: skus[8], q: 1 }] })).rejects.toThrow(/مقفول/);
-    await r.reopenDay(T); await check(srv, r);
+    await r.postOp({ type: 'CLN', date: T, hdr: { from: 'READY', to: 'DIRTY' }, lines: [{ sku: skus[8], q: 1 }] }); await check(srv, r);   // a closed day still takes it
   });
 
   it('an admin moves a scan sheet to its real day and a pickup to its real day (one save each, server rules pass)', async () => {
@@ -110,8 +109,6 @@ describe('server edition', () => {
     const { pickup } = await r.importPickup({ label: 'ب', date: T, channel: 'VENDOOR', source: 'x', orders: [ord('B1', [skus[0]]), ord('B2', [skus[1], skus[1]])] });
     const a = await r.shipOrders({ refs: ['B1', 'B2'], employee: ADMIN.name, source: 'scan.csv' }); await check(srv, r);
     // the pickup has to move first: a sheet cannot go before its orders were requested
-    await expect(r.redateShipment(a.doc, y)).rejects.toThrow(/مقفول/);   // yesterday closed by itself: reopen it first
-    await r.reopenDay(y);
     await expect(r.redateShipment(a.doc, y)).rejects.toThrow(/البيك أب/);
     await r.pickupUpdate({ id: pickup, label: 'ب', date: y, channel: 'VENDOOR', force: true }); await check(srv, r);
     const before = (await r.snapshot()).balances;

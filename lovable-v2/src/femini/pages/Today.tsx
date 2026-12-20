@@ -182,7 +182,6 @@ export default function Today() {
         {!historical && <WaitingApproval d={d} />}
         {!historical && <MarketWaiting d={d} onOpen={() => nav('/market')} />}
         {!historical && <MarketShort d={d} />}
-        {dayClosed(d.snap,selected) && <Alert>اليوم مقفول؛ لا يمكن تسجيل عمليات بتاريخ هذا اليوم قبل فتحه من التقرير.</Alert>}
         <Card title="تدفق اليوم" hint="فيندور بيتخصم بالإسكان، وأمازون ونون لما الشيت يقول إن الأوردر خرج.">
           {/* always there, also on a new day with no pickup yet: what is still waiting from earlier days */}
           <div className={cn('grid gap-3', total ? 'mb-4 grid-cols-2 md:grid-cols-5' : 'mb-2 grid-cols-1 sm:grid-cols-2 md:grid-cols-5')}>
@@ -267,10 +266,10 @@ export default function Today() {
       </div>
       {event && <EventDetails d={d} moves={event} title={event[0]?.doc ?? 'حدث'} onClose={()=>setEvent(null)} />}
       {closing && <Sheet title={`تقرير يوم ${dmy(selected)}`} onClose={()=>setClosing(false)}>
-        <Alert>{serverEdition ? 'القفل على السيرفر: بيقفل اليوم ده وكل اللي قبله لكل الموظفين. التنبيهات للعلم ولا تمنع الإغلاق.' : 'قفل محلي في هذا المتصفح؛ التنبيهات للعلم ولا تمنع الإغلاق.'}</Alert>
+        <Alert>قفل اليوم بيسجّل تقريره بس، ومش بيمنع حاجة: تقدر تسجّل وتعدّل على اليوم ده بعد كده عادي، والتقرير بيتحدّث معاه. التنبيهات للعلم ولا تمنع القفل.</Alert>
         <DayCloseReport s={d.snap} date={selected} alsoShipped={d.mkShippers(selected, selected)} />
         <label className="flex items-center gap-2"><input type="checkbox" checked={d.snap.autoClose} onChange={(e)=>act(()=>repo.setAutoClose(e.target.checked),'تم تحديث القفل التلقائي')} />قفل الأيام تلقائيًا عند بداية يوم جديد</label>
-        <Button variant="primary" onClick={async()=>{const locked=dayClosed(d.snap,selected);await act(()=>locked?repo.reopenDay(selected):repo.closeDay(selected),locked?'تم فتح اليوم':'تم قفل اليوم');}}>{dayClosed(d.snap,selected)?'فتح اليوم':'تأكيد قفل اليوم'}</Button>
+        {!dayClosed(d.snap,selected) && <Button variant="primary" onClick={()=>act(()=>repo.closeDay(selected),'تم قفل اليوم')}>تأكيد قفل اليوم</Button>}
       </Sheet>}
       {flow && <FlowSheet d={d} w={flow} orders={flow === 'older' ? x.older : x.orders} onClose={() => setFlow(null)} onOrder={(r) => { setFlow(null); setOrderRef(r); }} />}
       {upload && <UploadSheet d={d} mode={upload} date={selected} onClose={() => setUpload(null)} />}
