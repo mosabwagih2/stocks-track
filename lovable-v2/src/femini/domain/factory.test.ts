@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addWorkDays, applyFac, emptyFac, facSettings, hallPlan, jobNeeds, matBalance, modelCost, mrp, remainCells, sam, statement, type FacCmd, type FacState } from './factory';
+import { addWorkDays, applyFac, avgCost, emptyFac, facSettings, fromWarehouse, hallPlan, jobCost, jobNeeds, lineEfficiency, matBalance, modelCost, mrp, outputByDay, remainCells, sam, statement, stepCells, stepRoom, type FacCmd, type FacState } from './factory';
 
 let n = 0;
 const ctx = (actor = 'مصعب') => ({ actor, today: '2026-12-20', now: `2026-12-20T10:00:${String(n % 60).padStart(2, '0')}.000Z`, uid: (p: string) => `${p}${++n}` });
@@ -107,5 +107,63 @@ describe('factory (MRP)', () => {
     expect(() => run(f, { k: 'job', row: { cl, md, kind: 'order', due: '', grid: { 'كحلي|M': 1.5 } } })).toThrow(/صحيحة/);
     // the state passed in is never changed
     const before = JSON.stringify(f); run(f, { k: 'pay', cl, amt: 10, kind: 'pay' }); expect(JSON.stringify(f)).toBe(before);
+  });
+});
+
+describe('factory: production on the floor, actual cost, the warehouse', () => {
+  it('production entries by colour × size: each step out of the one before, corrections, totals and stages', () => {
+    let { f, jb } = setup(); const j = () => f.jobs.find((x) => x.id === jb)!;
+    expect(() => run(f, { k: 'output', id: jb, s: 'cut', grid: { 'أحمر|M': 5 } })).toThrow(/مش في الأمر/);
+    expect(() => run(f, { k: 'output', id: jb, s: 'cut', grid: { 'كحلي|M': 5 }, date: '2026-12-21' })).toThrow(/المستقبل/);
+    f = run(f, { k: 'output', id: jb, s: 'cut', grid: { 'كحلي|M': 102, 'كحلي|L': 150 }, date: '2026-12-19' }).state;   // a little over-cut is fine
+    expect([j().cut, j().st]).toEqual([252, 'cut']);
+    expect(() => run(f, { k: 'output', id: jb, s: 'sew', grid: { 'كحلي|L': 151 } })).toThrow(/أكتر من القص/);
+    f = run(f, { k: 'output', id: jb, s: 'sew', grid: { 'كحلي|M': 60, 'كحلي|L': 100 } }).state;
+    expect([j().sewn, j().st]).toEqual([160, 'sew']);
+    expect(stepRoom(j(), 'sew')).toEqual({ 'كحلي|M': 42, 'كحلي|L': 50 });
+    expect(() => run(f, { k: 'output', id: jb, s: 'sew', grid: { 'كحلي|M': -61 } })).toThrow(/بالسالب/);
+    f = run(f, { k: 'output', id: jb, s: 'sew', grid: { 'كحلي|M': -10 }, note: 'غلط في العد' }).state;   // a correction
+    expect([j().sewn, stepCells(j(), 'sew')['كحلي|M']]).toEqual([150, 50]);
+    expect(() => run(f, { k: 'output', id: jb, s: 'fin', grid: { 'كحلي|M': 51 } })).toThrow(/أكتر من الخياطة/);
+    // an order from before entries by size: its totals still hold finishing under sewing
+    let g = run(f, { k: 'prod', id: jb, f: 'sewn', q: 0 + 1 }).state; g = { ...g, jobs: g.jobs.map((x) => (x.id === jb ? { ...x, prod: [], cut: 300, sewn: 200, fin: 200 } : x)) };
+    expect(() => run(g, { k: 'output', id: jb, s: 'fin', grid: { 'كحلي|M': 1 } })).toThrow(/أكتر من الخياطة \(200\)/);
+    const days = outputByDay(f, '2026-12-01', '2026-12-20');
+    expect(days.map((d) => [d.date, d.cut, d.sew])).toEqual([['2026-12-20', 0, 150], ['2026-12-19', 252, 0]]);
+    expect(days[0].earned).toBe(417.5);                                   // 150 pieces × 167 s
+    expect(lineEfficiency(days[0].earned, facSettings(f))).toBe(9);       // of 10 workers × 8 h
+  });
+
+  it('the actual cost of an order: what it took, at the average price, against the standard', () => {
+    let { f, jb, milton, elastic } = setup();
+    f = run(f, { k: 'move', mt: milton, kind: 'rcv', q: 50, cost: 200 }).state;   // 50 opened at 180 (no price on it), 50 bought at 200
+    expect(avgCost(f, milton)).toBe(200);
+    f = run(f, { k: 'move', mt: elastic, kind: 'rcv', q: 300, cost: 4 }).state;
+    expect(jobCost(f, f.jobs[0]).est).toBe(true);                            // nothing made yet: the standard, on the order's pieces
+    f = run(f, { k: 'output', id: jb, s: 'cut', grid: { 'كحلي|M': 100 } }).state;
+    f = run(f, { k: 'issue', jb, q: { [milton]: 50, [elastic]: 90 } }).state;
+    f = run(f, { k: 'move', mt: milton, kind: 'ret', q: 2, jb }).state;
+    const c = jobCost(f, f.jobs.find((x) => x.id === jb)!);
+    expect(c.basis).toBe(100);
+    expect(c.mats.find((x) => x.mt === milton)).toMatchObject({ std: 45, used: 48, waste: 7, cost: 9600 });
+    expect(c.mat).toBe(9960);                                             // 48 × 200 + 90 × 4
+    expect(c.lab).toBe(418);                                              // 4.18 a piece
+    expect(c.per).toBe(Math.round(((9960 + 418) * 1.15 / 100) * 100) / 100);
+    expect(c.margin).toBe(Math.round((320 - c.per) * 100) / 100);
+  });
+
+  it("the warehouse's production order becomes work orders of the linked models", () => {
+    let { f } = setup();
+    let r = run(f, { k: 'client', row: { name: 'مخزن Fémini', own: true } }); f = r.state; const own = r.id!;
+    r = run(f, { k: 'model', row: { code: 'SH2', name: 'شورت', wh: 'SH2', sizes: ['M', 'L'], colors: ['اسود'], price: 0 } }); f = r.state;
+    const skus = [{ id: 'SH2-BLK-M', model: 'SH2', color: 'BLK', colorAr: 'اسود', size: 'M' }, { id: 'SH2-BLK-L', model: 'SH2', color: 'BLK', colorAr: 'اسود', size: 'L' },
+      { id: 'SH2-RED-L', model: 'SH2', color: 'RED', colorAr: 'احمر', size: 'L' }, { id: 'X9-BLK-L', model: 'X9', color: 'BLK', colorAr: 'اسود', size: 'L' }];
+    const w = fromWarehouse(f, [{ sku: 'SH2-BLK-M', qty: 12 }, { sku: 'SH2-BLK-L', qty: 8 }, { sku: 'SH2-RED-L', qty: 3 }, { sku: 'X9-BLK-L', qty: 4 }], skus);
+    expect(w.plans.map((p) => [p.md.code, p.grid, p.q])).toEqual([['SH2', { 'اسود|M': 12, 'اسود|L': 8 }, 20]]);
+    expect(w.missing.map((x) => x.sku)).toEqual(['SH2-RED-L', 'X9-BLK-L']);
+    const cl = f.clients[0].id;
+    expect(() => run(f, { k: 'job', row: { cl, md: w.plans[0].md.id, kind: 'order', due: '', grid: w.plans[0].grid, mfg: 'MFG-2026-12-20' } })).toThrow(/عميل المخزن/);
+    f = run(f, { k: 'job', row: { cl: own, md: w.plans[0].md.id, kind: 'order', due: '', grid: w.plans[0].grid, mfg: 'MFG-2026-12-20' } }).state;
+    expect(f.jobs.at(-1)).toMatchObject({ mfg: 'MFG-2026-12-20', cl: own });
   });
 });

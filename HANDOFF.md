@@ -191,8 +191,19 @@ The side menu has a switch at the top: **المخزن** (everything above) and *
   No database change is needed (rows live in coll_rows and meta). Material moves and payments are
   written once (409 immutable; a payment may only be archived); no factory row is ever removed (archived instead).
   Mirrored in `fake-server.ts`; tests in `data/cpanel/factory.test.ts` and `php-app/tests/run.php`.
-- Link to the warehouse: a client marked «المخزن» + a model linked to a warehouse model → each delivery of its orders can be
-  sent with «ابعته للمخزن», which makes a factory-delivery draft (توريدات المصنع) mapped by model + colour + size.
+- Link to the warehouse, both ways: a client marked «المخزن» + a model linked to a warehouse model (FacModel.wh).
+  - In: the warehouse's daily production orders (أوردرات التصنيع, `domain/mfg.ts`) still owed show on التخطيط as «طلبات
+    المخزن»; one button turns one into work orders for the warehouse client (`fromWarehouse`: one per linked model, colour ×
+    size from its lines; FacJob.mfg keeps the order's id) and marks the warehouse order «المصنع شغال عليه».
+  - Out: each delivery of those orders can be sent with «ابعته للمخزن», which makes a factory-delivery draft (توريدات المصنع);
+    the warehouse's receipt then takes it off what the factory owes (mfgProgress).
+- Production on the floor: each step (القص، الخياطة، التشطيب) is entered per day, colour × size (FacJob.prod, command
+  `output`; a negative cell corrects). Sewing comes out of what was cut, finishing out of what was sewn, per cell (cutting may
+  go over the order). `cut`/`sewn`/`fin` are their totals. Per day: `outputByDay`, and the line's efficiency = sewing minutes
+  earned (pieces × the model's seconds) ÷ (workers × hours × 60).
+- Actual cost of an order (`jobCost`): the materials it took (issued − returned) at their average purchase price, the labour of
+  the pieces made, overhead; against the model's standard, with the waste per material. Before any cutting it is an estimate.
+- Printouts (`components/factory/print.ts`): كارت الشغل (job card) and تذكرة القص (cut ticket), A4.
 - Backups and restore: the downloaded backup carries the factory under its boot keys; `Restore::run` (restore from a backup
   and «بداية جديدة») puts it back. Server safety copies are table dumps and always hold it.
 - Built in the separate project `mosabwagih2/femini-mrp` and brought here without its name or deploy settings.

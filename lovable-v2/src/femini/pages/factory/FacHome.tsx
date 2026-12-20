@@ -8,16 +8,19 @@ import { Plus } from 'lucide-react';
 import { PageHead } from '@/femini/components/PageHead';
 import { Spinner } from '@/femini/components/Spinner';
 import { ErrorBox } from '@/femini/components/shared';
-import { Button, Card, Empty, Kpi } from '@/femini/components/ui';
+import { Button, Card, Empty, Kpi, TableWrap, td, th } from '@/femini/components/ui';
 import { cn, fmt } from '@/femini/cn';
 import { runsFactory, seesFactoryMoney } from '@/femini/access';
-import { FAC_STAGES, hallPlan, isOpen, jobQty, mrp, statement } from '@/femini/domain/factory';
+import { facSettings, FAC_STAGES, hallPlan, isOpen, jobQty, lineEfficiency, mrp, outputByDay, statement } from '@/femini/domain/factory';
+import { addDays, dmy } from '@/femini/domain/dates';
+import { useWarehouseOrders } from '@/femini/components/factory/WarehouseOrders';
 import { JobSheet, NewJobSheet } from '@/femini/components/factory/JobSheet';
 import { Bar, clientName, JobNo, minutesFmt, modelLabel, modelOf, money, useFac } from '@/femini/components/factory/kit';
 
 export default function FacHome() {
   const { d, f, isLoading, error } = useFac();
   const [open, setOpen] = useState<string | null>(null); const [add, setAdd] = useState(false);
+  const wh = useWarehouseOrders(f, d).filter((w) => !w.jobs.length && w.plans.length);
   if (error) return <ErrorBox error={error} />;
   if (isLoading || !d) return <Spinner />;
   const jobs = f.jobs.filter(isOpen);
@@ -28,6 +31,7 @@ export default function FacHome() {
   const pieces = jobs.reduce((a, j) => a + jobQty(j), 0);
   const owed = seesFactoryMoney() ? f.clients.filter((c) => !c.arch).reduce((a, c) => a + Math.max(0, statement(f, c.id).bal), 0) : 0;
   const empty = !f.clients.length && !f.models.length && !f.jobs.length;
+  const s = facSettings(f); const week = outputByDay(f, addDays(d.today, -6), d.today); const now = week.find((x) => x.date === d.today);
   return (
     <div className="grid gap-5">
       <PageHead title="المصنع" sub="أوامر الشغل والخامات والتخطيط وحسابات العملاء. المخزن والمصنع في نفس السيستم.">
@@ -43,7 +47,9 @@ export default function FacHome() {
           </ol>
         </Card>
       )}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      {wh.length > 0 && <Link to={'/factory/plan' as never} className="block rounded-xl border border-warn-line bg-warn-bg px-4 py-3 text-sm text-warn">المخزن طالب {fmt(wh.reduce((a, w) => a + w.left, 0))} قطعة ({wh.length} أوردر) ولسه ما اتحولتش لأوامر شغل. افتح التخطيط وحوّلها ←</Link>}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+        <Kpi label="إنتاج النهارده" value={`${fmt(now?.sew ?? 0)} قطعة`} sub={now ? `قص ${fmt(now.cut)} · تشطيب ${fmt(now.fin)} · كفاءة ${lineEfficiency(now.earned, s)}%` : 'لسه ما اتسجلش إنتاج'} />
         <Kpi label="أوامر مفتوحة" value={fmt(jobs.length)} sub={`${fmt(pieces)} قطعة`} />
         <Kpi label="متأخرة أو هتتأخر" value={fmt(late.length)} tone={late.length ? 'crit' : 'good'} sub="حسب طاقة الصالة" />
         <Kpi label="جاهزة للتسليم" value={fmt(ready.length)} tone={ready.length ? 'warn' : undefined} sub={`${fmt(ready.reduce((a, j) => a + jobQty(j), 0))} قطعة`} />
@@ -72,6 +78,18 @@ export default function FacHome() {
           );
         })}
       </div>
+      <Card title="الإنتاج آخر 7 أيام" hint="من تسجيل الإنتاج في أوامر الشغل. الكفاءة = دقايق الخياطة المكتسبة (القطع × وقت الموديل) من دقايق العمال">
+        {!week.length ? <Empty>لسه ما اتسجلش إنتاج بالمقاس. سجّله من أمر الشغل ← الإنتاج.</Empty> : (
+          <TableWrap>
+            <table className="w-full border-collapse text-sm">
+              <thead><tr><th className={th}>اليوم</th><th className={th}>قص</th><th className={th}>خياطة</th><th className={th}>تشطيب</th><th className={th}>دقايق مكتسبة</th><th className={th}>الكفاءة</th></tr></thead>
+              <tbody>{week.map((x) => { const e = lineEfficiency(x.earned, s); return (
+                <tr key={x.date}><td className={td}>{dmy(x.date)}</td><td className={cn(td, 'font-mono tabular-nums')}>{fmt(x.cut)}</td><td className={cn(td, 'font-mono tabular-nums font-semibold')}>{fmt(x.sew)}</td><td className={cn(td, 'font-mono tabular-nums')}>{fmt(x.fin)}</td><td className={cn(td, 'font-mono tabular-nums')}>{minutesFmt(x.earned)}</td><td className={cn(td, 'font-mono tabular-nums', e < s.eff - 10 ? 'text-crit' : e >= s.eff ? 'text-good' : '')}>{e}%</td></tr>
+              ); })}</tbody>
+            </table>
+          </TableWrap>
+        )}
+      </Card>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="محتاج متابعة" hint="أوامر هتعدّي ميعاد التسليم بالطاقة الحالية">
           {late.length ? <ul className="grid gap-2 text-sm">{late.map((r) => <li key={r.job.id} className="flex items-center gap-2"><button type="button" className="text-accent" onClick={() => setOpen(r.job.id)}><JobNo j={r.job} /></button><span className="truncate">{modelLabel(r.model)}</span><span className="num ms-auto text-xs text-crit">التسليم {r.job.due} · هيخلص {r.end}</span></li>)}</ul> : <Empty>كل الأوامر في ميعادها.</Empty>}

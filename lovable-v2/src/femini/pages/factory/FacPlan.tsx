@@ -11,6 +11,7 @@ import { cn, fmt } from '@/femini/cn';
 import { runsFactory, seesFactoryMoney } from '@/femini/access';
 import { dayMinutes, facSettings, hallPlan, mrp, type FacSettings } from '@/femini/domain/factory';
 import { JobSheet } from '@/femini/components/factory/JobSheet';
+import { WarehouseOrders } from '@/femini/components/factory/WarehouseOrders';
 import { clientName, JobNo, minutesFmt, modelLabel, money, qtyFmt, StagePill, useFac, useFacRun } from '@/femini/components/factory/kit';
 
 const FIELDS: [keyof FacSettings, string, string][] = [
@@ -36,6 +37,7 @@ export default function FacPlan() {
         <Kpi label="هتتأخر" value={fmt(lateN)} tone={lateN ? 'crit' : 'good'} />
         <Kpi label="خامات لازم تتشرى" value={fmt(buy.length)} tone={buy.length ? 'crit' : 'good'} sub={seesFactoryMoney() ? money(buy.reduce((a, r) => a + r.short * r.mat.cost, 0)) : undefined} />
       </div>
+      <WarehouseOrders f={f} d={d} onOpen={setOpen} />
       <Card title="جدول الصالة" hint="كل أمر بيبدأ بعد اللي قبله، والتاريخ آخر يوم شغل فيه">
         {!plan.rows.length ? <Empty>مفيش أوامر مفتوحة.</Empty> : (
           <TableWrap>

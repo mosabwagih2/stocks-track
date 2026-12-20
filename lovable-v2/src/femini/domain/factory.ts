@@ -53,7 +53,19 @@ export interface FacJob {
   grid: Record<string, number>;
   st: FacStage; cut: number; sewn: number; fin: number; dlv: FacDelivery[]; log: FacLog[]; note: string;
   cx: { date: string; by: string; reason: string } | null; arch: boolean;
+  /** the day's production entries, colour × size (cut, sewn, finished); `cut`/`sewn`/`fin` above are their totals */
+  prod?: FacProd[];
+  /** the warehouse's production order (أوردر التصنيع, MFG-<day>) this order was made from */
+  mfg?: string;
 }
+/** one production entry: what a step turned out on a day, per colour × size (negative = a correction) */
+export type ProdStep = 'cut' | 'sew' | 'fin';
+export interface FacProd { id: string; date: string; s: ProdStep; grid: Record<string, number>; q: number; note: string; by: string; t: string }
+export const PROD_STEPS: { key: ProdStep; label: string; field: 'cut' | 'sewn' | 'fin'; stage: FacStage }[] = [
+  { key: 'cut', label: 'القص', field: 'cut', stage: 'cut' },
+  { key: 'sew', label: 'الخياطة', field: 'sewn', stage: 'sew' },
+  { key: 'fin', label: 'التشطيب والتغليف', field: 'fin', stage: 'finish' },
+];
 export type PayKind = 'pay' | 'open' | 'disc';
 export const PAY_KIND_AR: Record<PayKind, string> = { pay: 'دفعة', open: 'رصيد افتتاحي', disc: 'خصم' };
 export interface FacPay { id: string; cl: string; date: string; amt: number; k: PayKind; note: string; by: string; t: string; arch: boolean }
@@ -184,6 +196,105 @@ export function statement(f: FacState, cl: string) {
 
 // ------------------------------------------------------------------ commands
 
+// ---------------------------------------------------------------- production on the floor
+
+/** a step's entries per colour × size */
+export function stepCells(j: Pick<FacJob, 'prod'>, s: ProdStep): Record<string, number> {
+  const o: Record<string, number> = {};
+  for (const p of j.prod ?? []) if (p.s === s) for (const [k, q] of Object.entries(p.grid)) o[k] = (o[k] ?? 0) + q;
+  for (const k of Object.keys(o)) if (!o[k]) delete o[k];
+  return o;
+}
+const hasStep = (j: Pick<FacJob, 'prod'>, s: ProdStep) => (j.prod ?? []).some((p) => p.s === s);
+/** the step before (sewing comes out of cutting, finishing out of sewing) */
+export const prevStep = (s: ProdStep): ProdStep | null => (s === 'sew' ? 'cut' : s === 'fin' ? 'sew' : null);
+/** what a step may still take per cell: what the step before turned out (when it was entered by size) minus what this step has */
+export function stepRoom(j: FacJob, s: ProdStep): Record<string, number> | null {
+  const p = prevStep(s); if (!p || !hasStep(j, p)) return null;
+  const from = stepCells(j, p); const done = stepCells(j, s);
+  return Object.fromEntries(Object.keys(j.grid).map((k) => [k, Math.max(0, (from[k] ?? 0) - (done[k] ?? 0))]));
+}
+
+export interface DayOutput { date: string; cut: number; sew: number; fin: number; /** sewing minutes earned: pieces sewn × the model's time */ earned: number }
+/** production per day between two days (newest first), and the sewing minutes it earned */
+export function outputByDay(f: FacState, from: string, to: string): DayOutput[] {
+  const m = new Map<string, DayOutput>();
+  for (const j of f.jobs) {
+    if (j.arch) continue; const t = sam(f.models.find((x) => x.id === j.md));
+    for (const p of j.prod ?? []) {
+      if (p.date < from || p.date > to) continue;
+      const r = m.get(p.date) ?? { date: p.date, cut: 0, sew: 0, fin: 0, earned: 0 }; m.set(p.date, r);
+      r[p.s] += p.q; if (p.s === 'sew') r.earned = r2(r.earned + (p.q * t) / 60);
+    }
+  }
+  return [...m.values()].sort((a, b) => b.date.localeCompare(a.date));
+}
+/** the line's efficiency on a day: sewing minutes earned out of the minutes the workers were there (workers × hours) */
+export const lineEfficiency = (earned: number, s: FacSettings) => { const avail = s.workers * s.hours * 60; return avail > 0 ? Math.round((earned / avail) * 100) : 0; };
+
+// ---------------------------------------------------------------- actual cost of an order
+
+/** a material's average purchase price: its receipts at a price, weighted by quantity (else the price on the material) */
+export function avgCost(f: Pick<FacState, 'moves' | 'mats'>, mt: string): number {
+  let q = 0, v = 0;
+  for (const x of f.moves) if (x.mt === mt && x.k === 'rcv' && x.cost && x.q > 0) { q += x.q; v += x.q * x.cost; }
+  return q > 0 ? r2(v / q) : f.mats.find((t) => t.id === mt)?.cost ?? 0;
+}
+export interface MatUse { mt: string; /** what the pieces made should take (no waste) */ std: number; /** what the order took: issued − returned */ used: number; /** % over std, null without a std */ waste: number | null; cost: number }
+export interface JobCost {
+  /** the pieces it is counted on: the most a step turned out, or the order's quantity before any */
+  basis: number; est: boolean;
+  /** no material issued to it yet: the materials are the model's standard */
+  matStd: boolean;
+  mats: MatUse[]; mat: number; lab: number; ovh: number; tot: number; per: number;
+  price: number; margin: number; pct: number;
+  /** the standard cost of a piece (the model's), to compare */
+  std: number;
+  /** billed so far: pieces delivered × price */
+  billed: number;
+}
+/** what an order really cost: the materials it took (at their average price), the labour of the pieces made, the overhead */
+export function jobCost(f: FacState, j: FacJob): JobCost {
+  const m = f.models.find((x) => x.id === j.md); const s = facSettings(f);
+  const made = Math.max(j.cut, j.sewn, j.fin, dlvQty(j)); const est = made === 0; const basis = est ? jobQty(j) : made;
+  const ids = new Set([...(m?.bom ?? []).map((b) => b.mt), ...f.moves.filter((x) => x.jb === j.id).map((x) => x.mt)]);
+  const mats: MatUse[] = [...ids].map((mt) => {
+    const b = m?.bom.find((x) => x.mt === mt); const std = r2((b?.q ?? 0) * basis); const used = issued(f, j.id, mt);
+    return { mt, std, used, waste: std > 0 && used > 0 ? Math.round((used / std - 1) * 100) : null, cost: r2(used * avgCost(f, mt)) };
+  });
+  const planned = m ? modelCost(m, f.mats, s) : null;
+  const matAct = mats.reduce((a, x) => a + x.cost, 0);
+  const mat = r2(est || matAct === 0 ? (planned?.mat ?? 0) * basis : matAct);
+  const lab = r2((planned?.lab ?? 0) * basis); const ovh = r2(((mat + lab) * s.overhead) / 100); const tot = r2(mat + lab + ovh);
+  const per = basis > 0 ? r2(tot / basis) : 0; const margin = r2(j.price - per);
+  return { basis, est, matStd: !est && matAct === 0, mats, mat, lab, ovh, tot, per, price: j.price, margin, pct: j.price > 0 ? Math.round((margin / j.price) * 100) : 0, std: planned?.tot ?? 0, billed: r2(dlvQty(j) * j.price) };
+}
+
+// ---------------------------------------------------------------- the warehouse's production orders
+
+/** a warehouse item as the factory reads it: its model, colour (code and Arabic name) and size */
+export interface WhSku { id: string; model: string; color: string; colorAr: string; size: string }
+export interface WhPlan { md: FacModel; grid: Record<string, number>; q: number }
+/**
+ * What a warehouse production order asks for, as work orders: its lines grouped by the factory model made for the warehouse
+ * model (FacModel.wh), each item on the model's colour (by code or Arabic name) × size. What has no model, colour or size
+ * there is returned as missing.
+ */
+export function fromWarehouse(f: FacState, lines: { sku: string; qty: number }[], skus: WhSku[]): { plans: WhPlan[]; missing: { sku: string; qty: number; why: string }[] } {
+  const by = new Map<string, WhPlan>(); const missing: { sku: string; qty: number; why: string }[] = [];
+  for (const l of lines) {
+    if (!(l.qty > 0)) continue;
+    const k = skus.find((x) => x.id === l.sku); if (!k) { missing.push({ ...l, why: 'الصنف مش موجود' }); continue; }
+    const md = f.models.find((m) => !m.arch && m.wh === k.model);
+    if (!md) { missing.push({ ...l, why: `مفيش موديل في المصنع مربوط بـ ${k.model}` }); continue; }
+    const color = md.colors.find((c) => c === k.colorAr || c === k.color); const size = md.sizes.find((z) => z === k.size);
+    if (!color || !size) { missing.push({ ...l, why: `${md.code || md.name}: ${!color ? `اللون ${k.colorAr || k.color}` : `المقاس ${k.size}`} مش في الموديل` }); continue; }
+    const p = by.get(md.id) ?? { md, grid: {}, q: 0 }; by.set(md.id, p);
+    const key = cellKey(color, size); p.grid[key] = (p.grid[key] ?? 0) + Math.round(l.qty); p.q += Math.round(l.qty);
+  }
+  return { plans: [...by.values()].sort((a, b) => b.q - a.q), missing };
+}
+
 export type FacCmd =
   | { k: 'client'; row: Partial<FacClient> }
   | { k: 'clientArch'; id: string }
@@ -193,7 +304,9 @@ export type FacCmd =
   | { k: 'matArch'; id: string }
   | { k: 'move'; mt: string; kind: 'rcv' | 'ret' | 'adj'; q: number; jb?: string; note?: string; date?: string; cost?: number }
   | { k: 'issue'; jb: string; q: Record<string, number> }
-  | { k: 'job'; row: Pick<FacJob, 'cl' | 'md' | 'kind' | 'due' | 'grid'> & { price?: number; note?: string } }
+  | { k: 'job'; row: Pick<FacJob, 'cl' | 'md' | 'kind' | 'due' | 'grid'> & { price?: number; note?: string; mfg?: string } }
+  /** what a step turned out on a day, colour × size (a negative cell corrects an earlier entry) */
+  | { k: 'output'; id: string; s: ProdStep; grid: Record<string, number>; date?: string; note?: string }
   | { k: 'jobEdit'; id: string; due?: string; price?: number; note?: string; grid?: Record<string, number> }
   | { k: 'stage'; id: string; st: FacStage }
   | { k: 'prod'; id: string; f: 'cut' | 'sewn' | 'fin'; q: number }
@@ -209,6 +322,13 @@ const fail = (m: string): never => { throw new Error(m); };
 const text = (v: unknown, max = 500) => String(v ?? '').trim().slice(0, max);
 const isDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
 const PROD_AR = { cut: 'قص', sewn: 'خياطة', fin: 'تشطيب وتغليف' } as const;
+/** a production entry's cells: whole pieces, negative ones correct an earlier entry */
+const signedGrid = (g: Record<string, number>) => {
+  const o: Record<string, number> = {};
+  for (const [k, v] of Object.entries(g ?? {})) { const q = Number(v); if (!q) continue; if (!Number.isInteger(q) || Math.abs(q) > 1e6) fail('الكميات لازم تبقى قطع صحيحة.'); if (!k.includes('|')) fail('خانة غلط.'); o[k] = q; }
+  return o;
+};
+const cellAr = (k: string) => k.replace('|', ' · ');
 const cleanGrid = (g: Record<string, number>) => {
   const o: Record<string, number> = {};
   for (const [k, v] of Object.entries(g ?? {})) { const q = Number(v); if (!q) continue; if (!Number.isInteger(q) || q < 0 || q > 1e6) fail('الكميات لازم تبقى قطع صحيحة.'); if (!k.includes('|')) fail('خانة غلط.'); o[k] = q; }
@@ -313,8 +433,10 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
       const grid = cleanGrid(r.grid); if (!Object.keys(grid).length) fail('اكتب الكميات.');
       if (r.due && !isDay(r.due)) fail('تاريخ التسليم غلط.');
       const no = Math.max(0, ...f.jobs.map((x) => x.no)) + 1;
-      const j: FacJob = { id: c.uid('j'), no, cl: cl.id, md: m.id, kind: r.kind === 'sample' ? 'sample' : 'order', date: c.today, due: r.due ?? '', price: r2(Math.max(0, num(r.price ?? m.price))), grid, st: m.pat ? 'pattern' : 'new', cut: 0, sewn: 0, fin: 0, dlv: [], log: [], note: text(r.note), cx: null, arch: false };
-      log(j, `اتفتح الأمر: ${jobQty(j)} قطعة${j.due ? `، التسليم ${j.due}` : ''}`);
+      for (const k of Object.keys(grid)) { const [cc, zz] = splitCell(k); if (!m.colors.includes(cc) || !m.sizes.includes(zz)) fail(`${cellAr(k)} مش في ألوان ومقاسات الموديل.`); }
+      const j: FacJob = { id: c.uid('j'), no, cl: cl.id, md: m.id, kind: r.kind === 'sample' ? 'sample' : 'order', date: c.today, due: r.due ?? '', price: r2(Math.max(0, num(r.price ?? m.price))), grid, st: m.pat ? 'pattern' : 'new', cut: 0, sewn: 0, fin: 0, dlv: [], log: [], note: text(r.note), cx: null, arch: false, prod: [] };
+      if (r.mfg) { if (!/^MFG-\d{4}-\d{2}-\d{2}$/.test(r.mfg)) fail('أوردر التصنيع غلط.'); if (!cl.own) fail('أوردر المخزن بيتعمل على عميل المخزن.'); j.mfg = r.mfg; }
+      log(j, `اتفتح الأمر: ${jobQty(j)} قطعة${j.due ? `، التسليم ${j.due}` : ''}${j.mfg ? ` (من ${j.mfg})` : ''}`);
       f.jobs.push(j); return { state: f, id: j.id };
     }
     case 'jobEdit': {
@@ -342,6 +464,29 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
       if (q > 0 && stageIdx(j.st) < stageIdx(at)) j.st = at;
       if (cmd.f === 'fin' && j.fin >= jobQty(j) && j.st === 'finish') { j.st = 'ready'; log(j, 'المرحلة: جاهز للتسليم'); }
       return { state: f };
+    }
+    case 'output': {
+      const j = openJob(cmd.id); const step = PROD_STEPS.find((x) => x.key === cmd.s) ?? fail('مرحلة غلط.');
+      const date = cmd.date && isDay(cmd.date) ? cmd.date : c.today; if (date > c.today) fail('التاريخ في المستقبل.');
+      const g = signedGrid(cmd.grid); const q = Object.values(g).reduce((a, n) => a + n, 0);
+      if (!Object.keys(g).length) fail('اكتب الكميات.');
+      for (const k of Object.keys(g)) if (!(k in j.grid)) fail(`${cellAr(k)} مش في الأمر.`);
+      const done = stepCells(j, cmd.s); const p0 = prevStep(cmd.s); const from = p0 && hasStep(j, p0) ? stepCells(j, p0) : null;
+      const prevLabel = p0 ? PROD_STEPS.find((x) => x.key === p0)!.label : '';
+      for (const [k, v] of Object.entries(g)) {
+        const after = (done[k] ?? 0) + v;
+        if (after < 0) fail(`${cellAr(k)}: ${step.label} هيبقى بالسالب.`);
+        if (from && v > 0 && after > (from[k] ?? 0)) fail(`${cellAr(k)}: ${step.label} (${after}) أكتر من ${prevLabel} (${from[k] ?? 0}).`);
+      }
+      // the totals too (an order from before entries by size has totals only)
+      if (p0 && q > 0) { const pf = PROD_STEPS.find((x) => x.key === p0)!.field; if (j[step.field] + q > j[pf]) fail(`${step.label} (${j[step.field] + q}) أكتر من ${prevLabel} (${j[pf]}).`); }
+      const e: FacProd = { id: c.uid('o'), date, s: cmd.s, grid: g, q, note: text(cmd.note, 200), by: c.actor, t: c.now };
+      (j.prod ??= []).push(e);
+      j[step.field] = Math.max(0, j[step.field] + q);
+      log(j, `${step.label}${date !== c.today ? ` (${date})` : ''}: ${q > 0 ? '+' : ''}${q} (الإجمالي ${j[step.field]} من ${jobQty(j)})`);
+      if (q > 0 && stageIdx(j.st) < stageIdx(step.stage)) j.st = step.stage;
+      if (cmd.s === 'fin' && j.fin >= jobQty(j) && j.st === 'finish') { j.st = 'ready'; log(j, 'المرحلة: جاهز للتسليم'); }
+      return { state: f, id: e.id };
     }
     case 'deliver': {
       const j = job(cmd.id); if (j.arch || j.cx) fail(`${jobNo(j)} مقفول.`);
