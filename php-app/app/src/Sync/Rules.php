@@ -487,6 +487,8 @@ final class Rules
             case 'f_jobs':
             case 'f_sup':
             case 'f_po':
+            case 'f_qt':
+            case 'f_act':
                 $this->needFactory();
                 break;
             case 'f_mmoves':

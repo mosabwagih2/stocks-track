@@ -11,7 +11,7 @@ import { ErrorBox } from '@/femini/components/shared';
 import { Button, Card, Empty, Kpi, TableWrap, td, th } from '@/femini/components/ui';
 import { cn, fmt } from '@/femini/cn';
 import { runsFactory, seesFactoryMoney } from '@/femini/access';
-import { facSettings, FAC_STAGES, hallPlan, isOpen, jobQty, lineEfficiency, mrp, outputByDay, statement } from '@/femini/domain/factory';
+import { aging, dueActs, facSettings, FAC_STAGES, hallPlan, isOpen, jobQty, lineEfficiency, mrp, outputByDay, salesFunnel, statement } from '@/femini/domain/factory';
 import { addDays, dmy } from '@/femini/domain/dates';
 import { useWarehouseOrders } from '@/femini/components/factory/WarehouseOrders';
 import { JobSheet, NewJobSheet } from '@/femini/components/factory/JobSheet';
@@ -31,6 +31,8 @@ export default function FacHome() {
   const pieces = jobs.reduce((a, j) => a + jobQty(j), 0);
   const owed = seesFactoryMoney() ? f.clients.filter((c) => !c.arch).reduce((a, c) => a + Math.max(0, statement(f, c.id).bal), 0) : 0;
   const empty = !f.clients.length && !f.models.length && !f.jobs.length;
+  const fn = salesFunnel(f); const due = dueActs(f, d.today);
+  const late$ = seesFactoryMoney() ? f.clients.filter((c) => !c.arch).map((c) => ({ c, o: aging(f, c.id, d.today).overdue })).filter((x) => x.o > 0).sort((a, b) => b.o - a.o) : [];
   const s = facSettings(f); const week = outputByDay(f, addDays(d.today, -6), d.today); const now = week.find((x) => x.date === d.today);
   return (
     <div className="grid gap-5">
@@ -98,6 +100,16 @@ export default function FacHome() {
           {short.length ? <ul className="grid gap-2 text-sm">{short.map((r) => <li key={r.mat.id} className="flex items-center gap-2"><b>{r.mat.name}</b><span className="num ms-auto text-xs text-crit">{r.short ? `ناقص ${fmt(r.short)} ${r.mat.unit}` : `تحت الحد (${fmt(r.bal)})`}</span></li>)}</ul> : <Empty>الخامات مكفية.</Empty>}
         </Card>
       </div>
+      {(due.length > 0 || fn.samples.length > 0 || fn.open.length > 0 || late$.length > 0) && (
+        <Card title="المبيعات والعملاء" hint="متابعات ميعادها جه، عينات مستنية رد، عروض أسعار مفتوحة، وفلوس متأخرة" action={<Link to={'/factory/sales' as never} className="text-sm text-accent">التفاصيل</Link>}>
+          <ul className="grid gap-2 text-sm">
+            {due.slice(0, 5).map((a) => <li key={a.id} className="flex items-center gap-2"><b>{clientName(f, a.cl)}</b><span className="truncate text-muted">{a.note}</span><span className={cn('num ms-auto text-xs', a.next < d.today ? 'text-crit' : 'text-warn')}>متابعة {a.next}</span></li>)}
+            {fn.samples.length > 0 && <li>{fn.samples.length} عينة اتسلّمت ومستنية رد العميل</li>}
+            {fn.open.length > 0 && <li>{fn.open.length} عرض سعر مستني رد</li>}
+            {late$.slice(0, 5).map((x) => <li key={x.c.id} className="flex items-center gap-2"><b>{x.c.name}</b><span className="num ms-auto text-xs text-crit">متأخر {money(x.o)}</span></li>)}
+          </ul>
+        </Card>
+      )}
       {open && <JobSheet f={f} d={d} id={open} onClose={() => setOpen(null)} />}
       {add && <NewJobSheet f={f} d={d} onClose={() => setAdd(false)} onMade={(id) => { setAdd(false); setOpen(id); }} />}
     </div>

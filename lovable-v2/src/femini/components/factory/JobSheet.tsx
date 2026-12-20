@@ -12,7 +12,7 @@ import { useAct } from '@/femini/hooks/data';
 import { seesFactoryMoney, runsFactory } from '@/femini/access';
 import { can } from '@/femini/data/cpanel/ops';
 import { serverEdition } from '@/femini/data';
-import { dlvCells, dlvQty, FAC_STAGES, jobAxes, jobCost, jobNeeds, jobNo, jobQty, matBalance, PROD_STEPS, remainCells, splitCell, stageIdx, stepCells, stepRoom, type FacJob, type FacStage, type FacState, type ProdStep } from '@/femini/domain/factory';
+import { aging, credit, qtNo, dlvCells, dlvQty, FAC_STAGES, jobAxes, jobCost, jobNeeds, jobNo, jobQty, matBalance, PROD_STEPS, remainCells, splitCell, stageIdx, stepCells, stepRoom, type FacJob, type FacStage, type FacState, type ProdStep } from '@/femini/domain/factory';
 import { printJob } from './print';
 import type { Derived } from '@/femini/hooks/data';
 import { Bar, clientName, GridTable, JobNo, KIND_AR, matOf, modelLabel, modelOf, money, qtyFmt, StagePill, useFacRun } from './kit';
@@ -37,7 +37,10 @@ export function JobSheet({ f, d, id, onClose }: { f: FacState; d: Derived; id: s
           <Button size="sm" onClick={() => printJob(f, j, 'card')}><Printer className="size-4" /> كارت الشغل</Button>
           <Button size="sm" onClick={() => printJob(f, j, 'cut')}><Printer className="size-4" /> تذكرة القص</Button>
           {j.mfg && <Pill tone="info">من أوردر المخزن {j.mfg.slice(4)}</Pill>}
+          {j.qt && (() => { const q = f.qts.find((x) => x.id === j.qt); return q ? <Pill tone="info">من عرض السعر {qtNo(q)}</Pill> : null; })()}
+          {j.from && (() => { const sm = f.jobs.find((x) => x.id === j.from); return sm ? <Pill tone="info">من العينة {jobNo(sm)}</Pill> : null; })()}
         </div>
+        {j.kind === 'sample' && !j.cx && <SampleBox f={f} d={d} j={j} />}
         {j.cx && <Alert tone="crit">اتلغى يوم {j.cx.date} ({j.cx.by}){j.cx.reason ? `: ${j.cx.reason}` : ''}</Alert>}
         <Stepper j={j} edit={edit} />
         <Tabs value={tab} onChange={setTab} tabs={[['prod', 'الإنتاج'], ['work', 'الأمر'], ['mats', 'الخامات'], ...(seesFactoryMoney() ? [['cost', 'التكلفة الفعلية'] as [Tab, string]] : []), ['dlv', `التسليم (${dlvQty(j)}/${total})`], ['log', 'السجل']]} />
@@ -334,30 +337,33 @@ function DlvTab({ f, d, j }: { f: FacState; d: Derived; j: FacJob }) {
 }
 
 /** a new work order: client, model, order or sample, due date, the piece price, quantities by colour and size */
-export function NewJobSheet({ f, d, onClose, onMade }: { f: FacState; d: Derived; onClose: () => void; onMade: (id: string) => void }) {
+export function NewJobSheet({ f, d, init, onClose, onMade }: { f: FacState; d: Derived; /** a bulk order from an approved sample */ init?: { cl: string; md: string; from: string }; onClose: () => void; onMade: (id: string) => void }) {
   const run = useFacRun();
   const clients = f.clients.filter((c) => !c.arch); const models = f.models.filter((m) => !m.arch);
-  const [cl, setCl] = useState(clients[0]?.id ?? ''); const [md, setMd] = useState('');
+  const [cl, setCl] = useState(init?.cl ?? clients[0]?.id ?? ''); const [md, setMd] = useState(init?.md ?? '');
+  const sample = init ? f.jobs.find((x) => x.id === init.from) : undefined;
   const [kind, setKind] = useState<'order' | 'sample'>('order'); const [due, setDue] = useState(''); const [price, setPrice] = useState('');
   const [grid, setGrid] = useState<Record<string, number>>({}); const [note, setNote] = useState('');
   const shown = useMemo(() => models.filter((m) => !m.cl || m.cl === cl), [models, cl]);
   const m = models.find((x) => x.id === md);
   const save = async () => {
-    const r = await run({ k: 'job', row: { cl, md, kind, due, grid, note, ...(price !== '' ? { price: Number(price) } : {}) } }, 'اتفتح أمر شغل جديد');
+    const r = await run({ k: 'job', row: { cl, md, kind, due, grid, note, ...(price !== '' ? { price: Number(price) } : {}), ...(init ? { from: init.from } : {}) } }, 'اتفتح أمر شغل جديد');
     if (r?.id) onMade(r.id);
   };
   return (
-    <Sheet wide title="أمر شغل جديد" onClose={onClose} footer={<div className="flex gap-2"><Button variant="primary" disabled={!cl || !md || !Object.keys(grid).length} onClick={() => void save()}>افتح الأمر</Button><Button variant="ghost" onClick={onClose}>إلغاء</Button></div>}>
+    <Sheet wide title={sample ? `أمر إنتاج من العينة ${jobNo(sample)}` : 'أمر شغل جديد'} onClose={onClose} footer={<div className="flex gap-2"><Button variant="primary" disabled={!cl || !md || !Object.keys(grid).length} onClick={() => void save()}>افتح الأمر</Button><Button variant="ghost" onClick={onClose}>إلغاء</Button></div>}>
       {!clients.length || !models.length ? <Alert tone="warn">{!clients.length ? 'ضيف عميل الأول من صفحة العملاء.' : 'ضيف موديل الأول من صفحة الموديلات.'}</Alert> : (
         <div className="grid gap-4">
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="العميل"><select value={cl} onChange={(e) => { setCl(e.target.value); setMd(''); setGrid({}); }}>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}{c.own ? ' (المخزن)' : ''}</option>)}</select></Field>
-            <Field label="الموديل"><select value={md} onChange={(e) => { setMd(e.target.value); setGrid({}); setPrice(''); }}><option value="">اختار…</option>{shown.map((x) => <option key={x.id} value={x.id}>{modelLabel(x)}</option>)}</select></Field>
+            <Field label="العميل"><select value={cl} disabled={!!init} onChange={(e) => { setCl(e.target.value); setMd(''); setGrid({}); }}>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}{c.own ? ' (المخزن)' : ''}</option>)}</select></Field>
+            <Field label="الموديل"><select value={md} disabled={!!init} onChange={(e) => { setMd(e.target.value); setGrid({}); setPrice(''); }}><option value="">اختار…</option>{shown.map((x) => <option key={x.id} value={x.id}>{modelLabel(x)}</option>)}</select></Field>
             <Field label="النوع"><select value={kind} onChange={(e) => setKind(e.target.value as 'order' | 'sample')}><option value="order">أوردر</option><option value="sample">عينة</option></select></Field>
             <Field label="تاريخ تسليم العميل"><input type="date" min={d.today} value={due} onChange={(e) => setDue(e.target.value)} /></Field>
             {seesFactoryMoney() && <Field label={`سعر القطعة${m ? ` (سعر الموديل ${m.price})` : ''}`}><input type="number" min={0} value={price} placeholder={m ? String(m.price) : ''} onChange={(e) => setPrice(e.target.value)} /></Field>}
             <Field label="ملاحظة"><input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
           </div>
+          {sample?.appr?.note && <Alert>ملاحظات العميل على العينة: {sample.appr.note}</Alert>}
+          {seesFactoryMoney() && cl && <CreditWarn f={f} d={d} cl={cl} more={jobQty({ grid }) * (price !== '' ? Number(price) : m?.price ?? 0)} />}
           {m && (
             <>
               <div className="flex flex-wrap gap-2 text-xs">
@@ -370,5 +376,38 @@ export function NewJobSheet({ f, d, onClose, onMade }: { f: FacState; d: Derived
         </div>
       )}
     </Sheet>
+  );
+}
+
+/** before a new order: the client is late paying, or this order takes it over its credit limit */
+function CreditWarn({ f, d, cl, more }: { f: FacState; d: Derived; cl: string; more: number }) {
+  const a = aging(f, cl, d.today); const c = credit(f, cl, more);
+  if (!a.overdue && !c.over) return null;
+  return (
+    <Alert tone="warn">
+      {a.overdue > 0 && <>العميل عليه {money(a.overdue)} متأخرين عن ميعاد السداد (أقدمها من {a.oldest} يوم). </>}
+      {c.over && <>بالأمر ده هيبقى عليه {money(c.used)}، أكتر من حد الائتمان ({money(c.limit)}).</>}
+    </Alert>
+  );
+}
+
+/** a sample: what the client said of it, and the bulk order from it */
+function SampleBox({ f, d, j }: { f: FacState; d: Derived; j: FacJob }) {
+  const run = useFacRun(); const [bulk, setBulk] = useState(false); const can = runsFactory() && !j.arch;
+  const made = f.jobs.filter((x) => x.from === j.id);
+  const say = (ok: boolean) => { const note = prompt(ok ? 'ملاحظات العميل على العينة (اختياري)' : 'العميل رفض ليه؟'); if (note !== null) void run({ k: 'sample', id: j.id, ok, note }, ok ? 'العميل وافق على العينة' : 'العميل رفض العينة'); };
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-lav/30 p-3 text-sm">
+      <b>رأي العميل في العينة:</b>
+      {j.appr ? <Pill tone={j.appr.ok ? 'good' : 'crit'}>{j.appr.ok ? 'وافق' : 'رفض'} {j.appr.date}</Pill> : <span className="text-muted">{j.dlv.length ? 'لسه ما ردّش' : 'لسه ما اتسلمتش'}</span>}
+      {j.appr?.note && <span className="text-xs text-muted">{j.appr.note}</span>}
+      {made.length > 0 && <span className="text-xs">اتفتح منها: {made.map((x) => jobNo(x)).join('، ')}</span>}
+      {can && <span className="ms-auto flex gap-2">
+        {j.appr?.ok && <Button size="sm" variant="primary" onClick={() => setBulk(true)}>افتح أمر إنتاج منها</Button>}
+        {(!j.appr || !j.appr.ok) && <Button size="sm" onClick={() => say(true)}><Check className="size-4" /> وافق</Button>}
+        {(!j.appr || j.appr.ok) && !made.length && <Button size="sm" variant="ghost" onClick={() => say(false)}><Ban className="size-4" /> رفض</Button>}
+      </span>}
+      {bulk && <NewJobSheet f={f} d={d} init={{ cl: j.cl, md: j.md, from: j.id }} onClose={() => setBulk(false)} onMade={() => setBulk(false)} />}
+    </div>
   );
 }

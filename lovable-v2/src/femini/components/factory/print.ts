@@ -6,7 +6,7 @@
  *    boxes to write the layers, the marker's length, the fabric taken and what was cut.
  */
 import { FEMINI_LOGO } from '../logo';
-import { FAC_STAGES, issued, jobAxes, jobNo, jobQty, sam, type FacJob, type FacState } from '@/femini/domain/factory';
+import { FAC_STAGES, issued, jobAxes, jobNo, jobQty, qtNo, qtValue, sam, type FacJob, type FacQuote, type FacState } from '@/femini/domain/factory';
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const n2 = (n: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(n);
@@ -25,7 +25,11 @@ function gridHtml(j: FacJob, colors: string[], sizes: string[], blankRow?: strin
 function page(title: string, j: FacJob, f: FacState, body: string) {
   const m = f.models.find((x) => x.id === j.md); const cl = f.clients.find((x) => x.id === j.cl);
   const meta: [string, string][] = [['العميل', cl?.name ?? '—'], ['الموديل', m ? `${m.code ? `${m.code} · ` : ''}${m.name}` : '—'], ['الكمية', `${jobQty(j)} قطعة${j.kind === 'sample' ? ' (عينة)' : ''}`], ['التسليم', j.due || '—']];
-  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${title} ${esc(jobNo(j))}</title>
+  return doc(title, jobNo(j), j.date, meta, body);
+}
+
+function doc(title: string, no: string, date: string, meta: [string, string][], body: string) {
+  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${title} ${esc(no)}</title>
 <link href="${location.origin}/assets/fonts/fonts.css" rel="stylesheet">
 <style>*{box-sizing:border-box}html,body{margin:0}body{color:#1f1738;font:12.5px/1.45 "IBM Plex Sans Arabic","Segoe UI",Tahoma,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .sheet{width:210mm;min-height:297mm;padding:9mm 10mm;background:#fff}
@@ -34,7 +38,7 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px;bo
 h2{font-size:14px;margin:5mm 0 2mm}table{width:100%;border-collapse:collapse}th,td{border:1px solid #d3cbe6;padding:3px 7px;text-align:right}th{background:#f3f0f9;font-size:11.5px}.n{text-align:center;font-family:monospace}.ft td{background:#f3f0f9;font-weight:600}.bl td{height:7mm;color:#a59cc0;font-size:10.5px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:6mm}.box td{height:9mm}.nt{border:1px solid #d3cbe6;border-radius:8px;padding:6px 10px;margin-top:4mm;min-height:14mm}.mu{color:#655e80}
 @page{size:A4;margin:0}@media screen{body{background:#e9e6f0;padding:12px 0}.sheet{margin:0 auto;box-shadow:0 2px 10px rgba(31,23,56,.18)}}</style></head>
-<body><section class="sheet"><header><img src="${FEMINI_LOGO}" alt="Fémini"><h1>${title}</h1><div class="no"><b>${esc(jobNo(j))}</b><small>${esc(j.date)}</small></div></header>
+<body><section class="sheet"><header><img src="${FEMINI_LOGO}" alt="Fémini"><h1>${title}</h1><div class="no"><b>${esc(no)}</b><small>${esc(date)}</small></div></header>
 <div class="meta">${meta.map(([k, v]) => `<div><small>${k}</small><b>${esc(v)}</b></div>`).join('')}</div>${body}</section></body></html>`;
 }
 
@@ -64,10 +68,24 @@ function cutHtml(f: FacState, j: FacJob) {
 /** the printout's page */
 export const jobPrintHtml = (f: FacState, j: FacJob, what: 'card' | 'cut') => (what === 'card' ? cardHtml(f, j) : cutHtml(f, j));
 
-/** opens the printout in a new window and prints it */
-export function printJob(f: FacState, j: FacJob, what: 'card' | 'cut') {
+/** عرض السعر: for the client: the models, quantities, piece prices, the total, how long it holds */
+export function quotePrintHtml(f: FacState, q: FacQuote) {
+  const cl = f.clients.find((x) => x.id === q.cl);
+  const rows = q.lines.map((l, i) => { const m = f.models.find((x) => x.id === l.md);
+    return `<tr><td class="n">${i + 1}</td><td><b>${esc(m ? `${m.code ? `${m.code} · ` : ''}${m.name}` : '—')}</b>${l.note ? `<div class="mu">${esc(l.note)}</div>` : ''}${m ? `<div class="mu">المقاسات: ${esc(m.sizes.join('، '))} · الألوان: ${esc(m.colors.join('، '))}</div>` : ''}</td><td class="n">${n2(l.q)}</td><td class="n">${n2(l.price)}</td><td class="n"><b>${n2(l.q * l.price)}</b></td></tr>`; }).join('');
+  const meta: [string, string][] = [['العميل', cl?.name ?? '—'], ['التليفون', cl?.phone || '—'], ['صالح لحد', q.valid || '—'], ['الإجمالي', `${n2(qtValue(q))} ج`]];
+  return doc('عرض سعر', qtNo(q), q.date, meta, `<h2>الموديلات</h2><table><tr><th class="n">م</th><th>الموديل</th><th class="n">الكمية</th><th class="n">سعر القطعة</th><th class="n">القيمة</th></tr>${rows}
+<tr class="ft"><td colspan="4">الإجمالي (جنيه)</td><td class="n">${n2(qtValue(q))}</td></tr></table>
+<div class="nt"><small class="mu">ملاحظات وشروط</small><div>${esc(q.note) || 'الأسعار للقطعة شاملة الخامات والتشغيل. ميعاد التسليم بيتحدد مع تأكيد الأمر والعينة.'}</div></div>`);
+}
+export function printQuote(f: FacState, q: FacQuote) { return openPrint(quotePrintHtml(f, q)); }
+
+function openPrint(html: string) {
   const w = window.open('', '_blank'); if (!w) return false;
-  w.document.write(jobPrintHtml(f, j, what)); w.document.close();
+  w.document.write(html); w.document.close();
   w.onload = () => setTimeout(() => w.print(), 300);
   return true;
 }
+
+/** opens the printout in a new window and prints it */
+export function printJob(f: FacState, j: FacJob, what: 'card' | 'cut') { return openPrint(jobPrintHtml(f, j, what)); }

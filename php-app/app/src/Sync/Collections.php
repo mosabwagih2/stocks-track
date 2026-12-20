@@ -46,6 +46,8 @@ final class Collections
         'f_sup'     => 'id',      // suppliers
         'f_po'      => 'id',      // purchase orders: lines, what was received of each, state, log
         'f_spay'    => 'id',      // payments to suppliers, discounts, opening balances: written once, may be archived
+        'f_qt'      => 'id',      // quotations to clients: lines (model, quantity, price), state, the work orders a won one became
+        'f_act'     => 'id',      // follow-ups with clients: calls, visits, messages, the next follow-up day
         'fdel'      => 'id',      // factory deliveries (توريدات المصنع): the factory writes what it sent, the warehouse receives it (all, part, none)
     ];
 

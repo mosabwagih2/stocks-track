@@ -29,7 +29,11 @@ export const FAC_STAGES: { key: FacStage; label: string; hint: string }[] = [
 export const stageIdx = (s: FacStage) => FAC_STAGES.findIndex((x) => x.key === s);
 export const stageLabel = (s: FacStage) => FAC_STAGES[stageIdx(s)]?.label ?? s;
 
-export interface FacClient { id: string; name: string; phone: string; note: string; /** the warehouse (Fémini): its deliveries go to the warehouse as factory deliveries */ own: boolean; arch: boolean }
+export interface FacClient {
+  id: string; name: string; phone: string; note: string; /** the warehouse (Fémini): its deliveries go to the warehouse as factory deliveries */ own: boolean; arch: boolean;
+  /** days it has to pay a delivery (0 = on delivery) */ terms?: number;
+  /** the most it may owe, counting the orders not delivered yet (0 = no limit) */ limit?: number;
+}
 export interface FacBom { mt: string; /** per piece, in the material's unit */ q: number; /** waste % */ w: number }
 export interface FacOp { n: string; /** seconds per piece */ sec: number; /** piece rate paid for it (EGP), 0 = by the minute cost */ rate: number }
 export type MatKind = 'fabric' | 'acc' | 'pack';
@@ -57,6 +61,12 @@ export interface FacJob {
   prod?: FacProd[];
   /** the warehouse's production order (أوردر التصنيع, MFG-<day>) this order was made from */
   mfg?: string;
+  /** the quotation (FacQuote.id) this order was won from */
+  qt?: string;
+  /** the sample (a FacJob.id of kind sample) this order was made from */
+  from?: string;
+  /** a sample: what the client said of it */
+  appr?: { ok: boolean; date: string; by: string; note: string };
 }
 /** one production entry: what a step turned out on a day, per colour × size (negative = a correction) */
 export type ProdStep = 'cut' | 'sew' | 'fin';
@@ -80,8 +90,18 @@ export interface FacPo { id: string; no: number; sup: string; date: string; due:
 /** a payment to a supplier, a discount from them, or what was owed to them before (written once, may be archived) */
 export interface FacSupPay { id: string; sup: string; date: string; amt: number; k: PayKind; note: string; by: string; t: string; arch: boolean }
 
-export interface FacState { clients: FacClient[]; models: FacModel[]; mats: FacMat[]; moves: FacMove[]; jobs: FacJob[]; pays: FacPay[]; sups: FacSupplier[]; pos: FacPo[]; spays: FacSupPay[]; st: Partial<FacSettings> }
-export const emptyFac = (): FacState => ({ clients: [], models: [], mats: [], moves: [], jobs: [], pays: [], sups: [], pos: [], spays: [], st: {} });
+// ---- sales (CRM): quotations to clients, follow-ups with them
+export interface FacQtLine { md: string; q: number; price: number; note: string }
+export type QtState = 'draft' | 'sent' | 'won' | 'lost';
+export const QT_STATE_AR: Record<QtState, string> = { draft: 'مسودة', sent: 'اتبعت للعميل', won: 'اتقبل', lost: 'اترفض' };
+export interface FacQuote { id: string; no: number; cl: string; date: string; /** valid until */ valid: string; lines: FacQtLine[]; st: QtState; /** why it was lost */ why: string; note: string; log: FacLog[]; /** the work orders it became */ jobs: string[]; arch: boolean }
+export type ActKind = 'call' | 'visit' | 'msg' | 'note';
+export const ACT_KIND_AR: Record<ActKind, string> = { call: 'مكالمة', visit: 'زيارة', msg: 'رسالة', note: 'ملاحظة' };
+/** something done with a client, and the day to follow it up ('' = none); done once followed up */
+export interface FacAct { id: string; cl: string; date: string; k: ActKind; note: string; next: string; done: boolean; by: string; t: string }
+
+export interface FacState { clients: FacClient[]; models: FacModel[]; mats: FacMat[]; moves: FacMove[]; jobs: FacJob[]; pays: FacPay[]; sups: FacSupplier[]; pos: FacPo[]; spays: FacSupPay[]; qts: FacQuote[]; acts: FacAct[]; st: Partial<FacSettings> }
+export const emptyFac = (): FacState => ({ clients: [], models: [], mats: [], moves: [], jobs: [], pays: [], sups: [], pos: [], spays: [], qts: [], acts: [], st: {} });
 /** a factory state saved before a list existed gets it empty */
 export const facOf = (x: Partial<FacState> | null | undefined): FacState => ({ ...emptyFac(), ...(x ?? {}) });
 export const facSettings = (f: FacState): FacSettings => ({ ...FAC_ST_DEFAULT, ...f.st });
@@ -352,6 +372,49 @@ export function supStatement(f: FacState, sup: string) {
   return { rows, dr: r2(rows.reduce((a, r) => a + r.dr, 0)), cr: r2(rows.reduce((a, r) => a + r.cr, 0)), bal, open, openValue: r2(open.reduce((a, p) => a + p.lines.reduce((b, l) => b + Math.max(0, l.q - l.got) * l.price, 0), 0)) };
 }
 export const SUP_PAY_AR: Record<PayKind, string> = { pay: 'دفعة للمورد', open: 'رصيد افتتاحي (علينا)', disc: 'خصم من المورد' };
+
+// ------------------------------------------------------------------ sales (CRM)
+
+export const qtNo = (q: Pick<FacQuote, 'no'>) => `ع-${String(q.no).padStart(4, '0')}`;
+export const qtValue = (q: Pick<FacQuote, 'lines'>) => r2(q.lines.reduce((a, l) => a + l.q * l.price, 0));
+/** a quotation still waiting for the client's answer */
+export const qtOpen = (q: FacQuote) => !q.arch && (q.st === 'draft' || q.st === 'sent');
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 864e5);
+
+export interface AgeRow { date: string; due: string; desc: string; amt: number; /** not paid of it yet */ left: number; /** days past its due day (≤ 0: not due yet) */ late: number }
+export const AGE_BUCKETS = ['لسه ما استحقش', '1–30 يوم', '31–60 يوم', '61–90 يوم', 'أكتر من 90 يوم'] as const;
+/**
+ * What a client owes, by how late it is: each delivery (and the opening balance) is due its date + the client's payment days;
+ * the payments and discounts pay the oldest first. buckets: not due yet, 1–30, 31–60, 61–90, over 90 days late.
+ */
+export function aging(f: FacState, cl: string, today: string) {
+  const terms = Math.max(0, num(f.clients.find((x) => x.id === cl)?.terms));
+  const rows: AgeRow[] = [];
+  for (const r of statement(f, cl).rows) if (r.dr > 0) { const due = addDay(r.date, terms); rows.push({ date: r.date, due, desc: r.desc, amt: r.dr, left: r.dr, late: daysBetween(due, today) }); }
+  let paid = f.pays.filter((p) => p.cl === cl && !p.arch && p.k !== 'open').reduce((a, p) => a + p.amt, 0);
+  for (const r of rows) { const x = Math.min(r.left, paid); r.left = r2(r.left - x); paid = r2(paid - x); }
+  const buckets = [0, 0, 0, 0, 0];
+  for (const r of rows) if (r.left > 0) buckets[r.late <= 0 ? 0 : r.late <= 30 ? 1 : r.late <= 60 ? 2 : r.late <= 90 ? 3 : 4] += r.left;
+  const owing = rows.filter((r) => r.left > 0);
+  return { rows: owing, buckets: buckets.map(r2), overdue: r2(buckets.slice(1).reduce((a, n) => a + n, 0)), oldest: owing.reduce((a, r) => Math.max(a, r.late), 0), terms };
+}
+/** the client's credit: what it owes + the orders not delivered yet, against its limit (0 = no limit) */
+export function credit(f: FacState, cl: string, more = 0) {
+  const s = statement(f, cl); const limit = Math.max(0, num(f.clients.find((x) => x.id === cl)?.limit));
+  const used = r2(Math.max(0, s.bal) + s.openValue + more);
+  return { limit, used, room: limit ? r2(limit - used) : Infinity, over: limit > 0 && used > limit };
+}
+/** follow-ups due by today, the oldest first */
+export const dueActs = (f: FacState, today: string) => f.acts.filter((a) => !a.done && a.next && a.next <= today).sort((a, b) => a.next.localeCompare(b.next));
+/** quotations and samples waiting for the client, and what came of the quotations (won ÷ answered) */
+export function salesFunnel(f: FacState) {
+  const qs = f.qts.filter((q) => !q.arch);
+  const won = qs.filter((q) => q.st === 'won'), lost = qs.filter((q) => q.st === 'lost');
+  return {
+    open: qs.filter(qtOpen), won, lost, rate: won.length + lost.length ? Math.round((won.length / (won.length + lost.length)) * 100) : null,
+    samples: f.jobs.filter((j) => j.kind === 'sample' && !j.arch && !j.cx && !j.appr && j.dlv.length > 0),
+  };
+}
 const qtyN = (n: number) => String(Math.round(n * 100) / 100);
 
 export type FacCmd =
@@ -363,7 +426,7 @@ export type FacCmd =
   | { k: 'matArch'; id: string }
   | { k: 'move'; mt: string; kind: 'rcv' | 'ret' | 'adj'; q: number; jb?: string; note?: string; date?: string; cost?: number }
   | { k: 'issue'; jb: string; q: Record<string, number> }
-  | { k: 'job'; row: Pick<FacJob, 'cl' | 'md' | 'kind' | 'due' | 'grid'> & { price?: number; note?: string; mfg?: string } }
+  | { k: 'job'; row: Pick<FacJob, 'cl' | 'md' | 'kind' | 'due' | 'grid'> & { price?: number; note?: string; mfg?: string; from?: string } }
   /** what a step turned out on a day, colour × size (a negative cell corrects an earlier entry) */
   | { k: 'output'; id: string; s: ProdStep; grid: Record<string, number>; date?: string; note?: string }
   | { k: 'jobEdit'; id: string; due?: string; price?: number; note?: string; grid?: Record<string, number> }
@@ -381,7 +444,16 @@ export type FacCmd =
   | { k: 'poState'; id: string; st: 'sent' | 'cx' | 'done' }
   /** what came of a purchase order: into the materials' stock at the order's price */
   | { k: 'poRecv'; id: string; q: Record<string, number>; date?: string; note?: string }
-  | { k: 'spay'; sup: string; amt: number; kind: PayKind; date?: string; note?: string };
+  | { k: 'spay'; sup: string; amt: number; kind: PayKind; date?: string; note?: string }
+  /** a new quotation, or a draft / sent one changed */
+  | { k: 'quote'; row: { id?: string; cl: string; valid?: string; note?: string; lines: { md: string; q: number; price: number; note?: string }[] } }
+  | { k: 'quoteState'; id: string; st: 'sent' | 'lost'; why?: string }
+  /** the client took it: a work order for each line given its colours × sizes */
+  | { k: 'quoteWin'; id: string; due?: string; grids: Record<number, Record<string, number>> }
+  /** what the client said of a sample */
+  | { k: 'sample'; id: string; ok: boolean; note?: string }
+  | { k: 'act'; row: { cl: string; k: ActKind; note: string; date?: string; next?: string } }
+  | { k: 'actDone'; id: string };
 export interface FacCtx { actor: string; today: string; now: string; /** a fresh unique id with this prefix */ uid: (p: string) => string }
 export interface FacResult { state: FacState; id?: string }
 
@@ -412,12 +484,33 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
     if (o.cost != null && o.cost > 0) v.cost = r2(o.cost);
     f.moves.push(v); return v;
   };
+  const mkJob = (r: Extract<FacCmd, { k: 'job' }>['row'], qt?: string): FacResult => {
+    const cl = f.clients.find((x) => x.id === r.cl && !x.arch) ?? fail('اختار العميل.');
+    const m = f.models.find((x) => x.id === r.md && !x.arch) ?? fail('اختار الموديل.');
+    const grid = cleanGrid(r.grid); if (!Object.keys(grid).length) fail('اكتب الكميات.');
+    if (r.due && !isDay(r.due)) fail('تاريخ التسليم غلط.');
+    const no = Math.max(0, ...f.jobs.map((x) => x.no)) + 1;
+    for (const k of Object.keys(grid)) { const [cc, zz] = splitCell(k); if (!m.colors.includes(cc) || !m.sizes.includes(zz)) fail(`${cellAr(k)} مش في ألوان ومقاسات الموديل.`); }
+    const j: FacJob = { id: c.uid('j'), no, cl: cl.id, md: m.id, kind: r.kind === 'sample' ? 'sample' : 'order', date: c.today, due: r.due ?? '', price: r2(Math.max(0, num(r.price ?? m.price))), grid, st: m.pat ? 'pattern' : 'new', cut: 0, sewn: 0, fin: 0, dlv: [], log: [], note: text(r.note), cx: null, arch: false, prod: [] };
+    if (r.mfg) { if (!/^MFG-\d{4}-\d{2}-\d{2}$/.test(r.mfg)) fail('أوردر التصنيع غلط.'); if (!cl.own) fail('أوردر المخزن بيتعمل على عميل المخزن.'); j.mfg = r.mfg; }
+    if (qt) j.qt = qt;
+    if (r.from) {
+      const sm = f.jobs.find((x) => x.id === r.from) ?? fail('العينة دي مش موجودة.');
+      if (sm.kind !== 'sample' || sm.cl !== cl.id || sm.md !== m.id) fail('العينة لازم تبقى لنفس العميل ونفس الموديل.');
+      if (sm.appr && !sm.appr.ok) fail('العميل رفض العينة دي.');
+      j.from = sm.id; log(sm, `اتفتح منها أمر إنتاج ${jobNo(j)}`);
+    }
+    log(j, `اتفتح الأمر: ${jobQty(j)} قطعة${j.due ? `، التسليم ${j.due}` : ''}${j.mfg ? ` (من ${j.mfg})` : ''}${j.from ? ` (من العينة ${jobNo(f.jobs.find((x) => x.id === j.from)!)})` : ''}`);
+    f.jobs.push(j); return { state: f, id: j.id };
+  };
   switch (cmd.k) {
     case 'client': {
       const name = text(cmd.row.name, 80); if (!name) fail('اكتب اسم العميل.');
       if (f.clients.some((x) => !x.arch && x.id !== cmd.row.id && x.name === name)) fail('فيه عميل بنفس الاسم.');
       const x = cmd.row.id ? f.clients.find((y) => y.id === cmd.row.id) ?? fail('العميل ده مش موجود.') : null;
-      const row: FacClient = { id: x?.id ?? c.uid('c'), name, phone: text(cmd.row.phone, 40), note: text(cmd.row.note), own: !!cmd.row.own, arch: x?.arch ?? false };
+      const terms = Math.round(num(cmd.row.terms ?? x?.terms)); const limit = r2(num(cmd.row.limit ?? x?.limit));
+      if (terms < 0 || terms > 365) fail('أيام السداد من 0 لـ 365.'); if (limit < 0) fail('حد الائتمان غلط.');
+      const row: FacClient = { id: x?.id ?? c.uid('c'), name, phone: text(cmd.row.phone, 40), note: text(cmd.row.note), own: !!cmd.row.own, arch: x?.arch ?? false, terms, limit };
       if (x) Object.assign(x, row); else f.clients.push(row);
       return { state: f, id: row.id };
     }
@@ -495,18 +588,61 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
       log(j, `صرف خامات: ${out.join('، ')}`);
       return { state: f };
     }
-    case 'job': {
-      const r = cmd.row;
-      const cl = f.clients.find((x) => x.id === r.cl && !x.arch) ?? fail('اختار العميل.');
-      const m = f.models.find((x) => x.id === r.md && !x.arch) ?? fail('اختار الموديل.');
-      const grid = cleanGrid(r.grid); if (!Object.keys(grid).length) fail('اكتب الكميات.');
-      if (r.due && !isDay(r.due)) fail('تاريخ التسليم غلط.');
-      const no = Math.max(0, ...f.jobs.map((x) => x.no)) + 1;
-      for (const k of Object.keys(grid)) { const [cc, zz] = splitCell(k); if (!m.colors.includes(cc) || !m.sizes.includes(zz)) fail(`${cellAr(k)} مش في ألوان ومقاسات الموديل.`); }
-      const j: FacJob = { id: c.uid('j'), no, cl: cl.id, md: m.id, kind: r.kind === 'sample' ? 'sample' : 'order', date: c.today, due: r.due ?? '', price: r2(Math.max(0, num(r.price ?? m.price))), grid, st: m.pat ? 'pattern' : 'new', cut: 0, sewn: 0, fin: 0, dlv: [], log: [], note: text(r.note), cx: null, arch: false, prod: [] };
-      if (r.mfg) { if (!/^MFG-\d{4}-\d{2}-\d{2}$/.test(r.mfg)) fail('أوردر التصنيع غلط.'); if (!cl.own) fail('أوردر المخزن بيتعمل على عميل المخزن.'); j.mfg = r.mfg; }
-      log(j, `اتفتح الأمر: ${jobQty(j)} قطعة${j.due ? `، التسليم ${j.due}` : ''}${j.mfg ? ` (من ${j.mfg})` : ''}`);
-      f.jobs.push(j); return { state: f, id: j.id };
+    case 'job': return mkJob(cmd.row);
+    case 'quote': {
+      const r = cmd.row; const cl = f.clients.find((x) => x.id === r.cl && !x.arch) ?? fail('اختار العميل.');
+      if (r.valid && !isDay(r.valid)) fail('تاريخ صلاحية العرض غلط.');
+      const lines: FacQtLine[] = (r.lines ?? []).filter((l) => l.md).map((l) => {
+        const m = f.models.find((x) => x.id === l.md && !x.arch) ?? fail('موديل مش موجود.'); const q = Math.round(num(l.q)); const price = r2(num(l.price));
+        if (!(q > 0)) fail(`اكتب كمية ${m.name}.`); if (price < 0) fail('السعر غلط.');
+        return { md: m.id, q, price, note: text(l.note, 200) };
+      });
+      if (!lines.length) fail('العرض لازم يبقى فيه موديل واحد على الأقل.');
+      const desc = `${lines.length} موديل، ${lines.reduce((a, l) => a + l.q, 0)} قطعة، ${qtValue({ lines })} ج`;
+      if (r.id) {
+        const q = f.qts.find((x) => x.id === r.id) ?? fail('العرض ده مش موجود.'); if (!qtOpen(q)) fail(`${qtNo(q)} مينفعش يتعدّل.`);
+        Object.assign(q, { cl: cl.id, valid: r.valid ?? q.valid, note: text(r.note), lines }); q.log.push({ t: c.now, by: c.actor, m: `اتعدّل العرض: ${desc}` });
+        return { state: f, id: q.id };
+      }
+      const q: FacQuote = { id: c.uid('q'), no: Math.max(0, ...f.qts.map((x) => x.no)) + 1, cl: cl.id, date: c.today, valid: r.valid ?? '', lines, st: 'draft', why: '', note: text(r.note), log: [{ t: c.now, by: c.actor, m: `اتعمل عرض السعر: ${desc}` }], jobs: [], arch: false };
+      f.qts.push(q); return { state: f, id: q.id };
+    }
+    case 'quoteState': {
+      const q = f.qts.find((x) => x.id === cmd.id) ?? fail('العرض ده مش موجود.'); if (!qtOpen(q)) fail(`${qtNo(q)} اتقفل.`);
+      if (cmd.st === 'sent') { if (q.st !== 'draft') fail('العرض اتبعت قبل كده.'); q.st = 'sent'; q.log.push({ t: c.now, by: c.actor, m: 'اتبعت للعميل' }); }
+      else if (cmd.st === 'lost') { q.st = 'lost'; q.why = text(cmd.why, 200); q.log.push({ t: c.now, by: c.actor, m: `العميل رفض${q.why ? `: ${q.why}` : ''}` }); }
+      else fail('حالة غلط.');
+      return { state: f };
+    }
+    case 'quoteWin': {
+      const q = f.qts.find((x) => x.id === cmd.id) ?? fail('العرض ده مش موجود.'); if (!qtOpen(q)) fail(`${qtNo(q)} اتقفل.`);
+      const ids: string[] = [];
+      q.lines.forEach((l, i) => {
+        const g = cmd.grids?.[i]; if (!g || !Object.values(g).some((n) => num(n) > 0)) return;
+        ids.push(mkJob({ cl: q.cl, md: l.md, kind: 'order', due: cmd.due ?? '', grid: g, price: l.price, note: [`من عرض السعر ${qtNo(q)}`, l.note].filter(Boolean).join(' · ') }, q.id).id!);
+      });
+      if (!ids.length) fail('اكتب كميات لون × مقاس لموديل واحد على الأقل.');
+      q.st = 'won'; q.jobs = ids; q.log.push({ t: c.now, by: c.actor, m: `العميل وافق: اتفتح ${ids.length} أمر شغل (${ids.map((id) => jobNo(f.jobs.find((j) => j.id === id)!)).join('، ')})` });
+      return { state: f, id: ids[0] };
+    }
+    case 'sample': {
+      const j = job(cmd.id); if (j.kind !== 'sample') fail('ده مش أمر عينة.'); if (j.cx || j.arch) fail(`${jobNo(j)} مقفول.`);
+      j.appr = { ok: !!cmd.ok, date: c.today, by: c.actor, note: text(cmd.note, 200) };
+      log(j, `${cmd.ok ? 'العميل وافق على العينة' : 'العميل رفض العينة'}${j.appr.note ? `: ${j.appr.note}` : ''}`);
+      return { state: f };
+    }
+    case 'act': {
+      const r = cmd.row; const cl = f.clients.find((x) => x.id === r.cl) ?? fail('العميل ده مش موجود.');
+      if (!(r.k in ACT_KIND_AR)) fail('نوع غلط.'); const note = text(r.note); if (!note) fail('اكتب حصل إيه.');
+      const date = r.date && isDay(r.date) ? r.date : c.today; if (date > c.today) fail('التاريخ في المستقبل.');
+      if (r.next && (!isDay(r.next) || r.next < date)) fail('يوم المتابعة غلط.');
+      // a new follow-up with a client answers the ones that were due for them
+      for (const a of f.acts) if (a.cl === cl.id && !a.done && a.next && a.next <= date) a.done = true;
+      const a: FacAct = { id: c.uid('a'), cl: cl.id, date, k: r.k, note, next: r.next ?? '', done: false, by: c.actor, t: c.now };
+      f.acts.push(a); return { state: f, id: a.id };
+    }
+    case 'actDone': {
+      const a = f.acts.find((x) => x.id === cmd.id) ?? fail('المتابعة دي مش موجودة.'); a.done = true; return { state: f };
     }
     case 'jobEdit': {
       const j = openJob(cmd.id);
