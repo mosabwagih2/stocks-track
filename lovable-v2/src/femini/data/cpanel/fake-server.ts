@@ -256,6 +256,22 @@ function checkDoc(doc: Row, existing: Row | null, x: { need: (p: string) => void
   if (!allowed.includes(status)) throw new HttpError(422, 'bad_doc', 'حالة المستند غير مسموحة.');
   // Rules::checkDoc: a receipt only answers a delivery the factory sent
   if (!existing && type === 'RCV' && String(doc.status ?? '') === 'done' && !x.hasDelivery(String(doc.hdr?.delivery ?? ''))) throw new HttpError(422, 'no_delivery', 'الاستلام لازم يكون على توريد المصنع بعته.');
+  if (type === 'SHP') {   // Rules::checkShopDelivery: somebody else than whoever recorded the supply confirms it, once
+    const was = existing ? (existing.hdr as Row | undefined)?.delivered : null; const now = (doc.hdr as Row | undefined)?.delivered;
+    if (now || was) {
+      const same = new HttpError(409, 'same_person', 'اللي عمل التوريد مش بيأكّده: لازم حد تاني يأكّد التسليم للمحل.');
+      if (!existing) throw same;
+      if (encode(was ?? null) !== encode(now ?? null)) {
+        if (was) throw new HttpError(409, 'immutable', 'التسليم متأكد قبل كده.');
+        if (existing.status !== 'done') throw new HttpError(409, 'immutable', 'الإذن ده اتعكس.');
+        if (!isAdmin) x.need('ship');
+        const by = now && typeof now === 'object' ? (now as Row).by : null;
+        if (typeof by !== 'string' || !by) throw new HttpError(422, 'bad_doc', 'تأكيد التسليم لازم يكون باسم اللي أكّده.');
+        x.actorField(by, null);
+        if (existing.by === x.user.name) throw same;
+      }
+    }
+  }
   if (!existing) { if (type !== 'SWP') x.need(perm); if (doc.by !== x.user.name) throw new HttpError(403, 'forged_actor', 'اسم منفّذ المستند لازم يكون اسمك.'); if (status === 'done') x.openDay(String(doc.date ?? '')); return; }
   if (existing.status === 'done' && status === 'reversed' && (isAdmin || x.can(perm))) { if (core({ ...existing, status: 'reversed' }) === core(doc)) return; }
   if (['done', 'reversed'].includes(existing.status)) { if (status !== existing.status || core(existing) !== core(doc)) throw new HttpError(409, 'immutable', `المستند اتأكد ومش بيتعدّل (${doc.no}).`); return; }

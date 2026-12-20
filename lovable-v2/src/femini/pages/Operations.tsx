@@ -30,7 +30,7 @@ import { returnTicket } from '@/femini/domain/returnTicket';
 import { actor } from '@/femini/data/repo';
 import type { Derived } from '@/femini/hooks/data';
 import type { Doc, Loc, OpDraft, ReturnReview } from '@/femini/domain/types';
-import { approvesReturns, canSwap, swapNeedsApproval, swapSide } from '@/femini/access';
+import { approvesReturns, canSwap, confirmsShopSupply, swapNeedsApproval, swapSide } from '@/femini/access';
 import { useQueryClient } from '@tanstack/react-query';
 import { actInbox, inboxFile, INBOX_KEY, type InboxItem } from '@/femini/data/cpanel/inbox';
 import { inboxVisible, useInbox } from '@/femini/hooks/inbox';
@@ -645,7 +645,8 @@ function OpForm({ d, type, draft, prefill, inbox, onDone, onBack, onOpen }: { d:
 
 /* ------------------------------------------------------------------ doc details, delivery note */
 function ShopActions({ d, doc }: { d: Derived; doc: Doc }) {
-  const act = useAct(); const [photo, setPhoto] = useState<File | null>(null); const [busy, setBusy] = useState(false);
+  const act = useAct(); const [busy, setBusy] = useState(false);
+  const mine = serverEdition && doc.by === actor(); const confirms = confirmsShopSupply(doc.by, actor());
   return (
     <div className="grid gap-3 rounded-xl border border-line bg-lav p-3">
       <div className="flex flex-wrap gap-2">
@@ -655,9 +656,11 @@ function ShopActions({ d, doc }: { d: Derived; doc: Doc }) {
         <Button onClick={() => act(() => deliveryNoteExcel(doc, d.skuMap, d.modelMap).then(() => true), 'تم تجهيز Excel')}><Download className="size-4" /> Excel</Button>
       </div>
       {doc.type === 'SHP' && !doc.hdr.delivered && doc.status === 'done' && <>
-        <Alert tone="warn">صورة الإذن الموقّع من الطرفين إجبارية لتأكيد التسليم، وبعد التأكيد مش بتتغيّر.</Alert>
-        <PhotoInput file={photo} onChange={setPhoto} label="صورة الإذن الموقّع" />
-        <Button variant="primary" disabled={!photo || busy} onClick={async () => { setBusy(true); await act(() => repo.confirmShopDelivery(doc.no, photo!), 'اتأكد التسليم للمحل'); setBusy(false); }}><Truck className="size-4" /> تأكيد التسليم للمحل</Button></>}
+        {mine ? <Alert tone="warn">إنت اللي عملت التوريد ده، فلازم حد تاني يأكّد إنه اتسلّم للمحل.</Alert>
+          : confirms ? <>
+            <Alert tone="warn">أكّد إن القطع دي وصلت المحل فعلًا. بعد التأكيد مش بيتغيّر.</Alert>
+            <Button variant="primary" disabled={busy} onClick={async () => { setBusy(true); await act(() => repo.confirmShopDelivery(doc.no), 'اتأكد التسليم للمحل'); setBusy(false); }}><Truck className="size-4" /> تأكيد التسليم للمحل</Button></>
+          : <Alert tone="warn">مستني حد معاه صلاحية «توريد للمحل» يأكّد التسليم.</Alert>}</>}
     </div>
   );
 }

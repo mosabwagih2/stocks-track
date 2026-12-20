@@ -191,6 +191,19 @@ function mdy(s: string): string {
   return m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : '';
 }
 
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+/**
+ * A day as yyyy-mm-dd from what a sheet writes: already ISO, «16-Nov-26» / «16-Nov-2026» (Amazon's Refund tab) or «11/16/2026».
+ * '' when it cannot be read. Sorting and showing need one form: the raw text mixed «16-Nov-26» with «2026-11-20».
+ */
+export function sheetDay(s: string): string {
+  const t = String(s ?? '').trim();
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(t); if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  const dm = /^(\d{1,2})[-\s/]([a-z]{3})[a-z]*[-\s/,]+(\d{2}|\d{4})$/i.exec(t);
+  if (dm) { const mo = MONTHS.indexOf(dm[2].toLowerCase()); if (mo >= 0) return `${dm[3].length === 2 ? `20${dm[3]}` : dm[3]}-${String(mo + 1).padStart(2, '0')}-${dm[1].padStart(2, '0')}`; }
+  return mdy(t);
+}
+
 /** Amazon order report (one row per order line). The same line twice is kept once. */
 export function parseAmazon(g: Grid): MkLine[] {
   const ix = header(g, ['amazon-order-id', 'order-item-id', 'purchase-date', 'order-status', 'sku', 'quantity'], 'أمازون');
@@ -468,9 +481,9 @@ export function expectedReturns(lines: MkLine[], refunds: RefundRow[], posts: Ma
   for (const r of refunds) {
     if (!r.tracking && !/c-returns/i.test(r.type)) continue;   // a refund without a return: nothing comes back
     const l = byOrderSku.get(`${r.order}|${r.sku}`); if (!l) continue;
-    add(l, 'customer', r.qty, 'Refund', r.requested, r.reason);
+    add(l, 'customer', r.qty, 'Refund', sheetDay(r.requested) || r.requested, r.reason);
   }
-  return [...out.values()].sort((a, b) => a.date.localeCompare(b.date));
+  return [...out.values()].sort((a, b) => b.date.localeCompare(a.date));   // the newest day first
 }
 
 // ---------------------------------------------------------------- per day, for the home page

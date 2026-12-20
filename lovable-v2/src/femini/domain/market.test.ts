@@ -167,6 +167,10 @@ describe('stock moves from the sheet', () => {
     expect(byId['AMAZON|i4'].kind).toBe('rto');
     expect(byId['NOON|N1-1'].kind).toBe('customer');
     expect(byId['NOON|N2-1'].kind).toBe('rto');
+    // one form of day (the Refund tab's «7-Dec-26» too), the newest first
+    expect(ex.every((x) => /^\d{4}-\d{2}-\d{2}$/.test(x.date))).toBe(true);
+    expect(ex.map((x) => x.date)).toEqual([...ex.map((x) => x.date)].sort().reverse());
+    expect(byId['AMAZON|i2'].date).toBe('2026-12-07');
   });
 });
 
@@ -219,5 +223,12 @@ describe('the month with Amazon / noon', () => {
     const { marketWindow } = await import('./market');
     const l = (o: Partial<import('./market').MkLine>) => ({ ch: 'AMAZON' as const, order: 'A1', item: 'i', sku: '', family: 'F', size: 'L', qty: 1, state: 'done' as const, status: '', date: '2026-12-02', shipped: '', title: '', ...o });
     expect(marketWindow([l({}), l({ item: 'j' }), l({ order: 'A2', state: 'pending' }), l({ order: 'A3', state: 'cancel' }), l({ order: 'A4', date: '2026-11-30' })], '2026-12-01', '2026-12-31')).toEqual({ orders: 2, shipped: 1, cancelled: 1 });
+  });
+});
+
+describe('expected returns: one form of day, the newest first', () => {
+  it('reads the days a sheet writes', async () => {
+    const { sheetDay } = await import('./market');
+    expect(['16-Nov-26', '2-Dec-2026', '2026-11-20', '2026-11-20T10:00:00Z', '11/16/2026', 'x'].map(sheetDay)).toEqual(['2026-11-16', '2026-12-02', '2026-11-20', '2026-11-20', '2026-11-16', '']);
   });
 });

@@ -100,6 +100,22 @@ describe('server edition', () => {
     await r.postOp({ type: 'CLN', date: T, hdr: { from: 'READY', to: 'DIRTY' }, lines: [{ sku: skus[8], q: 1 }] }); await check(srv, r);   // a closed day still takes it
   });
 
+  it('a shop supply is confirmed by somebody else, without a photo (Rules::checkShopDelivery)', async () => {
+    const srv = createFakeServer(boot(), ADMIN); setActor(ADMIN.name);
+    const r = createMemoryRepo(createServerBackend(srv.bootNow(), srv.transport)); await r.snapshot();
+    const shp = await r.postOp({ type: 'SHP', date: T, hdr: { shop: 'المحل' }, lines: [{ sku: skus[7], q: 2 }] }); await check(srv, r);
+    await expect(r.confirmShopDelivery(shp.doc)).rejects.toThrow(/حد تاني/);   // whoever recorded it never confirms it
+    const as = (u: FakeUser) => { const s2 = createFakeServer(srv.bootNow(), u); setActor(u.name); return { srv: s2, r: createMemoryRepo(createServerBackend(s2.bootNow(), s2.transport)) }; };
+    const none = as({ id: 'u5', name: 'Omar', role: 'pack', perms: ['scan'] });   // without «توريد للمحل» the server refuses it
+    await expect(none.r.confirmShopDelivery(shp.doc)).rejects.toThrow();
+    const other = as({ id: 'u7', name: 'Sara', role: 'sup', perms: ['ship'] });
+    await other.r.confirmShopDelivery(shp.doc); await check(other.srv, other.r);
+    const reread = createMemoryRepo(createServerBackend(other.srv.bootNow(), other.srv.transport));   // as the server keeps it
+    const d = (await reread.snapshot()).docs.find((x) => x.no === shp.doc);
+    expect(d?.hdr.delivered).toMatchObject({ by: 'Sara' });
+    await expect(other.r.confirmShopDelivery(shp.doc)).rejects.toThrow(/متأكد قبل كده/);   // once
+  });
+
   it('an admin moves a scan sheet to its real day and a pickup to its real day (one save each, server rules pass)', async () => {
     const srv = createFakeServer(boot(), ADMIN); setActor(ADMIN.name);
     const r = createMemoryRepo(createServerBackend(srv.bootNow(), srv.transport));

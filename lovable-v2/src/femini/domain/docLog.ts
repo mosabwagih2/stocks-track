@@ -65,7 +65,7 @@ export function docLog(s: Snap, doc: Doc): LogEntry[] {
   if (refs.length) out.push({ at: String(doc.hdr.at ?? doc.date), by: doc.by, kind: 'order', label: refs.length === 1 ? 'بوليصة' : `${refs.length} بوليصة`, detail: list(refs.map((r) => (r.startsWith('man:') ? `${r.slice(4)} (يدوي)` : r))) });
 
   for (const f of s.files.filter((x) => x.owner === doc.no)) out.push({ at: f.at, by: '', kind: 'file', label: 'ملف', detail: f.name });
-  if (doc.hdr.deliveredAt) out.push({ at: String(doc.hdr.deliveredAt), by: String(doc.hdr.deliveredBy ?? ''), kind: 'deliver', label: 'اتسلم للمحل', detail: 'صورة الإذن الموقّع' });
+  if (doc.hdr.deliveredAt) out.push({ at: String(doc.hdr.deliveredAt), by: String(doc.hdr.deliveredBy ?? ''), kind: 'deliver', label: 'اتسلم للمحل', detail: '' });
 
   for (const x of s.docs) {
     if (x.no === doc.no) continue;

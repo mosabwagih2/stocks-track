@@ -131,6 +131,9 @@ final class Rules
             $this->checkSwapDoc($doc, $existing);
         }
         $this->checkDocLog($doc, $existing);
+        if ($type === 'SHP') {
+            $this->checkShopDelivery($doc, $existing);   // somebody else confirms a shop supply, once
+        }
         $status = (string)($doc['status'] ?? '');
         if ($type === 'MKR') {
             // an Amazon / noon return is counted by the warehouse and stored only when the approver confirms it
@@ -190,6 +193,45 @@ final class Rules
             $this->need($perm);
         }
         if ($status === 'done') {
+        }
+    }
+
+    /**
+     * A shop supply (SHP) is confirmed by somebody else: whoever recorded it cannot mark it delivered. The confirmer needs
+     * «توريد للمحل» (or is a manager / the admin), signs it with their own name, and it is confirmed once.
+     */
+    private function checkShopDelivery(array $doc, ?array $existing): void
+    {
+        if ($this->trustActors) {
+            return;
+        }
+        $was = $existing === null ? null : (($existing['hdr'] ?? [])['delivered'] ?? null);
+        $now = ($doc['hdr'] ?? [])['delivered'] ?? null;
+        if (empty($now) && empty($was)) {
+            return;
+        }
+        if ($existing === null) {
+            throw new HttpError(409, 'same_person', 'اللي عمل التوريد مش بيأكّده: لازم حد تاني يأكّد التسليم للمحل.');
+        }
+        if (Collections::encode($was) === Collections::encode($now)) {
+            return;
+        }
+        if (!empty($was)) {
+            throw new HttpError(409, 'immutable', 'التسليم متأكد قبل كده.');
+        }
+        if (($existing['status'] ?? '') !== 'done') {
+            throw new HttpError(409, 'immutable', 'الإذن ده اتعكس.');
+        }
+        if (!Permissions::isManager($this->user)) {
+            $this->need('ship');
+        }
+        $by = is_array($now) ? ($now['by'] ?? null) : null;
+        if (!is_string($by) || $by === '') {
+            throw new HttpError(422, 'bad_doc', 'تأكيد التسليم لازم يكون باسم اللي أكّده.');
+        }
+        $this->checkActorField($by, null);
+        if (($existing['by'] ?? '') === $this->user['name']) {
+            throw new HttpError(409, 'same_person', 'اللي عمل التوريد مش بيأكّده: لازم حد تاني يأكّد التسليم للمحل.');
         }
     }
 

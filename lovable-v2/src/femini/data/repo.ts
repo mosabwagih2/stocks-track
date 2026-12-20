@@ -22,7 +22,8 @@ export interface Repo {
   /** shop delivery is confirmed only with the signed delivery-note photo */
   holdOut(i: { who: string; note: string; reason: import('@/femini/domain/holds').HoldReason; reasonText: string; lines: { sku: string; q: number }[]; photo: File | null }): Promise<string>;
   holdSettle(i: { no: string; ret: { sku: string; q: number; to: Loc }[]; off: { sku: string; q: number }[]; note: string; photo: File | null }): Promise<{ closed: boolean }>;
-  confirmShopDelivery(doc: string, photo: File): Promise<void>;
+  /** somebody else than whoever recorded the supply confirms it reached the shop (no photo) */
+  confirmShopDelivery(doc: string): Promise<void>;
   saveDraft(d: Omit<OpDraft, 'id' | 'updatedAt'> & { id?: string }): Promise<string>;
   deleteDraft(id: string): Promise<void>;
   /** a sorted customer return, sent for approval (stock moves only once approved) */
