@@ -704,6 +704,22 @@ ok('but may be archived', $s === 200, $j);
 ok('a supplier payment in someone else\'s name is refused (403 forged_actor)', $s === 403 && $j['error'] === 'forged_actor', $j);
 [$s, $j] = $factory->call('POST', '/api/sync/push', ['since' => $revNow(), 'coll' => ['f_spay' => ['up' => [['id' => 'sp3', 'by' => 'المصنع'] + $fsp]]]]);
 ok('the factory cannot pay a supplier (403)', $s === 403, $j);
+// workers: the workers like the rest; their work tickets and pay are written once (may be archived), under the writer's name
+$fwt = ['id' => 't1', 'date' => date('Y-m-d'), 'wk' => 'w1', 'k' => 'piece', 'jb' => 'j1', 'op' => 'تقفيل', 'q' => 50, 'rate' => 1, 'amt' => 50, 'min' => 33.33, 'note' => '', 'by' => 'المدير', 't' => gmdate('c'), 'arch' => false];
+$fwp = ['id' => 'wp1', 'wk' => 'w1', 'date' => date('Y-m-d'), 'amt' => 100, 'k' => 'adv', 'note' => '', 'by' => 'المدير', 't' => gmdate('c'), 'arch' => false];
+[$s, $j] = $fx($admin, ['f_wk' => ['up' => [['id' => 'w1', 'name' => 'أم محمد', 'phone' => '', 'sec' => 'sew', 'pay' => 'piece', 'day' => 0, 'note' => '', 'arch' => false]]], 'f_wt' => ['up' => [$fwt]], 'f_wpay' => ['up' => [$fwp]]]);
+ok('the admin adds a worker, a work ticket and an advance', $s === 200, $j);
+[$s, $j] = $fx($admin, ['f_wt' => ['up' => [['q' => 500] + $fwt]]]);
+[$s2, $j2] = $fx($admin, ['f_wpay' => ['up' => [['amt' => 1] + $fwp]]]);
+ok('a work ticket and a worker payment never change (409 immutable)', $s === 409 && $s2 === 409 && $j['error'] === 'immutable' && $j2['error'] === 'immutable', [$j, $j2]);
+[$s, $j] = $fx($admin, ['f_wt' => ['up' => [['arch' => true] + $fwt]]]);
+ok('but a work ticket may be archived', $s === 200, $j);
+[$s, $j] = $fx($admin, ['f_wt' => ['up' => [['id' => 't2', 'by' => 'المصنع'] + $fwt]]]);
+ok('a work ticket in someone else\'s name is refused (403 forged_actor)', $s === 403 && $j['error'] === 'forged_actor', $j);
+foreach (['factory' => $factory, 'warehouse supervisor' => $sup] as $who => $c) {
+    [$s, $j] = $fx($c, ['f_wk' => ['up' => [['id' => 'w2', 'name' => 'x', 'arch' => false]]]]);
+    ok("the $who cannot write workers (403)", $s === 403, $j);
+}
 // sales: quotations and follow-ups are the factory's like the rest
 [$s, $j] = $fx($admin, ['f_qt' => ['up' => [['id' => 'q1', 'no' => 1, 'cl' => 'c1', 'date' => date('Y-m-d'), 'valid' => '', 'lines' => [['md' => 'm1', 'q' => 100, 'price' => 300, 'note' => '']], 'st' => 'draft', 'why' => '', 'note' => '', 'log' => [], 'jobs' => [], 'arch' => false]]], 'f_act' => ['up' => [['id' => 'a1', 'cl' => 'c1', 'date' => date('Y-m-d'), 'k' => 'call', 'note' => 'اتصلت', 'next' => '', 'done' => false, 'by' => 'المدير', 't' => gmdate('c')]]]]);
 ok('the admin adds a quotation and a follow-up', $s === 200, $j);
@@ -728,9 +744,10 @@ foreach (['factory' => $factory, 'warehouse supervisor' => $sup, 'packer' => $pa
 $boot = \Femini\Sync\Snapshot::build(['id' => 'x', 'name' => 'x', 'role' => 'admin', 'perms' => ['*']])['state'];
 ok('the admin\'s page boots with the factory (fcl, fmv, fpy, fst)', count($boot['fcl'] ?? []) === 1 && count($boot['fmv'] ?? []) === 1 && count($boot['fpy'] ?? []) === 1 && (($boot['fst']->workers ?? null) === 12), array_intersect_key($boot, array_flip(['fcl', 'fst'])));
 $bootM = \Femini\Sync\Snapshot::build(['id' => 'y', 'name' => 'y', 'role' => 'manager', 'perms' => \Femini\Auth\Permissions::DEFAULT_ROLES['manager']['perms']])['state'];
+ok('the admin\'s page boots with the workers (fwk, fwt, fwp)', count($boot['fwk'] ?? []) === 1 && count($boot['fwt'] ?? []) === 1 && count($boot['fwp'] ?? []) === 1, array_map('count', array_intersect_key($boot, array_flip(['fwk', 'fwt', 'fwp']))));
 ok('the admin\'s page boots with the sales (fqt, fat)', count($boot['fqt'] ?? []) === 1 && count($boot['fat'] ?? []) === 1, array_map('count', array_intersect_key($boot, array_flip(['fqt', 'fat']))));
 ok('the admin\'s page boots with the purchasing (fsu, fpo, fsp)', count($boot['fsu'] ?? []) === 1 && count($boot['fpo'] ?? []) === 1 && count($boot['fsp'] ?? []) === 1, array_map('count', array_intersect_key($boot, array_flip(['fsu', 'fpo', 'fsp']))));
-ok('the manager\'s page boot has no factory key at all', array_values(array_intersect(array_keys($bootM), ['fcl', 'fmd', 'fmt', 'fmv', 'fjb', 'fpy', 'fst', 'fsu', 'fpo', 'fsp', 'fqt', 'fat'])) === [], array_keys($bootM));
+ok('the manager\'s page boot has no factory key at all', array_values(array_intersect(array_keys($bootM), ['fcl', 'fmd', 'fmt', 'fmv', 'fjb', 'fpy', 'fst', 'fsu', 'fpo', 'fsp', 'fqt', 'fat', 'fwk', 'fwt', 'fwp'])) === [], array_keys($bootM));
 ok('«صفحة التصنيع» exists and no role has it by default', isset(\Femini\Auth\Permissions::ALL['mrp']) && !array_filter(\Femini\Auth\Permissions::DEFAULT_ROLES, static fn($r) => in_array('mrp', $r['perms'], true)) && !Database::value("SELECT 1 FROM roles WHERE perms LIKE '%\"mrp\"%'"));
 [$s, $j] = $sup->call('PUT', '/api/roles/factory', ['perms' => ['mfg', 'fdsend', 'mrp']]);
 ok('only the admin gives it (403 for anyone else)', $s === 403, $j);
@@ -1066,6 +1083,7 @@ ok('a received delivery and a draft come back as they were', $fdStatus('FD-RST-1
 $facN = static fn(string $c) => (int)Database::value('SELECT COUNT(*) FROM coll_rows WHERE coll = ? AND gone = 0', [$c]);
 $facSt = json_decode((string)Database::value("SELECT v FROM meta WHERE k = 'f_st'"), true);
 ok('the factory comes back with the backup (clients, ledger, payments, settings)', $facN('f_clients') === 1 && $facN('f_mmoves') === 1 && $facN('f_pay') === 1 && ($facSt['workers'] ?? null) === 12, [$facN('f_clients'), $facN('f_mmoves'), $facN('f_pay'), $facSt]);
+ok('and with its workers (workers, work tickets, worker pay)', $facN('f_wk') === 1 && $facN('f_wt') === 1 && $facN('f_wpay') === 1, [$facN('f_wk'), $facN('f_wt'), $facN('f_wpay')]);
 ok('and with its sales (quotations, follow-ups)', $facN('f_qt') === 1 && $facN('f_act') === 1, [$facN('f_qt'), $facN('f_act')]);
 ok('and with its purchasing (suppliers, purchase orders, supplier payments)', $facN('f_sup') === 1 && $facN('f_po') === 1 && $facN('f_spay') === 1, [$facN('f_sup'), $facN('f_po'), $facN('f_spay')]);
 [$s, $j] = $admin->call('POST', '/api/admin/restore', null, ['upload' => $tok, 'n' => (string)$nParts, 'mode' => 'check']);

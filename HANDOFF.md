@@ -175,20 +175,20 @@ there. `php-app/tests/` has the PHP test scripts (run on a server with PHP).
 ## 8. The factory (المصنع / MRP): «صفحة التصنيع»
 The side menu has a switch at the top: **المخزن** (everything above) and **المصنع**. The factory part:
 - Pages `/factory` (board by stage), `/factory/jobs` (work orders), `/factory/plan` (hall capacity + material needs),
-  `/factory/sales` (المبيعات والمتابعة), `/factory/purchasing` (المشتريات والموردين), `/factory/materials`, `/factory/models`, `/factory/clients` (account statements). Code: `lovable-v2/src/femini/pages/factory/`,
+  `/factory/sales` (المبيعات والمتابعة), `/factory/workers` (العمال والجودة), `/factory/purchasing` (المشتريات والموردين), `/factory/materials`, `/factory/models`, `/factory/clients` (account statements). Code: `lovable-v2/src/femini/pages/factory/`,
   `components/factory/` (the order sheet, shared kit).
 - Rules: `domain/factory.ts` (pure; `applyFac(state, cmd, ctx)` runs one command) with `factory.test.ts`; the repo command is
   `repo.factory(cmd)` (memory.ts). Stages: جديد → الباترون → الماركر → القص → صالة الإنتاج → التشطيب والتغليف → جاهز → اتسلّم.
 - Cost of a piece: materials × (1 + waste %) × price + work (piece rate, or seconds ÷ 60 × minute cost) + overhead %.
   Hall capacity a day = workers × hours × 60 × efficiency %; orders are planned one after another by due date (Friday off).
-- Server: collections `f_clients`, `f_models`, `f_mats`, `f_mmoves`, `f_jobs`, `f_pay`, `f_sup`, `f_po`, `f_spay`, `f_qt`, `f_act`
-  and meta `f_st` (Collections.php), boot keys `fcl fmd fmt fmv fjb fpy fsu fpo fsp fqt fat fst` (Snapshot.php, Restore.php, v3.ts).
+- Server: collections `f_clients`, `f_models`, `f_mats`, `f_mmoves`, `f_jobs`, `f_pay`, `f_sup`, `f_po`, `f_spay`, `f_qt`, `f_act`,
+  `f_wk`, `f_wt`, `f_wpay` and meta `f_st` (Collections.php), boot keys `fcl fmd fmt fmv fjb fpy fsu fpo fsp fqt fat fwk fwt fwp fst` (Snapshot.php, Restore.php, v3.ts).
 - **Permission «صفحة التصنيع» (`mrp`).** The admin has it; no role has it by default (not even المصنع or المدير). The admin
   gives it to a role from Settings → users → صلاحيات الأدوار, and can take it back. Without it the factory does not exist:
   no menu switch, no `/factory` routes, no factory data in the boot or any pull (SyncService::pull, Snapshot.php), and a
   plain 403 that names nothing on any write. The permission itself is listed for the admin alone: whoever manages users
   never sees it on a role (`Permissions::shownTo`). Factory pages and actions are kept out of the activity log.
-  No database change is needed (rows live in coll_rows and meta). Material moves, client payments and supplier payments are
+  No database change is needed (rows live in coll_rows and meta). Material moves, client and supplier payments, work tickets and worker pay are
   written once (409 immutable; a payment may only be archived); no factory row is ever removed (archived instead).
   Mirrored in `fake-server.ts`; tests in `data/cpanel/factory.test.ts` and `php-app/tests/run.php`.
 - Link to the warehouse, both ways: a client marked «المخزن» + a model linked to a warehouse model (FacModel.wh).
@@ -219,6 +219,15 @@ The side menu has a switch at the top: **المخزن** (everything above) and *
     client is late paying or would go over (a warning, not a block).
   - Follow-ups (`f_act`, command `act`): what was done with a client and the day to follow up; `dueActs` lists the due ones;
     a new follow-up with the client closes the ones that were due.
+- Workers and quality (`/factory/workers`):
+  - Workers (`f_wk`): section, paid by the piece or by the day (`day` = the day's wage).
+  - Work tickets (`f_wt`, commands `work`, `attend`, `tkArch`): pieces of a model operation on an order at its piece rate
+    (`opRate`: the operation's rate, or its seconds ÷ 60 × the minute cost), capped at the order's quantity per operation; or a
+    day / half day present at the wage. Each keeps the minutes earned (pieces × the operation's seconds ÷ 60).
+  - Worker pay (`f_wpay`, command `wpay`): pay, advance, deduction, bonus. `workerStatement`: earned + bonuses − the rest.
+  - `workerStats`: per worker over a period: pieces, minutes earned, days, efficiency (minutes earned ÷ days × hours × 60).
+  - Quality checks on an order (FacJob.qc, commands `qc`, `qcFix`): checked, sent back to fix, thrown out, by defect
+    (`DEFECTS`) and the worker responsible; `qcStats` for a period. jobCost.labPaid = the piece work booked on the order.
 - Printouts (`components/factory/print.ts`): كارت الشغل (job card), تذكرة القص (cut ticket) and عرض سعر (quotation), A4.
 - Backups and restore: the downloaded backup carries the factory under its boot keys; `Restore::run` (restore from a backup
   and «بداية جديدة») puts it back. Server safety copies are table dumps and always hold it.

@@ -1,6 +1,6 @@
 /* eslint prefer-const: ["error", { "destructuring": "all" }] -- each test reassigns the state it takes from setup(), not the ids beside it */
 import { describe, expect, it } from 'vitest';
-import { aging, credit, dueActs, salesFunnel, addWorkDays, applyFac, avgCost, buyList, onOrder, supStatement, emptyFac, facSettings, fromWarehouse, hallPlan, jobCost, jobNeeds, lineEfficiency, matBalance, modelCost, mrp, outputByDay, remainCells, sam, statement, stepCells, stepRoom, type FacCmd, type FacState } from './factory';
+import { opRate, qcOpen, qcStats, workerStatement, workerStats, aging, credit, dueActs, salesFunnel, addWorkDays, applyFac, avgCost, buyList, onOrder, supStatement, emptyFac, facSettings, fromWarehouse, hallPlan, jobCost, jobNeeds, lineEfficiency, matBalance, modelCost, mrp, outputByDay, remainCells, sam, statement, stepCells, stepRoom, type FacCmd, type FacState } from './factory';
 
 let n = 0;
 const ctx = (actor = 'مصعب') => ({ actor, today: '2026-12-20', now: `2026-12-20T10:00:${String(n % 60).padStart(2, '0')}.000Z`, uid: (p: string) => `${p}${++n}` });
@@ -255,5 +255,51 @@ describe('factory: sales (CRM)', () => {
     expect([dueActs(f, '2026-12-20').length, f.acts[0].done, f.acts[1].done]).toEqual([0, true, false]);
     f = run(f, { k: 'actDone', id: f.acts[1].id }).state;
     expect(f.acts[1].done).toBe(true);
+  });
+});
+
+describe('factory: workers and quality', () => {
+  it('piece work at the operation rate, days at the wage, the worker account and efficiency', () => {
+    let { f, jb, md } = setup();
+    let r = run(f, { k: 'worker', row: { name: 'أم محمد', sec: 'sew', pay: 'piece' } }); f = r.state; const sew = r.id!;
+    expect(() => run(f, { k: 'worker', row: { name: 'حسن', sec: 'cut', pay: 'day' } })).toThrow(/اليومية/);
+    r = run(f, { k: 'worker', row: { name: 'حسن', sec: 'cut', pay: 'day', day: 250 } }); f = r.state; const cut = r.id!;
+    expect(opRate(f, f.models.find((m) => m.id === md), 'تقفيل')).toBe(1);   // 40 seconds × 1.5 a minute
+    expect(() => run(f, { k: 'work', wk: sew, jb, op: 'مش موجودة', q: 5 })).toThrow(/عمليات الموديل/);
+    f = run(f, { k: 'work', wk: sew, jb, op: 'تقفيل', q: 300, date: '2026-12-19' }).state;
+    expect(() => run(f, { k: 'work', wk: sew, jb, op: 'تقفيل', q: 1 })).toThrow(/أكتر من كمية الأمر/);
+    f = run(f, { k: 'work', wk: sew, jb, op: 'كي', q: 120, date: '2026-12-20' }).state;   // 70 s → 1.75
+    f = run(f, { k: 'work', wk: sew, jb, op: 'كي', q: -20, date: '2026-12-20', note: 'اتعدّت غلط' }).state;
+    f = run(f, { k: 'attend', wk: cut, days: 1, date: '2026-12-19' }).state;
+    f = run(f, { k: 'attend', wk: cut, days: 0.5 }).state;
+    expect(() => run(f, { k: 'attend', wk: cut, days: 1 })).toThrow(/متسجل له حضور/);
+    f = run(f, { k: 'wpay', wk: sew, amt: 200, kind: 'adv' }).state;
+    f = run(f, { k: 'wpay', wk: sew, amt: 50, kind: 'bonus' }).state;
+    const st = workerStatement(f, sew);
+    expect([st.dr, st.cr, st.bal]).toEqual([300 + 175 + 50, 200, 325]);
+    expect(workerStatement(f, cut).bal).toBe(375);
+    const ws = workerStats(f, '2026-12-19', '2026-12-20');
+    const a = ws.find((x) => x.wk.id === sew)!;
+    expect([a.pieces, a.min, a.days, a.amt]).toEqual([400, 200 + 116.67, 2, 475]);
+    expect(a.eff).toBe(Math.round((316.67 / (2 * 8 * 60)) * 100));
+    expect(ws.find((x) => x.wk.id === cut)!.days).toBe(1.5);
+    expect(jobCost(f, f.jobs[0]).labPaid).toBe(475);
+    f = run(f, { k: 'tkArch', id: f.tks[0].id }).state;
+    expect(workerStatement(f, sew).dr).toBe(225);
+  });
+
+  it('quality checks: rework and rejects by defect and worker; rework fixed', () => {
+    let { f, jb } = setup();
+    let r = run(f, { k: 'worker', row: { name: 'أم محمد', sec: 'sew', pay: 'piece' } }); f = r.state; const w = r.id!;
+    expect(() => run(f, { k: 'qc', id: jb, chk: 10, rew: 8, rej: 5 })).toThrow(/أكتر من اللي اتفحص/);
+    expect(() => run(f, { k: 'qc', id: jb, chk: 10, rew: 1, rej: 0, defects: { 'بقعة أو وساخة': 3 } })).toThrow(/العيوب أكتر/);
+    r = run(f, { k: 'qc', id: jb, chk: 100, rew: 6, rej: 2, defects: { 'خياطة مفتوحة أو مايلة': 5, 'عيب قماش': 2 }, wk: w }); f = r.state; const q = r.id!;
+    f = run(f, { k: 'qc', id: jb, chk: 100, rew: 2, rej: 0, defects: { 'خياطة مفتوحة أو مايلة': 2 } }).state;
+    expect(qcOpen(f.jobs[0])).toBe(8);
+    f = run(f, { k: 'qcFix', id: jb, qc: q, q: 6 }).state;
+    expect(() => run(f, { k: 'qcFix', id: jb, qc: q, q: 1 })).toThrow(/الباقي تصليحه 0/);
+    const s = qcStats(f, '2026-12-01', '2026-12-31');
+    expect([s.chk, s.rew, s.rej, s.rate, s.defects[0], s.open.length, s.workers[0].bad]).toEqual([200, 8, 2, 5, ['خياطة مفتوحة أو مايلة', 7], 1, 8]);
+    expect(workerStats(f, '2026-12-01', '2026-12-31')[0].rew).toBe(6);
   });
 });
