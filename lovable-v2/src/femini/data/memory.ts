@@ -22,7 +22,7 @@ import { dayReport } from '@/femini/domain/reports';
 import { COVER_DEFAULT, LEVELS_DEFAULT, levelsError, mfgId, TARGET_DEFAULT, type Levels, type MfgOrder } from '@/femini/domain/mfg';
 import { nextDeliveryNo, pcs, receivedLines, type FactoryDelivery } from '@/femini/domain/delivery';
 import { freeFold, isFreeSize, sizeCode, validSkuId } from '@/femini/domain/freeSize';
-import { applyFac, emptyFac, type FacState } from '@/femini/domain/factory';
+import { applyFac, emptyFac, facOf, type FacState } from '@/femini/domain/factory';
 
 interface Catalog { skus: Sku[]; models: Model[]; archived: Record<string, true | { by: string; at: string }>; names: Record<string, string>; colors: { code: string; ar: string }[]; sizes: string[]}
 export interface State {
@@ -238,7 +238,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const colors = [...seed.colors, ...S.cat.colors];
       // copies, so React Query's structural sharing can see in-place edits of the demo state
       const c = structuredClone({ drafts: S.drafts ?? [], shops: S.shops ?? [], pickups: S.pickups, orders: S.orders, supplies: S.supplies, supplyLog: S.log, docs: S.docs, moves: S.moves.slice().reverse() });
-      const snap: Snapshot = { today: cairoToday(), models, archivedModels, skus, archivedSkus, archivedSkuBy, balances: bal(), ...c, colors, sizes, files: structuredClone(S.files ?? []), archivedPickups: structuredClone(S.archivedPickups ?? []), archivedDrafts: structuredClone(S.archivedDrafts ?? []), holds: structuredClone(S.holds ?? []), settles: (S.settles ?? []).map((x) => supplyOnly(structuredClone(x))), recipes: structuredClone(S.recipes ?? []), mkposts: structuredClone(S.mkposts ?? []), mfg: structuredClone(S.mfg ?? []), deliveries: structuredClone((S.fdel ?? []).filter((x) => x.status !== 'draft')), deliveryDrafts: structuredClone((S.fdel ?? []).filter((x) => x.status === 'draft')).sort((a, b) => b.at.localeCompare(a.at)), plan: { cover: S.plan?.cover ?? COVER_DEFAULT, target: S.plan?.target ?? TARGET_DEFAULT, lv: { ...(S.levels ?? LEVELS_DEFAULT) } }, closes: structuredClone(S.closes ?? []), autoClose: S.autoClose ?? true, lastBackup: S.lastBackup ?? null, costs: structuredClone(S.costs??{}), fac: structuredClone(S.fac ?? emptyFac()), ...(backend ? { lock: S.lock ?? '' } : {}) };
+      const snap: Snapshot = { today: cairoToday(), models, archivedModels, skus, archivedSkus, archivedSkuBy, balances: bal(), ...c, colors, sizes, files: structuredClone(S.files ?? []), archivedPickups: structuredClone(S.archivedPickups ?? []), archivedDrafts: structuredClone(S.archivedDrafts ?? []), holds: structuredClone(S.holds ?? []), settles: (S.settles ?? []).map((x) => supplyOnly(structuredClone(x))), recipes: structuredClone(S.recipes ?? []), mkposts: structuredClone(S.mkposts ?? []), mfg: structuredClone(S.mfg ?? []), deliveries: structuredClone((S.fdel ?? []).filter((x) => x.status !== 'draft')), deliveryDrafts: structuredClone((S.fdel ?? []).filter((x) => x.status === 'draft')).sort((a, b) => b.at.localeCompare(a.at)), plan: { cover: S.plan?.cover ?? COVER_DEFAULT, target: S.plan?.target ?? TARGET_DEFAULT, lv: { ...(S.levels ?? LEVELS_DEFAULT) } }, closes: structuredClone(S.closes ?? []), autoClose: S.autoClose ?? true, lastBackup: S.lastBackup ?? null, costs: structuredClone(S.costs??{}), fac: facOf(structuredClone(S.fac ?? emptyFac())), ...(backend ? { lock: S.lock ?? '' } : {}) };
       cached = { stamp: at, today: snap.today, snap }; return snap;
     },
     async importPickup(i) {

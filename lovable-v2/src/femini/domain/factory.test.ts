@@ -1,5 +1,6 @@
+/* eslint prefer-const: ["error", { "destructuring": "all" }] -- each test reassigns the state it takes from setup(), not the ids beside it */
 import { describe, expect, it } from 'vitest';
-import { addWorkDays, applyFac, avgCost, emptyFac, facSettings, fromWarehouse, hallPlan, jobCost, jobNeeds, lineEfficiency, matBalance, modelCost, mrp, outputByDay, remainCells, sam, statement, stepCells, stepRoom, type FacCmd, type FacState } from './factory';
+import { addWorkDays, applyFac, avgCost, buyList, onOrder, supStatement, emptyFac, facSettings, fromWarehouse, hallPlan, jobCost, jobNeeds, lineEfficiency, matBalance, modelCost, mrp, outputByDay, remainCells, sam, statement, stepCells, stepRoom, type FacCmd, type FacState } from './factory';
 
 let n = 0;
 const ctx = (actor = 'مصعب') => ({ actor, today: '2026-12-20', now: `2026-12-20T10:00:${String(n % 60).padStart(2, '0')}.000Z`, uid: (p: string) => `${p}${++n}` });
@@ -165,5 +166,33 @@ describe('factory: production on the floor, actual cost, the warehouse', () => {
     expect(() => run(f, { k: 'job', row: { cl, md: w.plans[0].md.id, kind: 'order', due: '', grid: w.plans[0].grid, mfg: 'MFG-2026-12-20' } })).toThrow(/عميل المخزن/);
     f = run(f, { k: 'job', row: { cl: own, md: w.plans[0].md.id, kind: 'order', due: '', grid: w.plans[0].grid, mfg: 'MFG-2026-12-20' } }).state;
     expect(f.jobs.at(-1)).toMatchObject({ mfg: 'MFG-2026-12-20', cl: own });
+  });
+});
+
+describe('factory: purchasing', () => {
+  it('the buy list, a purchase order, receiving it into stock at its price, and the supplier account', () => {
+    let { f, milton, elastic } = setup();
+    let r = run(f, { k: 'supplier', row: { name: 'مصنع الغزل' } }); f = r.state; const sup = r.id!;
+    f = run(f, { k: 'mat', row: { ...f.mats.find((x) => x.id === milton)!, supId: sup } }).state;
+    expect(f.mats.find((x) => x.id === milton)!.sup).toBe('مصنع الغزل');
+    const bl = buyList(f);
+    expect(bl.map((g) => [g.sup, g.lines.map((l) => [l.mat.name, l.q])])).toEqual([[sup, [['قطن ميلتون', 92]]], ['', [['استك وسط', 270]]]]);   // 91.75 short → 92
+    expect(() => run(f, { k: 'po', row: { sup, lines: [{ mt: milton, q: 50, price: 190 }, { mt: milton, q: 1, price: 1 }] } })).toThrow(/متكررة/);
+    r = run(f, { k: 'po', row: { sup, due: '2026-12-25', lines: [{ mt: milton, q: 92, price: 190 }] } }); f = r.state; const po = r.id!;
+    expect(onOrder(f, milton)).toBe(0);                                   // a draft is not on order yet
+    f = run(f, { k: 'poState', id: po, st: 'sent' }).state;
+    expect(onOrder(f, milton)).toBe(92);
+    expect(buyList(f).flatMap((g) => g.lines.map((l) => l.mat.name))).toEqual(['استك وسط']);   // on order: off the list
+    f = run(f, { k: 'poRecv', id: po, q: { [milton]: 60 }, date: '2026-12-19' }).state;
+    expect([f.pos[0].st, f.pos[0].lines[0].got, matBalance(f, milton), f.mats.find((x) => x.id === milton)!.cost]).toEqual(['part', 60, 110, 190]);
+    expect(() => run(f, { k: 'poState', id: po, st: 'cx' })).toThrow(/اقفله/);
+    expect(() => run(f, { k: 'poRecv', id: po, q: { [elastic]: 1 } })).toThrow(/مش في أمر الشراء/);
+    f = run(f, { k: 'poRecv', id: po, q: { [milton]: 32 } }).state;
+    expect(f.pos[0].st).toBe('done');
+    expect(() => run(f, { k: 'po', row: { id: po, sup, lines: [{ mt: milton, q: 1, price: 1 }] } })).toThrow(/مينفعش يتعدّل/);
+    f = run(f, { k: 'spay', sup, amt: 10000, kind: 'pay' }).state;
+    const st = supStatement(f, sup);
+    expect([st.dr, st.cr, st.bal]).toEqual([17480, 10000, 7480]);          // 92 × 190 received, 10,000 paid: we owe 7,480
+    expect(() => run(f, { k: 'supArch', id: sup })).not.toThrow();
   });
 });

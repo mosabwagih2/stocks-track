@@ -62,6 +62,9 @@ final class Snapshot
             'fmv'      => $live($data['coll']['f_mmoves'] ?? []),
             'fjb'      => $live($data['coll']['f_jobs'] ?? []),
             'fpy'      => $live($data['coll']['f_pay'] ?? []),
+            'fsu'      => $live($data['coll']['f_sup'] ?? []),
+            'fpo'      => $live($data['coll']['f_po'] ?? []),
+            'fsp'      => $live($data['coll']['f_spay'] ?? []),
             'fst'      => (object)$meta('f_st', []),
             'audit'    => array_slice($data['audit'], -300),
             'roles'    => self::rolesForApp($user),
@@ -70,7 +73,7 @@ final class Snapshot
             'actor'    => $user['name'],
         ];
         if (!Permissions::can($user, 'mrp')) {   // without «صفحة التصنيع» the factory does not exist: not even its (empty) keys
-            unset($state['fcl'], $state['fmd'], $state['fmt'], $state['fmv'], $state['fjb'], $state['fpy'], $state['fst']);
+            unset($state['fcl'], $state['fmd'], $state['fmt'], $state['fmv'], $state['fjb'], $state['fpy'], $state['fsu'], $state['fpo'], $state['fsp'], $state['fst']);
         }
         if ($state['cat'] === null) {
             unset($state['cat']);   // the app builds its default catalog when it is missing

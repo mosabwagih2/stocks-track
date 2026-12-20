@@ -3,6 +3,7 @@
  * what the open orders still need of each material against the stock (MRP): the buy list.
  */
 import { useState } from 'react';
+import { Link } from '@tanstack/react-router';
 import { PageHead } from '@/femini/components/PageHead';
 import { Spinner } from '@/femini/components/Spinner';
 import { ErrorBox } from '@/femini/components/shared';
@@ -62,7 +63,7 @@ export default function FacPlan() {
           </TableWrap>
         )}
       </Card>
-      <Card title="احتياجات الخامات (MRP)" hint="المطلوب = كمية الأوامر المفتوحة × خامات القطعة + الهالك − اللي اتصرف">
+      <Card title="احتياجات الخامات (MRP)" hint="المطلوب = كمية الأوامر المفتوحة × خامات القطعة + الهالك − اللي اتصرف" action={<Link to={'/factory/purchasing' as never} className="text-sm text-accent">اعمل أوامر شراء</Link>}>
         {!need.length ? <Empty>مفيش خامات.</Empty> : (
           <TableWrap>
             <table className="w-full border-collapse text-sm">

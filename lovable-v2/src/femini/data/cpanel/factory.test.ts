@@ -9,7 +9,7 @@ import { setActor } from '../repo';
 import { createServerBackend } from './backend';
 import { createFakeServer, type FakeUser } from './fake-server';
 import type { Boot } from './v3';
-import { matBalance, statement } from '@/femini/domain/factory';
+import { matBalance, statement, supStatement } from '@/femini/domain/factory';
 
 const ADMIN: FakeUser = { id: 'u1', name: 'Mosab', role: 'admin', perms: [] };
 const MANAGER: FakeUser = { id: 'u2', name: 'المدير', role: 'manager', perms: ['money', 'scan', 'returns', 'receive', 'internal', 'ship', 'count', 'pickup', 'cancel', 'catalog', 'supplies', 'close', 'settings', 'users', 'team', 'mfg', 'retok', 'fdsend'] };
@@ -41,6 +41,34 @@ describe('the factory on the server: «صفحة التصنيع»', () => {
     const push = (coll: Record<string, unknown>) => a2.srv.transport.push({ since: boot.rev, epoch: boot.epoch, moves: [], coll, meta: {} } as never);
     expect(JSON.stringify(await push({ f_mmoves: { up: [{ ...v, q: 999 }] } }))).toMatch(/"status":409.*اتسجلت/);
     expect(JSON.stringify(await push({ f_clients: { gone: [cl] } }))).toMatch(/"status":409.*بتتأرشف/);
+  });
+
+  it('purchasing goes up and comes back: suppliers, purchase orders, receiving, supplier payments (written once)', async () => {
+    const a = as({ rev: 0, state: {} } as Boot, ADMIN);
+    const sup = (await a.repo.factory({ k: 'supplier', row: { name: 'مصنع الغزل' } }))!;
+    const mt = (await a.repo.factory({ k: 'mat', row: { name: 'قطن ميلتون', kind: 'fabric', unit: 'كيلو', cost: 180, supId: sup }, open: 10 }))!;
+    const po = (await a.repo.factory({ k: 'po', row: { sup, lines: [{ mt, q: 100, price: 190 }] } }))!;
+    await a.repo.factory({ k: 'poState', id: po, st: 'sent' });
+    await a.repo.factory({ k: 'poRecv', id: po, q: { [mt]: 60 } });
+    await a.repo.factory({ k: 'spay', sup, amt: 5000, kind: 'pay' });
+
+    const a2 = as(a.srv.bootNow(), ADMIN);
+    const f = (await a2.repo.snapshot()).fac;
+    expect([f.sups.length, f.pos[0].st, f.pos[0].lines[0].got, f.spays.length, f.mats[0].sup, matBalance(f, mt)]).toEqual([1, 'part', 60, 1, 'مصنع الغزل', 70]);
+    expect(supStatement(f, sup).bal).toBe(60 * 190 - 5000);
+    expect(f.moves.find((m) => m.k === 'rcv' && m.po === po)?.q).toBe(60);
+
+    const boot = a2.srv.bootNow(); const p = (boot.state.fsp as Record<string, unknown>[])[0];
+    const push = (coll: Record<string, unknown>) => a2.srv.transport.push({ since: boot.rev, epoch: boot.epoch, moves: [], coll, meta: {} } as never);
+    expect(JSON.stringify(await push({ f_spay: { up: [{ ...p, amt: 1 }] } }))).toMatch(/"status":409/);
+    expect(JSON.stringify(await push({ f_sup: { gone: [sup] } }))).toMatch(/"status":409/);
+
+    for (const u of [MANAGER, FACTORY]) {
+      const o = as(a2.srv.bootNow(), u);
+      expect(JSON.stringify(o.srv.bootNow().state)).not.toMatch(/"fsu"|"fpo"|"fsp"|مصنع الغزل/);
+      const fac = (await o.repo.snapshot()).fac;
+      expect([fac.sups.length, fac.pos.length, fac.spays.length]).toEqual([0, 0, 0]);
+    }
   });
 
   it("to the manager and the factory's role it does not exist", async () => {

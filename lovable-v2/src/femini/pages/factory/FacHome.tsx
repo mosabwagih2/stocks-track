@@ -94,7 +94,7 @@ export default function FacHome() {
         <Card title="محتاج متابعة" hint="أوامر هتعدّي ميعاد التسليم بالطاقة الحالية">
           {late.length ? <ul className="grid gap-2 text-sm">{late.map((r) => <li key={r.job.id} className="flex items-center gap-2"><button type="button" className="text-accent" onClick={() => setOpen(r.job.id)}><JobNo j={r.job} /></button><span className="truncate">{modelLabel(r.model)}</span><span className="num ms-auto text-xs text-crit">التسليم {r.job.due} · هيخلص {r.end}</span></li>)}</ul> : <Empty>كل الأوامر في ميعادها.</Empty>}
         </Card>
-        <Card title="خامات لازم تتشرى" hint="المطلوب للأوامر المفتوحة ناقص الرصيد" action={<Link to={'/factory/plan' as never} className="text-sm text-accent">التفاصيل</Link>}>
+        <Card title="خامات لازم تتشرى" hint="المطلوب للأوامر المفتوحة ناقص الرصيد" action={<Link to={'/factory/purchasing' as never} className="text-sm text-accent">التفاصيل</Link>}>
           {short.length ? <ul className="grid gap-2 text-sm">{short.map((r) => <li key={r.mat.id} className="flex items-center gap-2"><b>{r.mat.name}</b><span className="num ms-auto text-xs text-crit">{r.short ? `ناقص ${fmt(r.short)} ${r.mat.unit}` : `تحت الحد (${fmt(r.bal)})`}</span></li>)}</ul> : <Empty>الخامات مكفية.</Empty>}
         </Card>
       </div>

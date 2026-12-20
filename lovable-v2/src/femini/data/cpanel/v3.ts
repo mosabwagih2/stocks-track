@@ -34,9 +34,10 @@ export const COLLS = {
   // the factory (المصنع / MRP): domain/factory.ts, one collection per list
   f_clients: (r: Row) => String(r.id), f_models: (r: Row) => String(r.id), f_mats: (r: Row) => String(r.id),
   f_mmoves: (r: Row) => String(r.id), f_jobs: (r: Row) => String(r.id), f_pay: (r: Row) => String(r.id),
+  f_sup: (r: Row) => String(r.id), f_po: (r: Row) => String(r.id), f_spay: (r: Row) => String(r.id),
 } as const;
 /** the factory's lists: app field → server collection */
-const FAC_COLLS = [['clients', 'f_clients'], ['models', 'f_models'], ['mats', 'f_mats'], ['moves', 'f_mmoves'], ['jobs', 'f_jobs'], ['pays', 'f_pay']] as const;
+const FAC_COLLS = [['clients', 'f_clients'], ['models', 'f_models'], ['mats', 'f_mats'], ['moves', 'f_mmoves'], ['jobs', 'f_jobs'], ['pays', 'f_pay'], ['sups', 'f_sup'], ['pos', 'f_po'], ['spays', 'f_spay']] as const;
 export type Coll = keyof typeof COLLS;
 
 export interface ServerFile { id: number; kind: string; ownerType: string; ownerId: string; name: string; mime: string; size: number; hasThumb: boolean; uploadedAt: string; key?: string }
@@ -76,7 +77,7 @@ export function mirrorFromBoot(b: Boot): Mirror {
   const lists: Record<Coll, unknown[]> = {
     docs: s.docs ?? [], orders: s.orders ?? [], pickups: s.pickups ?? [], sup_items: s.sup?.items ?? [], sup_log: s.sup?.log ?? [], closes: s.closes ?? [],
     shops: s.shops ?? [], emps: s.emps ?? [], archPk: s.archPk ?? [], archDocs: s.archDocs ?? [], oldOrd: s.oldOrd ?? [], holds: s.holds ?? [], settles: s.settles ?? [], mkrec: s.mkrec ?? [], mkpost: s.mkpost ?? [], mfg: s.mfg ?? [], fdel: s.fdel ?? [],
-    f_clients: s.fcl ?? [], f_models: s.fmd ?? [], f_mats: s.fmt ?? [], f_mmoves: s.fmv ?? [], f_jobs: s.fjb ?? [], f_pay: s.fpy ?? [],
+    f_clients: s.fcl ?? [], f_models: s.fmd ?? [], f_mats: s.fmt ?? [], f_mmoves: s.fmv ?? [], f_jobs: s.fjb ?? [], f_pay: s.fpy ?? [], f_sup: s.fsu ?? [], f_po: s.fpo ?? [], f_spay: s.fsp ?? [],
   };
   for (const c of Object.keys(COLLS) as Coll[]) for (const r of lists[c]) m.rows[c].set(COLLS[c](r as Row), r as Row);
   for (const mv of s.moves ?? []) { m.moves.push(mv); m.moveIds.add(mv.id); }
@@ -388,6 +389,6 @@ export function stateFromPull(p: Pulled): Row {
     pickups: live('pickups'), orders: live('orders'), emps: live('emps'), sup: { log: live('sup_log'), items: live('sup_items'), eid: mv('sup_eid') },
     st: mv('st') ?? {}, costs: mv('costs') ?? {}, alias: mv('alias') ?? {}, img: mv('img') ?? {}, cat: mv('cat'), lock: mv('lock') ?? '', bk: mv('bk'),
     shops: live('shops'), closes: live('closes'), archPk: live('archPk'), archDocs: live('archDocs'), oldOrd: live('oldOrd'), holds: live('holds'), settles: live('settles'), mkrec: live('mkrec'), mkpost: live('mkpost'), mfg: live('mfg'), fdel: live('fdel'),
-    fcl: live('f_clients'), fmd: live('f_models'), fmt: live('f_mats'), fmv: live('f_mmoves'), fjb: live('f_jobs'), fpy: live('f_pay'), fst: mv('f_st') ?? {},
+    fcl: live('f_clients'), fmd: live('f_models'), fmt: live('f_mats'), fmv: live('f_mmoves'), fjb: live('f_jobs'), fpy: live('f_pay'), fsu: live('f_sup'), fpo: live('f_po'), fsp: live('f_spay'), fst: mv('f_st') ?? {},
   };
 }
