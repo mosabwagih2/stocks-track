@@ -68,20 +68,18 @@ function useFold(key?: string) {
   return [shut, toggle] as const;
 }
 
-/** A list that shows its first `show` items and scrolls for the rest. */
+/** A list that shows its first `show` items and half of the next one, so it is plain there is more; the rest scroll. */
 export function ScrollList({ show = 3, children, className }: { show?: number; children: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [max, setMax] = useState<number>();
-  const [more, setMore] = useState(0);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const measure = () => {
       const kids = Array.from(el.children) as HTMLElement[];
-      if (kids.length <= show) { setMax(undefined); setMore(0); return; }
-      const last = kids[show - 1];
-      setMax(last.offsetTop + last.offsetHeight + 2);
-      setMore(kids.length - show);
+      if (kids.length <= show) { setMax(undefined); return; }
+      const half = kids[show];
+      setMax(Math.round(half.offsetTop + half.offsetHeight / 2));
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -89,12 +87,9 @@ export function ScrollList({ show = 3, children, className }: { show?: number; c
     return () => ro.disconnect();
   });
   return (
-    <>
-      <div ref={ref} className={cn('relative grid gap-2', max !== undefined && 'overflow-y-auto overscroll-contain pe-1', className)} style={max !== undefined ? { maxHeight: max } : undefined}>
-        {children}
-      </div>
-      {more > 0 && <p className="mt-1.5 text-xs text-muted">فيه {more} كمان تحت، اعمل اسكرول تشوفهم.</p>}
-    </>
+    <div ref={ref} className={cn('relative grid gap-2', max !== undefined && 'overflow-y-auto overscroll-contain pe-1', className)} style={max !== undefined ? { maxHeight: max } : undefined}>
+      {children}
+    </div>
   );
 }
 

@@ -35,7 +35,6 @@ export function InboxCard({ d }: { d: Derived }) {
   const [busy, setBusy] = useState(0);
   const list = q.data ?? [];
   const waiting = list.filter((x) => x.status === 'new' || x.status === 'busy');
-  const recent = list.filter((x) => x.status === 'done' || x.status === 'dismissed').slice(0, 4);
   const refresh = () => qc.invalidateQueries({ queryKey: INBOX_KEY });
   const nav = useNavigate();
 
@@ -112,9 +111,6 @@ export function InboxCard({ d }: { d: Derived }) {
               );
             })}
           </ScrollList>
-          <div>
-            {recent.length > 0 && <p className="mt-2 text-xs text-muted">آخر اللي اتعمل: {recent.map((x) => `${label(x)} ← ${x.status === 'done' ? x.result : x.result || 'اتجاهل'}${x.doneByName ? ` (${x.doneByName})` : ''}`).join(' · ')}</p>}
-          </div>
         </Card>
       )}
       {open && (open.kind === 'pickup' || open.kind === 'scan') && <UploadSheet d={d} mode={open.kind} file={open.file} date={sent(open.it)} onDone={done} onClose={() => setOpen(null)} />}
