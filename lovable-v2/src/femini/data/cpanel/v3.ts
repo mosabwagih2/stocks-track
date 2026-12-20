@@ -172,7 +172,7 @@ function docV(x: Doc, orig: Row | undefined, ctx: { id: string; actor: string; n
   if (x.type === 'SCN' && x.hdr.employee !== before.hdr.employee) { row.hdr = { ...row.hdr, emp: x.hdr.employee }; log(`اتعدّل اسم الموظف إلى ${String(x.hdr.employee)}`); }
   const note = typeof x.hdr._note === 'string' ? x.hdr._note : '';
   if (note && !(Array.isArray(row.log) ? row.log : []).some((l: Row) => l.m === note)) log(note);
-  if (x.hdr.delivered && !before.hdr.delivered) { row.hdr = { ...row.hdr, delivered: { at: ctx.now, date: cairoDay(new Date(ctx.now).toISOString()), by: ctx.actor } }; log('اتأكد التسليم بالإذن الموقّع'); }
+  if (x.hdr.delivered && !before.hdr.delivered) { row.hdr = { ...row.hdr, delivered: { at: ctx.now, date: cairoDay(new Date(ctx.now).toISOString()), by: ctx.actor } }; log('اتأكد التسليم للمحل'); }
   return row;
 }
 

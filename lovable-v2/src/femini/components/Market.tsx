@@ -250,7 +250,7 @@ function ReturnsCard({ d, returns }: { d: Derived; returns: ExpectedReturn[] }) 
   const approver = approvesReturns();
   const key = orderKey(q);
   const list = returns.filter((r) => (ch === 'ALL' || r.ch === ch) && (!key || orderKey(r.order).includes(key)))
-    .sort((a, b) => Number(b.count?.state === 'pending') - Number(a.count?.state === 'pending'));   // the counted ones first
+    .sort((a, b) => Number(b.count?.state === 'pending') - Number(a.count?.state === 'pending'));   // the counted ones first, then the newest day first (expectedReturns)
   const pending = returns.filter((r) => r.count?.state === 'pending').length;
   return <Card title={`مرتجعات متوقعة (${fmt(returns.length)})`} hint={`المخزن بيجرد المرتجع لما يوصل، والقطع بتدخل المخزن بعد موافقة المدير${pending ? ` · ${fmt(pending)} مستني موافقة` : ''}`}
     action={<div className="flex gap-1">{(['ALL', 'AMAZON', 'NOON'] as const).map((x) => <Button key={x} size="sm" variant={ch === x ? 'primary' : 'ghost'} onClick={() => setCh(x)}>{x === 'ALL' ? 'الكل' : MK_NAME[x]}</Button>)}</div>}>
@@ -265,7 +265,7 @@ function ReturnsCard({ d, returns }: { d: Derived; returns: ExpectedReturn[] }) 
         <td className={td}><bdi dir="ltr" className="whitespace-nowrap font-mono text-xs">{r.code}</bdi></td>
         <td className={td}><Pill tone={r.kind === 'rto' ? 'info' : 'warn'}>{RETURN_KIND_AR[r.kind]}</Pill></td>
         <td className={td + ' whitespace-nowrap'}>{r.qty < r.of ? <Pill tone="warn">{r.qty} من {r.of}</Pill> : <span className="font-mono">{r.qty}</span>} · {fmt(r.pieces.reduce((a, x) => a + x.qty, 0))} قطعة</td>
-        <td className={td + ' text-xs text-muted'}>{r.count ? <div className="mb-1"><CountPill r={r} /></div> : null}<bdi dir="ltr">{r.status}</bdi>{r.date ? ` · ${r.date}` : ''}</td>
+        <td className={td + ' text-xs text-muted'}>{r.count ? <div className="mb-1"><CountPill r={r} /></div> : null}<bdi dir="ltr">{r.status}</bdi>{r.date ? ` · ${dmy(r.date)}` : ''}</td>
         <td className={td}><div className="flex gap-1">
           {waits ? (approver ? <Button size="sm" variant="primary" onClick={(e) => { e.stopPropagation(); setReview(r); }}><ShieldCheck className="size-4" />راجع ووافق</Button> : <span className="whitespace-nowrap text-xs text-muted">مستني الموافقة</span>)
             : <Button size="sm" variant="primary" onClick={(e) => { e.stopPropagation(); setOpen(r); }}><PackageCheck className="size-4" />{r.count ? 'جرد تاني' : 'وصل'}</Button>}

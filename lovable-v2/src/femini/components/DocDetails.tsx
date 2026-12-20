@@ -28,7 +28,7 @@ function facts(d: Derived, doc: Doc, pieces: number, varieties: number): [string
   const list = (k: string) => (Array.isArray(h[k]) ? (h[k] as unknown[]).length : 0);
   const out: [string, ReactNode][] = [['التاريخ', <span className="num">{dmy(doc.date)}</span>], ['سجّلها', doc.by || '—'], ['القطع', <b className="num">{fmt(pieces)}</b>], ['الأصناف', <span className="num">{fmt(varieties)}</span>]];
   if (s('shop')) out.push(['المحل', s('shop')]);
-  if (doc.type === 'SHP') out.push(['التسليم', h.delivered ? <Pill tone="good">اتسلم للمحل</Pill> : <Pill tone="warn">مستني صورة الإذن</Pill>]);
+  if (doc.type === 'SHP') out.push(['التسليم', h.delivered ? <Pill tone="good">اتسلم للمحل</Pill> : <Pill tone="warn">مستني تأكيد التسليم</Pill>]);
   if (s('ref')) out.push(['رقم الإذن', <span className="num">{s('ref')}</span>]);
   if (h.declared != null && h.declared !== '') out.push(['المكتوب في الورقة', <span className={cn('num', Number(h.declared) !== pieces && 'font-semibold text-warn')}>{fmt(Number(h.declared))}{Number(h.declared) !== pieces ? ` (فرق ${fmt(pieces - Number(h.declared))})` : ''}</span>]);
   if (s('channel')) out.push(['القناة', channelName(s('channel')!)]);

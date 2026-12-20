@@ -516,12 +516,13 @@ export function createMemoryRepo(backend?: Backend): Repo {
       if (r.closes) h.status = 'closed';
       save(); return { closed: r.closes };
     },
-    async confirmShopDelivery(doc, photo) {
+    // a shop supply is confirmed by somebody else than whoever recorded it (like a return's approval): no photo
+    async confirmShopDelivery(doc) {
       unlocked();
       const d = S.docs.find((x) => x.no === doc && x.type === 'SHP'); if (!d) return fail('إذن توريد غير معروف');
-      if (d.hdr.delivered) fail('التسليم متأكد قبل كده'); if (!photo) fail('صورة الإذن الموقّع إجبارية');
-      const path = `documents/${doc}-signed.jpg`; await keepShrunk(path, photo);
-      await original(doc, 'signed', photo); d.attachment = path; d.hdr.delivered = true; d.hdr.deliveredAt = new Date().toISOString(); save();
+      if (d.status !== 'done') fail('الإذن ده اتعكس'); if (d.hdr.delivered) fail('التسليم متأكد قبل كده');
+      if (backend && d.by === actor()) fail('اللي عمل التوريد مش بيأكّده: لازم حد تاني يأكّد التسليم للمحل.');
+      d.hdr.delivered = true; d.hdr.deliveredAt = new Date().toISOString(); d.hdr.deliveredBy = actor(); save();
     },
     async saveDraft(i) {
       unlocked(i.date);

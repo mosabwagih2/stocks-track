@@ -22,7 +22,7 @@ describe('operation log', () => {
       ['create', 'توريد للمحل', '', 3],          // ready → shop is what «توريد للمحل» says: no from/to
       ['supply', 'مستلزمات', 'شنطة', 3],
       ['file', 'ملف', 'note.jpg', undefined],
-      ['deliver', 'اتسلم للمحل', 'صورة الإذن الموقّع', undefined],
+      ['deliver', 'اتسلم للمحل', '', undefined],
       ['link', 'مرتجع المحل', 'SRT-1', undefined],
       ['reverse', 'اتعكست', '', 2],
     ]);
