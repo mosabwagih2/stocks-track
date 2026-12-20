@@ -48,6 +48,9 @@ final class Collections
         'f_spay'    => 'id',      // payments to suppliers, discounts, opening balances: written once, may be archived
         'f_qt'      => 'id',      // quotations to clients: lines (model, quantity, price), state, the work orders a won one became
         'f_act'     => 'id',      // follow-ups with clients: calls, visits, messages, the next follow-up day
+        'f_wk'      => 'id',      // the factory's workers: section, paid by the piece or by the day
+        'f_wt'      => 'id',      // work tickets: pieces of an operation on an order, or a day present: written once, may be archived
+        'f_wpay'    => 'id',      // money to or from a worker (pay, advance, deduction, bonus): written once, may be archived
         'fdel'      => 'id',      // factory deliveries (توريدات المصنع): the factory writes what it sent, the warehouse receives it (all, part, none)
     ];
 

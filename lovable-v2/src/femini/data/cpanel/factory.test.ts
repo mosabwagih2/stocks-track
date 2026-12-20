@@ -9,7 +9,7 @@ import { setActor } from '../repo';
 import { createServerBackend } from './backend';
 import { createFakeServer, type FakeUser } from './fake-server';
 import type { Boot } from './v3';
-import { aging, dueActs, matBalance, statement, supStatement } from '@/femini/domain/factory';
+import { workerStatement, aging, dueActs, matBalance, statement, supStatement } from '@/femini/domain/factory';
 
 const ADMIN: FakeUser = { id: 'u1', name: 'Mosab', role: 'admin', perms: [] };
 const MANAGER: FakeUser = { id: 'u2', name: 'المدير', role: 'manager', perms: ['money', 'scan', 'returns', 'receive', 'internal', 'ship', 'count', 'pickup', 'cancel', 'catalog', 'supplies', 'close', 'settings', 'users', 'team', 'mfg', 'retok', 'fdsend'] };
@@ -95,6 +95,34 @@ describe('the factory on the server: «صفحة التصنيع»', () => {
       const raw = (coll: Record<string, unknown>) => o.srv.transport.push({ since: boot.rev, epoch: boot.epoch, moves: [], coll, meta: {} } as never);
       expect(JSON.stringify(await raw({ f_qt: { up: [{ id: 'x', no: 9, cl, lines: [], st: 'draft' }] } }))).toMatch(/"status":403/);
       expect(JSON.stringify(await raw({ f_act: { up: [{ id: 'y', cl, k: 'call', note: 'x' }] } }))).toMatch(/"status":403/);
+    }
+  });
+
+  it('workers go up and come back: piece tickets and pay written once, quality checks on the order', async () => {
+    const a = as({ rev: 0, state: {} } as Boot, ADMIN);
+    const cl = (await a.repo.factory({ k: 'client', row: { name: 'كرو سبورت' } }))!;
+    const md = (await a.repo.factory({ k: 'model', row: { code: 'TR1', name: 'ترينج', sizes: ['M'], colors: ['كحلي'], price: 300, ops: [{ n: 'تقفيل', sec: 60, rate: 2 }] } }))!;
+    const jb = (await a.repo.factory({ k: 'job', row: { cl, md, kind: 'order', due: '', grid: { 'كحلي|M': 100 } } }))!;
+    const wk = (await a.repo.factory({ k: 'worker', row: { name: 'أم محمد', sec: 'sew', pay: 'piece' } }))!;
+    await a.repo.factory({ k: 'work', wk, jb, op: 'تقفيل', q: 80 });
+    await a.repo.factory({ k: 'wpay', wk, amt: 100, kind: 'adv' });
+    await a.repo.factory({ k: 'qc', id: jb, chk: 50, rew: 3, rej: 1, defects: { 'بقعة أو وساخة': 4 }, wk });
+
+    const a2 = as(a.srv.bootNow(), ADMIN);
+    const f = (await a2.repo.snapshot()).fac;
+    expect([f.wks.length, f.tks[0].amt, f.wpays.length, f.jobs[0].qc?.[0].rej, workerStatement(f, wk).bal]).toEqual([1, 160, 1, 1, 60]);
+
+    const boot = a2.srv.bootNow(); const t = (boot.state.fwt as Record<string, unknown>[])[0]; const p = (boot.state.fwp as Record<string, unknown>[])[0];
+    const push = (coll: Record<string, unknown>) => a2.srv.transport.push({ since: boot.rev, epoch: boot.epoch, moves: [], coll, meta: {} } as never);
+    expect(JSON.stringify(await push({ f_wt: { up: [{ ...t, q: 999 }] } }))).toMatch(/"status":409/);
+    expect(JSON.stringify(await push({ f_wpay: { up: [{ ...p, amt: 1 }] } }))).toMatch(/"status":409/);
+    expect(JSON.stringify(await push({ f_wt: { up: [{ ...t, arch: true }] } }))).toMatch(/"ok":true|"rev"/);
+
+    for (const u of [MANAGER, FACTORY]) {
+      const o = as(a2.srv.bootNow(), u);
+      expect(JSON.stringify(o.srv.bootNow().state)).not.toMatch(/"fwk"|"fwt"|"fwp"|أم محمد/);
+      const fac = (await o.repo.snapshot()).fac;
+      expect([fac.wks.length, fac.tks.length, fac.wpays.length]).toEqual([0, 0, 0]);
     }
   });
 

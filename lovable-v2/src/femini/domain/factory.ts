@@ -67,6 +67,8 @@ export interface FacJob {
   from?: string;
   /** a sample: what the client said of it */
   appr?: { ok: boolean; date: string; by: string; note: string };
+  /** quality checks on it */
+  qc?: FacQc[];
 }
 /** one production entry: what a step turned out on a day, per colour × size (negative = a correction) */
 export type ProdStep = 'cut' | 'sew' | 'fin';
@@ -100,8 +102,24 @@ export const ACT_KIND_AR: Record<ActKind, string> = { call: 'مكالمة', visi
 /** something done with a client, and the day to follow it up ('' = none); done once followed up */
 export interface FacAct { id: string; cl: string; date: string; k: ActKind; note: string; next: string; done: boolean; by: string; t: string }
 
-export interface FacState { clients: FacClient[]; models: FacModel[]; mats: FacMat[]; moves: FacMove[]; jobs: FacJob[]; pays: FacPay[]; sups: FacSupplier[]; pos: FacPo[]; spays: FacSupPay[]; qts: FacQuote[]; acts: FacAct[]; st: Partial<FacSettings> }
-export const emptyFac = (): FacState => ({ clients: [], models: [], mats: [], moves: [], jobs: [], pays: [], sups: [], pos: [], spays: [], qts: [], acts: [], st: {} });
+// ---- workers and quality
+export type WkSec = 'cut' | 'sew' | 'fin' | 'qc' | 'other';
+export const WK_SEC_AR: Record<WkSec, string> = { cut: 'القص', sew: 'الخياطة', fin: 'التشطيب والتغليف', qc: 'الجودة', other: 'تاني' };
+export type WkPayBy = 'piece' | 'day';
+export const WK_PAYBY_AR: Record<WkPayBy, string> = { piece: 'بالقطعة', day: 'باليومية' };
+export interface FacWorker { id: string; name: string; phone: string; sec: WkSec; pay: WkPayBy; /** a day's wage */ day: number; note: string; arch: boolean }
+/** a worker's work (written once, may be archived): pieces of an operation on an order at its piece rate, or a day present at the day's wage */
+export interface FacTicket { id: string; date: string; wk: string; k: 'piece' | 'day'; jb: string; op: string; q: number; rate: number; amt: number; /** minutes earned: pieces × the operation's seconds ÷ 60 */ min: number; note: string; by: string; t: string; arch: boolean }
+export type WkPayKind = 'pay' | 'adv' | 'ded' | 'bonus';
+export const WK_PAY_AR: Record<WkPayKind, string> = { pay: 'قبض', adv: 'سلفة', ded: 'خصم', bonus: 'مكافأة' };
+/** money to or from a worker (written once, may be archived) */
+export interface FacWkPay { id: string; wk: string; date: string; amt: number; k: WkPayKind; note: string; by: string; t: string; arch: boolean }
+export const DEFECTS = ['خياطة مفتوحة أو مايلة', 'بقعة أو وساخة', 'مقاس غلط', 'قص غلط', 'عيب قماش', 'لون مختلف', 'كي أو تغليف', 'إكسسوار ناقص', 'تاني'] as const;
+/** a quality check on an order: pieces checked, sent back to fix (rew), thrown out (rej), by defect, and who made them */
+export interface FacQc { id: string; date: string; chk: number; rew: number; rej: number; defects: Record<string, number>; wk: string; note: string; by: string; t: string; /** of rew, fixed since */ fixed: number }
+
+export interface FacState { clients: FacClient[]; models: FacModel[]; mats: FacMat[]; moves: FacMove[]; jobs: FacJob[]; pays: FacPay[]; sups: FacSupplier[]; pos: FacPo[]; spays: FacSupPay[]; qts: FacQuote[]; acts: FacAct[]; wks: FacWorker[]; tks: FacTicket[]; wpays: FacWkPay[]; st: Partial<FacSettings> }
+export const emptyFac = (): FacState => ({ clients: [], models: [], mats: [], moves: [], jobs: [], pays: [], sups: [], pos: [], spays: [], qts: [], acts: [], wks: [], tks: [], wpays: [], st: {} });
 /** a factory state saved before a list existed gets it empty */
 export const facOf = (x: Partial<FacState> | null | undefined): FacState => ({ ...emptyFac(), ...(x ?? {}) });
 export const facSettings = (f: FacState): FacSettings => ({ ...FAC_ST_DEFAULT, ...f.st });
@@ -283,6 +301,8 @@ export interface JobCost {
   std: number;
   /** billed so far: pieces delivered × price */
   billed: number;
+  /** piece work booked on it by the workers' tickets */
+  labPaid: number;
 }
 /** what an order really cost: the materials it took (at their average price), the labour of the pieces made, the overhead */
 export function jobCost(f: FacState, j: FacJob): JobCost {
@@ -298,7 +318,7 @@ export function jobCost(f: FacState, j: FacJob): JobCost {
   const mat = r2(est || matAct === 0 ? (planned?.mat ?? 0) * basis : matAct);
   const lab = r2((planned?.lab ?? 0) * basis); const ovh = r2(((mat + lab) * s.overhead) / 100); const tot = r2(mat + lab + ovh);
   const per = basis > 0 ? r2(tot / basis) : 0; const margin = r2(j.price - per);
-  return { basis, est, matStd: !est && matAct === 0, mats, mat, lab, ovh, tot, per, price: j.price, margin, pct: j.price > 0 ? Math.round((margin / j.price) * 100) : 0, std: planned?.tot ?? 0, billed: r2(dlvQty(j) * j.price) };
+  return { basis, est, matStd: !est && matAct === 0, mats, mat, lab, ovh, tot, per, price: j.price, margin, pct: j.price > 0 ? Math.round((margin / j.price) * 100) : 0, std: planned?.tot ?? 0, billed: r2(dlvQty(j) * j.price), labPaid: r2(f.tks.filter((t) => t.jb === j.id && !t.arch).reduce((a, t) => a + t.amt, 0)) };
 }
 
 // ---------------------------------------------------------------- the warehouse's production orders
@@ -372,6 +392,60 @@ export function supStatement(f: FacState, sup: string) {
   return { rows, dr: r2(rows.reduce((a, r) => a + r.dr, 0)), cr: r2(rows.reduce((a, r) => a + r.cr, 0)), bal, open, openValue: r2(open.reduce((a, p) => a + p.lines.reduce((b, l) => b + Math.max(0, l.q - l.got) * l.price, 0), 0)) };
 }
 export const SUP_PAY_AR: Record<PayKind, string> = { pay: 'دفعة للمورد', open: 'رصيد افتتاحي (علينا)', disc: 'خصم من المورد' };
+
+// ------------------------------------------------------------------ workers and quality
+
+/** an operation's piece rate: its own, or its minutes × the minute cost */
+export function opRate(f: FacState, m: Pick<FacModel, 'ops'> | undefined, op: string): number {
+  const o = m?.ops.find((x) => x.n === op); if (!o) return 0;
+  return num(o.rate) > 0 ? r2(num(o.rate)) : r2((num(o.sec) / 60) * facSettings(f).minCost);
+}
+/** pieces of an operation done on an order (by the tickets) */
+export const opDone = (f: Pick<FacState, 'tks'>, jb: string, op: string) => f.tks.reduce((a, t) => a + (!t.arch && t.k === 'piece' && t.jb === jb && t.op === op ? t.q : 0), 0);
+/** a worker's account: what was earned (piece work, days, bonuses) and what was paid, advanced or deducted. bal > 0: we owe them */
+export function workerStatement(f: FacState, wk: string) {
+  const rows: StatementRow[] = [];
+  const byDay = new Map<string, { amt: number; q: number; days: number; t: string }>();
+  for (const t of f.tks) if (t.wk === wk && !t.arch) { const x = byDay.get(t.date) ?? { amt: 0, q: 0, days: 0, t: t.t }; x.amt += t.amt; if (t.k === 'piece') x.q += t.q; else x.days += t.q; byDay.set(t.date, x); }
+  for (const [date, x] of byDay) rows.push({ date, t: x.t, desc: [x.q ? `${x.q} قطعة` : '', x.days ? `${x.days} يوم` : ''].filter(Boolean).join(' · '), dr: r2(x.amt), cr: 0, bal: 0 });
+  for (const p of f.wpays) if (p.wk === wk && !p.arch) rows.push({ date: p.date, t: p.t, desc: WK_PAY_AR[p.k] + (p.note ? ` · ${p.note}` : ''), dr: p.k === 'bonus' ? p.amt : 0, cr: p.k === 'bonus' ? 0 : p.amt, bal: 0, pay: p.id });
+  rows.sort((a, b) => a.date.localeCompare(b.date) || a.t.localeCompare(b.t));
+  let bal = 0; for (const r of rows) { bal = r2(bal + r.dr - r.cr); r.bal = bal; }
+  return { rows, dr: r2(rows.reduce((a, r) => a + r.dr, 0)), cr: r2(rows.reduce((a, r) => a + r.cr, 0)), bal };
+}
+export interface WorkerStat { wk: FacWorker; pieces: number; min: number; days: number; amt: number; /** minutes earned ÷ the minutes of the days worked, % (null: no days) */ eff: number | null; rew: number; rej: number }
+/** each worker between two days: pieces, minutes earned, days worked, pay earned, efficiency, the defects put on them */
+export function workerStats(f: FacState, from: string, to: string): WorkerStat[] {
+  const s = facSettings(f);
+  return f.wks.filter((w) => !w.arch).map((wk) => {
+    const ts = f.tks.filter((t) => t.wk === wk.id && !t.arch && t.date >= from && t.date <= to);
+    const dayQ = new Map<string, number>(); for (const t of ts) dayQ.set(t.date, Math.max(dayQ.get(t.date) ?? 0, t.k === 'day' ? t.q : 1));
+    const days = r2([...dayQ.values()].reduce((a, n) => a + n, 0)); const min = r2(ts.reduce((a, t) => a + t.min, 0));
+    let rew = 0, rej = 0; for (const j of f.jobs) for (const q of j.qc ?? []) if (q.wk === wk.id && q.date >= from && q.date <= to) { rew += q.rew; rej += q.rej; }
+    return { wk, pieces: ts.reduce((a, t) => a + (t.k === 'piece' ? t.q : 0), 0), min, days, amt: r2(ts.reduce((a, t) => a + t.amt, 0)), eff: days > 0 && s.hours > 0 && min > 0 ? Math.round((min / (days * s.hours * 60)) * 100) : null, rew, rej };
+  });
+}
+/** rework not fixed yet on an order */
+export const qcOpen = (j: Pick<FacJob, 'qc'>) => (j.qc ?? []).reduce((a, q) => a + q.rew - q.fixed, 0);
+/** the quality checks between two days: totals, the defect rate, and by defect, order and worker */
+export function qcStats(f: FacState, from: string, to: string) {
+  let chk = 0, rew = 0, rej = 0; const byDefect: Record<string, number> = {}; const byJob = new Map<string, { job: FacJob; chk: number; bad: number }>(); const byWk = new Map<string, number>();
+  for (const j of f.jobs) for (const q of j.qc ?? []) {
+    if (q.date < from || q.date > to) continue;
+    chk += q.chk; rew += q.rew; rej += q.rej;
+    for (const [d, n] of Object.entries(q.defects)) byDefect[d] = (byDefect[d] ?? 0) + n;
+    const x = byJob.get(j.id) ?? { job: j, chk: 0, bad: 0 }; x.chk += q.chk; x.bad += q.rew + q.rej; byJob.set(j.id, x);
+    if (q.wk) byWk.set(q.wk, (byWk.get(q.wk) ?? 0) + q.rew + q.rej);
+  }
+  const pct = (bad: number, all: number) => (all > 0 ? Math.round((bad / all) * 1000) / 10 : 0);
+  return {
+    chk, rew, rej, rate: pct(rew + rej, chk),
+    defects: Object.entries(byDefect).sort((a, b) => b[1] - a[1]),
+    jobs: [...byJob.values()].map((x) => ({ ...x, rate: pct(x.bad, x.chk) })).sort((a, b) => b.rate - a.rate),
+    workers: [...byWk.entries()].map(([wk, bad]) => ({ wk: f.wks.find((w) => w.id === wk), bad })).sort((a, b) => b.bad - a.bad),
+    open: f.jobs.filter((j) => !j.arch && !j.cx && qcOpen(j) > 0),
+  };
+}
 
 // ------------------------------------------------------------------ sales (CRM)
 
@@ -453,7 +527,17 @@ export type FacCmd =
   /** what the client said of a sample */
   | { k: 'sample'; id: string; ok: boolean; note?: string }
   | { k: 'act'; row: { cl: string; k: ActKind; note: string; date?: string; next?: string } }
-  | { k: 'actDone'; id: string };
+  | { k: 'actDone'; id: string }
+  | { k: 'worker'; row: Partial<FacWorker> }
+  | { k: 'wkArch'; id: string }
+  /** pieces of an operation a worker did on an order (a negative number corrects) */
+  | { k: 'work'; wk: string; jb: string; op: string; q: number; date?: string; note?: string }
+  /** a day (or half) a worker paid by the day was present */
+  | { k: 'attend'; wk: string; days: number; date?: string; note?: string }
+  | { k: 'tkArch'; id: string }
+  | { k: 'wpay'; wk: string; amt: number; kind: WkPayKind; date?: string; note?: string }
+  | { k: 'qc'; id: string; chk: number; rew: number; rej: number; defects?: Record<string, number>; wk?: string; date?: string; note?: string }
+  | { k: 'qcFix'; id: string; qc: string; q: number };
 export interface FacCtx { actor: string; today: string; now: string; /** a fresh unique id with this prefix */ uid: (p: string) => string }
 export interface FacResult { state: FacState; id?: string }
 
@@ -781,6 +865,69 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
       if (!(amt > 0)) fail('اكتب المبلغ.'); if (!(cmd.kind in SUP_PAY_AR)) fail('نوع غلط.');
       const x: FacSupPay = { id: c.uid('sp'), sup: sup.id, date: cmd.date && isDay(cmd.date) ? cmd.date : c.today, amt, k: cmd.kind, note: text(cmd.note, 200), by: c.actor, t: c.now, arch: false };
       f.spays.push(x); return { state: f, id: x.id };
+    }
+    case 'worker': {
+      const r = cmd.row; const name = text(r.name, 80); if (!name) fail('اكتب اسم العامل.');
+      if (f.wks.some((x) => !x.arch && x.id !== r.id && x.name === name)) fail('فيه عامل بنفس الاسم.');
+      const x = r.id ? f.wks.find((y) => y.id === r.id) ?? fail('العامل ده مش موجود.') : null;
+      const sec = (r.sec ?? x?.sec ?? 'sew') as WkSec; if (!(sec in WK_SEC_AR)) fail('القسم غلط.');
+      const pay = (r.pay ?? x?.pay ?? 'piece') as WkPayBy; if (!(pay in WK_PAYBY_AR)) fail('طريقة القبض غلط.');
+      const day = r2(num(r.day ?? x?.day)); if (day < 0) fail('اليومية غلط.'); if (pay === 'day' && !(day > 0)) fail('اكتب اليومية.');
+      const row: FacWorker = { id: x?.id ?? c.uid('w'), name, phone: text(r.phone, 40), sec, pay, day, note: text(r.note), arch: x?.arch ?? false };
+      if (x) Object.assign(x, row); else f.wks.push(row);
+      return { state: f, id: row.id };
+    }
+    case 'wkArch': {
+      const x = f.wks.find((y) => y.id === cmd.id) ?? fail('العامل ده مش موجود.'); x.arch = true; return { state: f };
+    }
+    case 'work': {
+      const w = f.wks.find((x) => x.id === cmd.wk && !x.arch) ?? fail('اختار العامل.');
+      const j = job(cmd.jb); if (j.cx || j.arch) fail(`${jobNo(j)} مقفول.`);
+      const m = f.models.find((x) => x.id === j.md); const o = m?.ops.find((x) => x.n === cmd.op) ?? fail('اختار العملية من عمليات الموديل.');
+      const q = Math.round(num(cmd.q)); if (!q) fail('اكتب عدد القطع.');
+      const date = cmd.date && isDay(cmd.date) ? cmd.date : c.today; if (date > c.today) fail('التاريخ في المستقبل.');
+      const done = opDone(f, j.id, o.n) + q;
+      if (done < 0) fail('العدد هيبقى بالسالب.'); if (done > jobQty(j)) fail(`${o.n}: ${done} أكتر من كمية الأمر (${jobQty(j)}).`);
+      const rate = opRate(f, m, o.n);
+      const t: FacTicket = { id: c.uid('t'), date, wk: w.id, k: 'piece', jb: j.id, op: o.n, q, rate, amt: r2(q * rate), min: r2((q * num(o.sec)) / 60), note: text(cmd.note, 200), by: c.actor, t: c.now, arch: false };
+      f.tks.push(t); return { state: f, id: t.id };
+    }
+    case 'attend': {
+      const w = f.wks.find((x) => x.id === cmd.wk && !x.arch) ?? fail('اختار العامل.'); if (!(w.day > 0)) fail('العامل ده مالوش يومية.');
+      const q = num(cmd.days); if (q !== 0.5 && q !== 1) fail('يوم أو نص يوم.');
+      const date = cmd.date && isDay(cmd.date) ? cmd.date : c.today; if (date > c.today) fail('التاريخ في المستقبل.');
+      const had = f.tks.filter((t) => t.wk === w.id && t.k === 'day' && t.date === date && !t.arch).reduce((a, t) => a + t.q, 0);
+      if (had + q > 1) fail(`${w.name} متسجل له حضور يوم ${date}.`);
+      const t: FacTicket = { id: c.uid('t'), date, wk: w.id, k: 'day', jb: '', op: '', q, rate: w.day, amt: r2(q * w.day), min: 0, note: text(cmd.note, 200), by: c.actor, t: c.now, arch: false };
+      f.tks.push(t); return { state: f, id: t.id };
+    }
+    case 'tkArch': {
+      const t = f.tks.find((x) => x.id === cmd.id) ?? fail('التذكرة دي مش موجودة.'); t.arch = true; return { state: f };
+    }
+    case 'wpay': {
+      const w = f.wks.find((x) => x.id === cmd.wk) ?? fail('العامل ده مش موجود.'); const amt = r2(num(cmd.amt));
+      if (!(amt > 0)) fail('اكتب المبلغ.'); if (!(cmd.kind in WK_PAY_AR)) fail('نوع غلط.');
+      const p: FacWkPay = { id: c.uid('wp'), wk: w.id, date: cmd.date && isDay(cmd.date) ? cmd.date : c.today, amt, k: cmd.kind, note: text(cmd.note, 200), by: c.actor, t: c.now, arch: false };
+      f.wpays.push(p); return { state: f, id: p.id };
+    }
+    case 'qc': {
+      const j = job(cmd.id); if (j.cx || j.arch) fail(`${jobNo(j)} مقفول.`);
+      const chk = Math.round(num(cmd.chk)), rew = Math.round(num(cmd.rew)), rej = Math.round(num(cmd.rej));
+      if (!(chk > 0)) fail('اكتب عدد القطع اللي اتفحصت.'); if (rew < 0 || rej < 0) fail('الأعداد غلط.'); if (rew + rej > chk) fail('التصليح والتالف أكتر من اللي اتفحص.');
+      const defects: Record<string, number> = {};
+      for (const [d, v] of Object.entries(cmd.defects ?? {})) { const n = Math.round(num(v)); if (n > 0) defects[text(d, 60)] = n; }
+      if (Object.values(defects).reduce((a, n) => a + n, 0) > rew + rej) fail('العيوب أكتر من القطع اللي فيها مشكلة.');
+      if (cmd.wk && !f.wks.some((w) => w.id === cmd.wk)) fail('العامل ده مش موجود.');
+      const date = cmd.date && isDay(cmd.date) ? cmd.date : c.today; if (date > c.today) fail('التاريخ في المستقبل.');
+      const q: FacQc = { id: c.uid('k'), date, chk, rew, rej, defects, wk: cmd.wk ?? '', note: text(cmd.note, 200), by: c.actor, t: c.now, fixed: 0 };
+      (j.qc ??= []).push(q);
+      log(j, `فحص جودة: ${chk} قطعة، ${rew} تصليح، ${rej} تالف${Object.keys(defects).length ? ` (${Object.entries(defects).map(([d, n]) => `${d} ${n}`).join('، ')})` : ''}`);
+      return { state: f, id: q.id };
+    }
+    case 'qcFix': {
+      const j = job(cmd.id); const q = (j.qc ?? []).find((x) => x.id === cmd.qc) ?? fail('الفحص ده مش موجود.');
+      const n = Math.round(num(cmd.q)); if (!(n > 0)) fail('اكتب العدد.'); if (q.fixed + n > q.rew) fail(`الباقي تصليحه ${q.rew - q.fixed} بس.`);
+      q.fixed += n; log(j, `اتصلّح ${n} قطعة من فحص ${q.date}`); return { state: f };
     }
     case 'settings': {
       const s = { ...facSettings(f), ...cmd.st };

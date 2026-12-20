@@ -65,6 +65,9 @@ final class Snapshot
             'fsu'      => $live($data['coll']['f_sup'] ?? []),
             'fqt'      => $live($data['coll']['f_qt'] ?? []),
             'fat'      => $live($data['coll']['f_act'] ?? []),
+            'fwk'      => $live($data['coll']['f_wk'] ?? []),
+            'fwt'      => $live($data['coll']['f_wt'] ?? []),
+            'fwp'      => $live($data['coll']['f_wpay'] ?? []),
             'fpo'      => $live($data['coll']['f_po'] ?? []),
             'fsp'      => $live($data['coll']['f_spay'] ?? []),
             'fst'      => (object)$meta('f_st', []),
@@ -75,7 +78,7 @@ final class Snapshot
             'actor'    => $user['name'],
         ];
         if (!Permissions::can($user, 'mrp')) {   // without «صفحة التصنيع» the factory does not exist: not even its (empty) keys
-            unset($state['fcl'], $state['fmd'], $state['fmt'], $state['fmv'], $state['fjb'], $state['fpy'], $state['fsu'], $state['fpo'], $state['fsp'], $state['fqt'], $state['fat'], $state['fst']);
+            unset($state['fcl'], $state['fmd'], $state['fmt'], $state['fmv'], $state['fjb'], $state['fpy'], $state['fsu'], $state['fpo'], $state['fsp'], $state['fqt'], $state['fat'], $state['fwk'], $state['fwt'], $state['fwp'], $state['fst']);
         }
         if ($state['cat'] === null) {
             unset($state['cat']);   // the app builds its default catalog when it is missing

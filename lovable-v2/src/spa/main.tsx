@@ -32,6 +32,7 @@ import FacModels from '@/femini/pages/factory/FacModels';
 import FacClients from '@/femini/pages/factory/FacClients';
 import FacPurchasing from '@/femini/pages/factory/FacPurchasing';
 import FacSales from '@/femini/pages/factory/FacSales';
+import FacWorkers from '@/femini/pages/factory/FacWorkers';
 import { serverEdition } from '@/femini/data';
 import { seesFactory } from '@/femini/access';
 import { initInstall } from '@/femini/components/InstallApp';
@@ -66,7 +67,7 @@ const routeTree = root.addChildren([
   page('/team', Team, 'الحضور والفريق'), page('/late', Late, 'أوردرات متأخرة'), page('/mfg', Mfg, 'التصنيع'), page('/deliveries', Deliveries, 'توريدات المصنع'), page('/market', MarketPage, 'أمازون ونون'), page('/activity', Activity, 'سجل النشاط'), page('/tickets', TicketsPage, 'التذاكر'),
   // the factory (المصنع / MRP): the admin's alone; for anyone else these addresses do not exist
   ...(seesFactory() ? [
-    page('/factory', FacHome, 'المصنع'), page('/factory/jobs', FacJobs, 'أوامر الشغل'), page('/factory/sales', FacSales, 'المبيعات والمتابعة'), page('/factory/plan', FacPlan, 'التخطيط والاحتياجات'), page('/factory/purchasing', FacPurchasing, 'المشتريات والموردين'),
+    page('/factory', FacHome, 'المصنع'), page('/factory/jobs', FacJobs, 'أوامر الشغل'), page('/factory/sales', FacSales, 'المبيعات والمتابعة'), page('/factory/workers', FacWorkers, 'العمال والجودة'), page('/factory/plan', FacPlan, 'التخطيط والاحتياجات'), page('/factory/purchasing', FacPurchasing, 'المشتريات والموردين'),
     page('/factory/materials', FacMaterials, 'الخامات'), page('/factory/models', FacModels, 'الموديلات'), page('/factory/clients', FacClients, 'العملاء والحسابات'),
   ] : []),
   // old addresses (and links already sent in notifications): the decisions are on Insights, the ledger in Files (tickets: their own page, and still a tab of Orders)

@@ -475,7 +475,7 @@ final class Rules
 
     public function checkRows(string $coll, array $row, ?array $old = null): void
     {
-        if (in_array($coll, ['sup_log', 'closes', 'f_mmoves', 'f_pay', 'f_spay'], true)) {
+        if (in_array($coll, ['sup_log', 'closes', 'f_mmoves', 'f_pay', 'f_spay', 'f_wt', 'f_wpay'], true)) {
             $this->checkActorField($row['by'] ?? null, $old['by'] ?? null);
         }
         switch ($coll) {
@@ -489,6 +489,7 @@ final class Rules
             case 'f_po':
             case 'f_qt':
             case 'f_act':
+            case 'f_wk':
                 $this->needFactory();
                 break;
             case 'f_mmoves':
@@ -497,6 +498,8 @@ final class Rules
                 break;
             case 'f_pay':
             case 'f_spay':
+            case 'f_wt':
+            case 'f_wpay':
                 $this->needFactory();
                 $this->checkWrittenOnce($coll, $row, $old, ['arch']);
                 break;

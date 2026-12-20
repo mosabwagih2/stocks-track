@@ -12,12 +12,12 @@ import { useAct } from '@/femini/hooks/data';
 import { seesFactoryMoney, runsFactory } from '@/femini/access';
 import { can } from '@/femini/data/cpanel/ops';
 import { serverEdition } from '@/femini/data';
-import { aging, credit, qtNo, dlvCells, dlvQty, FAC_STAGES, jobAxes, jobCost, jobNeeds, jobNo, jobQty, matBalance, PROD_STEPS, remainCells, splitCell, stageIdx, stepCells, stepRoom, type FacJob, type FacStage, type FacState, type ProdStep } from '@/femini/domain/factory';
+import { DEFECTS, opDone, qcOpen, aging, credit, qtNo, dlvCells, dlvQty, FAC_STAGES, jobAxes, jobCost, jobNeeds, jobNo, jobQty, matBalance, PROD_STEPS, remainCells, splitCell, stageIdx, stepCells, stepRoom, type FacJob, type FacStage, type FacState, type ProdStep } from '@/femini/domain/factory';
 import { printJob } from './print';
 import type { Derived } from '@/femini/hooks/data';
 import { Bar, clientName, GridTable, JobNo, KIND_AR, matOf, modelLabel, modelOf, money, qtyFmt, StagePill, useFacRun } from './kit';
 
-type Tab = 'work' | 'prod' | 'mats' | 'cost' | 'dlv' | 'log';
+type Tab = 'work' | 'prod' | 'qc' | 'mats' | 'cost' | 'dlv' | 'log';
 
 export function JobSheet({ f, d, id, onClose }: { f: FacState; d: Derived; id: string; onClose: () => void }) {
   const j = f.jobs.find((x) => x.id === id);
@@ -43,8 +43,9 @@ export function JobSheet({ f, d, id, onClose }: { f: FacState; d: Derived; id: s
         {j.kind === 'sample' && !j.cx && <SampleBox f={f} d={d} j={j} />}
         {j.cx && <Alert tone="crit">اتلغى يوم {j.cx.date} ({j.cx.by}){j.cx.reason ? `: ${j.cx.reason}` : ''}</Alert>}
         <Stepper j={j} edit={edit} />
-        <Tabs value={tab} onChange={setTab} tabs={[['prod', 'الإنتاج'], ['work', 'الأمر'], ['mats', 'الخامات'], ...(seesFactoryMoney() ? [['cost', 'التكلفة الفعلية'] as [Tab, string]] : []), ['dlv', `التسليم (${dlvQty(j)}/${total})`], ['log', 'السجل']]} />
+        <Tabs value={tab} onChange={setTab} tabs={[['prod', 'الإنتاج'], ['qc', `الجودة والعمليات${qcOpen(j) ? ` (${qcOpen(j)})` : ''}`], ['work', 'الأمر'], ['mats', 'الخامات'], ...(seesFactoryMoney() ? [['cost', 'التكلفة الفعلية'] as [Tab, string]] : []), ['dlv', `التسليم (${dlvQty(j)}/${total})`], ['log', 'السجل']]} />
         {tab === 'prod' && <ProdTab f={f} d={d} j={j} edit={edit} />}
+        {tab === 'qc' && <QcTab f={f} d={d} j={j} />}
         {tab === 'work' && <WorkTab f={f} j={j} edit={edit} />}
         {tab === 'mats' && <MatsTab f={f} j={j} edit={edit} />}
         {tab === 'cost' && seesFactoryMoney() && <CostTab f={f} j={j} />}
@@ -217,7 +218,7 @@ function CostTab({ f, j }: { f: FacState; j: FacJob }) {
               </tr>
             ); })}
             <tr className="bg-lav/60"><td className={cn(td, 'font-semibold')} colSpan={4}>الخامات</td><td className={cn(td, 'font-mono tabular-nums font-semibold')}>{money(c.mat)}</td></tr>
-            <tr><td className={td} colSpan={4}>شغل الخياطة ({c.basis} قطعة)</td><td className={cn(td, 'font-mono tabular-nums')}>{money(c.lab)}</td></tr>
+            <tr><td className={td} colSpan={4}>شغل الخياطة ({c.basis} قطعة){c.labPaid > 0 && <span className="block text-xs text-muted">اتسجل للعمال بالقطعة عليه لحد دلوقتي: {money(c.labPaid)}</span>}</td><td className={cn(td, 'font-mono tabular-nums')}>{money(c.lab)}</td></tr>
             <tr><td className={td} colSpan={4}>مصاريف عامة</td><td className={cn(td, 'font-mono tabular-nums')}>{money(c.ovh)}</td></tr>
             <tr className="bg-lav/60"><td className={cn(td, 'font-bold')} colSpan={4}>الإجمالي</td><td className={cn(td, 'font-mono tabular-nums font-bold text-accent')}>{money(c.tot)}</td></tr>
           </tbody>
@@ -408,6 +409,70 @@ function SampleBox({ f, d, j }: { f: FacState; d: Derived; j: FacJob }) {
         {(!j.appr || j.appr.ok) && !made.length && <Button size="sm" variant="ghost" onClick={() => say(false)}><Ban className="size-4" /> رفض</Button>}
       </span>}
       {bulk && <NewJobSheet f={f} d={d} init={{ cl: j.cl, md: j.md, from: j.id }} onClose={() => setBulk(false)} onMade={() => setBulk(false)} />}
+    </div>
+  );
+}
+
+/** the order's operations (pieces done by the workers' tickets) and its quality checks: a new one, rework fixed */
+function QcTab({ f, d, j }: { f: FacState; d: Derived; j: FacJob }) {
+  const run = useFacRun(); const m = modelOf(f, j.md); const total = jobQty(j); const can = runsFactory() && !j.cx && !j.arch;
+  const [chk, setChk] = useState(''); const [rew, setRew] = useState(''); const [rej, setRej] = useState(''); const [wk, setWk] = useState(''); const [note, setNote] = useState('');
+  const [defs, setDefs] = useState<Record<string, string>>({});
+  const save = async () => {
+    const r = await run({ k: 'qc', id: j.id, chk: Number(chk), rew: Number(rew) || 0, rej: Number(rej) || 0, wk, note, defects: Object.fromEntries(Object.entries(defs).map(([k, v]) => [k, Number(v) || 0])) }, 'اتسجل فحص الجودة');
+    if (r) { setChk(''); setRew(''); setRej(''); setNote(''); setDefs({}); }
+  };
+  const tks = f.tks.filter((t) => t.jb === j.id && !t.arch && t.k === 'piece');
+  return (
+    <div className="grid gap-4">
+      <b className="text-sm">العمليات (من تسجيل شغل العمال)</b>
+      {!m?.ops.length ? <Alert>الموديل مالوش عمليات متسجلة.</Alert> : (
+        <TableWrap>
+          <table className="w-full border-collapse text-sm">
+            <thead><tr><th className={th}>العملية</th><th className={th}>اتعمل</th><th className={th}>مين</th></tr></thead>
+            <tbody>{m.ops.map((o) => { const done = opDone(f, j.id, o.n); const who = [...new Set(tks.filter((t) => t.op === o.n).map((t) => f.wks.find((w) => w.id === t.wk)?.name ?? ''))].filter(Boolean); return (
+              <tr key={o.n}><td className={cn(td, 'font-semibold')}>{o.n}</td><td className={cn(td, 'min-w-32')}><span className="num text-xs text-muted">{done}/{total}</span><Bar value={done} total={total} className="mt-1" /></td><td className={cn(td, 'text-xs')}>{who.join('، ') || '—'}</td></tr>
+            ); })}</tbody>
+          </table>
+        </TableWrap>
+      )}
+      <b className="text-sm">فحص الجودة</b>
+      {(j.qc ?? []).length > 0 && (
+        <TableWrap>
+          <table className="w-full border-collapse text-sm">
+            <thead><tr><th className={th}>التاريخ</th><th className={th}>اتفحص</th><th className={th}>تصليح</th><th className={th}>تالف</th><th className={th}>العيوب</th><th className={th}>على مين</th><th className={th}>اتصلّح</th></tr></thead>
+            <tbody>{[...(j.qc ?? [])].reverse().map((q) => (
+              <tr key={q.id}>
+                <td className={cn(td, 'font-mono tabular-nums')}>{q.date}</td><td className={cn(td, 'font-mono tabular-nums')}>{q.chk}</td>
+                <td className={cn(td, 'font-mono tabular-nums', q.rew > 0 && 'text-warn')}>{q.rew}</td><td className={cn(td, 'font-mono tabular-nums', q.rej > 0 && 'text-crit')}>{q.rej}</td>
+                <td className={cn(td, 'text-xs')}>{Object.entries(q.defects).map(([k, n]) => `${k} ${n}`).join('، ')}{q.note ? ` · ${q.note}` : ''}</td>
+                <td className={cn(td, 'text-xs')}>{f.wks.find((w) => w.id === q.wk)?.name ?? '—'}</td>
+                <td className={td}>{q.rew ? <span className="flex items-center gap-2"><span className="num text-xs">{q.fixed}/{q.rew}</span>{can && q.fixed < q.rew && <Button size="sm" variant="ghost" onClick={() => { const n = prompt(`اتصلّح كام؟ (الباقي ${q.rew - q.fixed})`, String(q.rew - q.fixed)); if (n) void run({ k: 'qcFix', id: j.id, qc: q.id, q: Number(n) }, 'اتسجل التصليح'); }}>اتصلّح</Button>}</span> : '—'}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </TableWrap>
+      )}
+      {can && (
+        <div className="grid gap-3 rounded-xl border border-line p-3">
+          <div className="grid gap-3 sm:grid-cols-4">
+            <Field label="اتفحص كام قطعة"><input type="number" min={0} value={chk} onChange={(e) => setChk(e.target.value)} /></Field>
+            <Field label="رجع تصليح"><input type="number" min={0} value={rew} onChange={(e) => setRew(e.target.value)} /></Field>
+            <Field label="تالف"><input type="number" min={0} value={rej} onChange={(e) => setRej(e.target.value)} /></Field>
+            <Field label="العيوب على مين"><select value={wk} onChange={(e) => setWk(e.target.value)}><option value="">مش محدد</option>{f.wks.filter((w) => !w.arch).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
+          </div>
+          {(Number(rew) || 0) + (Number(rej) || 0) > 0 && (
+            <div className="grid gap-2 sm:grid-cols-3">{DEFECTS.map((x) => (
+              <label key={x} className="flex items-center gap-2 text-sm"><input type="number" min={0} value={defs[x] ?? ''} onChange={(e) => setDefs({ ...defs, [x]: e.target.value })} className="w-16 text-center" aria-label={x} />{x}</label>
+            ))}</div>
+          )}
+          <div className="flex flex-wrap items-end gap-3">
+            <Field label="ملاحظة" className="flex-1"><input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+            <Button variant="primary" disabled={!(Number(chk) > 0)} onClick={() => void save()}>سجّل الفحص</Button>
+          </div>
+          <p className="text-xs text-muted">التشطيب اللي بيتسجل في تاب الإنتاج هو القطع السليمة؛ الفحص هنا بيسجل اللي رجع تصليح أو اتعدم وسببه.</p>
+        </div>
+      )}
     </div>
   );
 }

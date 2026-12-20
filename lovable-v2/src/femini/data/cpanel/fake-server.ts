@@ -58,7 +58,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
     moves = (s.moves ?? []).map((m: Row) => ({ ...m, rev: r }));
     rows = Object.fromEntries(Object.keys(COLLS).map((c) => [c, new Map()])) as Record<Coll, Map<string, Stored>>;
     meta = new Map();
-    const lists: Record<Coll, unknown[]> = { docs: s.docs ?? [], orders: s.orders ?? [], pickups: s.pickups ?? [], sup_items: s.sup?.items ?? [], sup_log: s.sup?.log ?? [], closes: s.closes ?? [], shops: s.shops ?? [], emps: s.emps ?? [], archPk: s.archPk ?? [], archDocs: s.archDocs ?? [], oldOrd: s.oldOrd ?? [], holds: s.holds ?? [], settles: s.settles ?? [], mkrec: s.mkrec ?? [], mkpost: s.mkpost ?? [], mfg: s.mfg ?? [], fdel: s.fdel ?? [], f_clients: s.fcl ?? [], f_models: s.fmd ?? [], f_mats: s.fmt ?? [], f_mmoves: s.fmv ?? [], f_jobs: s.fjb ?? [], f_pay: s.fpy ?? [], f_sup: s.fsu ?? [], f_po: s.fpo ?? [], f_spay: s.fsp ?? [], f_qt: s.fqt ?? [], f_act: s.fat ?? [] };
+    const lists: Record<Coll, unknown[]> = { docs: s.docs ?? [], orders: s.orders ?? [], pickups: s.pickups ?? [], sup_items: s.sup?.items ?? [], sup_log: s.sup?.log ?? [], closes: s.closes ?? [], shops: s.shops ?? [], emps: s.emps ?? [], archPk: s.archPk ?? [], archDocs: s.archDocs ?? [], oldOrd: s.oldOrd ?? [], holds: s.holds ?? [], settles: s.settles ?? [], mkrec: s.mkrec ?? [], mkpost: s.mkpost ?? [], mfg: s.mfg ?? [], fdel: s.fdel ?? [], f_clients: s.fcl ?? [], f_models: s.fmd ?? [], f_mats: s.fmt ?? [], f_mmoves: s.fmv ?? [], f_jobs: s.fjb ?? [], f_pay: s.fpy ?? [], f_sup: s.fsu ?? [], f_po: s.fpo ?? [], f_spay: s.fsp ?? [], f_qt: s.fqt ?? [], f_act: s.fat ?? [], f_wk: s.fwk ?? [], f_wt: s.fwt ?? [], f_wpay: s.fwp ?? [] };
     for (const c of Object.keys(COLLS) as Coll[]) lists[c].forEach((x, i) => rows[c].set(COLLS[c](x as Row), { payload: encode(x), gone: false, rev: r, ord: i + 1 }));
     for (const [k, v] of Object.entries({ mid: s.mid, did: s.did, seq: s.seq, sup_eid: s.sup?.eid, bk: s.bk, st: s.st, costs: s.costs, alias: s.alias, img: s.img, cat: s.cat, lock: s.lock, f_st: s.fst })) if (v !== undefined) meta.set(k, { v: encode(v), rev: r });
   }
@@ -208,13 +208,13 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
     rev += 2; load(structuredClone(state), rev - 1);
     epoch = `e${rev}`; meta.set('epoch', { v: encode({ id: epoch }), rev });
   }
-  return { transport, pull, push, restore, files, get rev() { return rev; }, user, bootNow: (): Boot => ({ rev, csrf: 'x', user, files: [...files], epoch, state: { ...stateFromRows(), ...(user.role === 'admin' || user.perms.includes('*') ? {} : { settles: [] }), ...(user.role === 'admin' || user.perms.includes('money') ? {} : { costs: {} }), ...(user.role === 'admin' || user.perms.includes('*') || user.perms.includes('mrp') ? {} : { fcl: undefined, fmd: undefined, fmt: undefined, fmv: undefined, fjb: undefined, fpy: undefined, fsu: undefined, fpo: undefined, fsp: undefined, fqt: undefined, fat: undefined, fst: undefined }) } }) };   // as Snapshot.php: the sheets are the admin's alone, prices only with «money»
+  return { transport, pull, push, restore, files, get rev() { return rev; }, user, bootNow: (): Boot => ({ rev, csrf: 'x', user, files: [...files], epoch, state: { ...stateFromRows(), ...(user.role === 'admin' || user.perms.includes('*') ? {} : { settles: [] }), ...(user.role === 'admin' || user.perms.includes('money') ? {} : { costs: {} }), ...(user.role === 'admin' || user.perms.includes('*') || user.perms.includes('mrp') ? {} : { fcl: undefined, fmd: undefined, fmt: undefined, fmv: undefined, fjb: undefined, fpy: undefined, fsu: undefined, fpo: undefined, fsp: undefined, fqt: undefined, fat: undefined, fwk: undefined, fwt: undefined, fwp: undefined, fst: undefined }) } }) };   // as Snapshot.php: the sheets are the admin's alone, prices only with «money»
 
   /** the page boot as Snapshot.php builds it from the tables */
   function stateFromRows(): Row {
     const live = (c: Coll) => [...rows[c].values()].filter((x) => !x.gone).sort((a, b) => a.ord - b.ord).map((x) => JSON.parse(x.payload));
     const mv = (k: string) => (meta.has(k) ? JSON.parse(meta.get(k)!.v) : undefined);
-    return { v: 3, moves: moves.map(({ rev: _r, ...m }) => m).sort((a, b) => a.id - b.id), mid: mv('mid'), docs: live('docs'), did: mv('did'), seq: mv('seq') ?? {}, pickups: live('pickups'), orders: live('orders'), emps: live('emps'), sup: { log: live('sup_log'), items: live('sup_items'), eid: mv('sup_eid') }, st: mv('st') ?? {}, costs: mv('costs') ?? {}, alias: mv('alias') ?? {}, img: mv('img') ?? {}, cat: mv('cat'), lock: mv('lock') ?? '', bk: mv('bk'), shops: live('shops'), closes: live('closes'), archPk: live('archPk'), archDocs: live('archDocs'), oldOrd: live('oldOrd'), holds: live('holds'), settles: live('settles'), mkrec: live('mkrec'), mkpost: live('mkpost'), mfg: live('mfg'), fdel: live('fdel'), fcl: live('f_clients'), fmd: live('f_models'), fmt: live('f_mats'), fmv: live('f_mmoves'), fjb: live('f_jobs'), fpy: live('f_pay'), fsu: live('f_sup'), fpo: live('f_po'), fsp: live('f_spay'), fqt: live('f_qt'), fat: live('f_act'), fst: mv('f_st') ?? {} };
+    return { v: 3, moves: moves.map(({ rev: _r, ...m }) => m).sort((a, b) => a.id - b.id), mid: mv('mid'), docs: live('docs'), did: mv('did'), seq: mv('seq') ?? {}, pickups: live('pickups'), orders: live('orders'), emps: live('emps'), sup: { log: live('sup_log'), items: live('sup_items'), eid: mv('sup_eid') }, st: mv('st') ?? {}, costs: mv('costs') ?? {}, alias: mv('alias') ?? {}, img: mv('img') ?? {}, cat: mv('cat'), lock: mv('lock') ?? '', bk: mv('bk'), shops: live('shops'), closes: live('closes'), archPk: live('archPk'), archDocs: live('archDocs'), oldOrd: live('oldOrd'), holds: live('holds'), settles: live('settles'), mkrec: live('mkrec'), mkpost: live('mkpost'), mfg: live('mfg'), fdel: live('fdel'), fcl: live('f_clients'), fmd: live('f_models'), fmt: live('f_mats'), fmv: live('f_mmoves'), fjb: live('f_jobs'), fpy: live('f_pay'), fsu: live('f_sup'), fpo: live('f_po'), fsp: live('f_spay'), fqt: live('f_qt'), fat: live('f_act'), fwk: live('f_wk'), fwt: live('f_wt'), fwp: live('f_wpay'), fst: mv('f_st') ?? {} };
   }
 }
 
@@ -290,12 +290,12 @@ function archivedShipping(row: Row, old: Row | null, x: { need: (p: string) => v
 }
 
 function checkRows(coll: string, row: Row, old: Row | null, x: { need: (p: string) => void; can: (p: string) => boolean; actorField: (b: unknown, o: unknown) => void; today: string }) {
-  if (['sup_log', 'closes', 'f_mmoves', 'f_pay', 'f_spay'].includes(coll)) x.actorField(row.by, old?.by);
+  if (['sup_log', 'closes', 'f_mmoves', 'f_pay', 'f_spay', 'f_wt', 'f_wpay'].includes(coll)) x.actorField(row.by, old?.by);
   // the factory (المصنع / MRP), Rules::checkRows: needs «mrp» (صفحة التصنيع); material moves and payments are written once (a
   // payment may only be archived)
   if (coll.startsWith('f_')) {
     if (!x.can('mrp')) throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بالإجراء ده.');
-    if (old && (coll === 'f_mmoves' || coll === 'f_pay' || coll === 'f_spay')) {
+    if (old && (coll === 'f_mmoves' || coll === 'f_pay' || coll === 'f_spay' || coll === 'f_wt' || coll === 'f_wpay')) {
       const strip = (r: Row) => { const { arch: _a, ...rest } = r; return encode(sortKeys(coll === 'f_mmoves' ? r : rest)); };
       if (strip(row) !== strip(old)) throw new HttpError(409, 'immutable', 'الحركة دي اتسجلت ومينفعش تتعدّل. سجّل حركة تصحيح.');
     }
