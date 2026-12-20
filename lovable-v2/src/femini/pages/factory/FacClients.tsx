@@ -10,6 +10,7 @@ import { ErrorBox } from '@/femini/components/shared';
 import { Alert, Button, Empty, Field, Kpi, Pill, Sheet, TableWrap, td, th } from '@/femini/components/ui';
 import { cn, fmt } from '@/femini/cn';
 import { runsFactory, seesFactoryMoney, takesPayments } from '@/femini/access';
+import { StatementView } from '@/femini/components/factory/Statement';
 import { ACT_KIND_AR, aging, isOpen, jobQty, dlvQty, PAY_KIND_AR, qtNo, qtValue, QT_STATE_AR, statement, type FacClient, type FacState, type PayKind } from '@/femini/domain/factory';
 import { ActForm, AgingBox, QT_TONE, QuoteForm, QuoteSheet } from '@/femini/components/factory/Sales';
 import type { Derived } from '@/femini/hooks/data';
@@ -110,25 +111,7 @@ function ClientSheet({ f, d, c, onClose }: { f: FacState; d: Derived; c: FacClie
                 <div className="flex items-end"><Button variant="primary" disabled={!(Number(amt) > 0)} onClick={() => void pay()}><Wallet className="size-4" /> سجّل</Button></div>
               </div>
             )}
-            <b className="text-sm">كشف الحساب</b>
-            {!s.rows.length ? <Empty>مفيش حركات لسه.</Empty> : (
-              <TableWrap maxHeight="45vh">
-                <table className="w-full border-collapse text-sm">
-                  <thead><tr><th className={th}>التاريخ</th><th className={th}>البيان</th><th className={th}>عليه</th><th className={th}>له</th><th className={th}>الرصيد</th></tr></thead>
-                  <tbody>
-                    {s.rows.map((r, i) => (
-                      <tr key={i}>
-                        <td className={cn(td, 'font-mono tabular-nums')}>{r.date}</td>
-                        <td className={td}>{r.desc}</td>
-                        <td className={cn(td, 'font-mono tabular-nums')}>{r.dr ? money(r.dr) : ''}</td>
-                        <td className={cn(td, 'font-mono tabular-nums text-good')}>{r.cr ? money(r.cr) : ''}</td>
-                        <td className={cn(td, 'font-mono tabular-nums font-semibold')}>{money(r.bal)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </TableWrap>
-            )}
+            <StatementView title="كشف حساب عميل" party={c.name} phone={c.phone} rows={s.rows} today={d.today} labels={{ dr: 'عليه', cr: 'له', bal: 'الباقي عليه' }} />
           </>
         ) : <Alert>الحسابات والأسعار بتظهر لصلاحية «المصنع: دفعات وحسابات العملاء» أو «يشوف الفلوس».</Alert>}
         <b className="text-sm">المتابعات</b>

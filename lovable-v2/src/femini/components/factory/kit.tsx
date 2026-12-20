@@ -3,7 +3,7 @@
  * table. The rules themselves are in domain/factory.ts.
  */
 import { useCallback, type ReactNode } from 'react';
-import { BookOpen, ClipboardList, Gauge, Handshake, HardHat, Layers, Shirt, ShoppingCart, Users } from 'lucide-react';
+import { BookOpen, Calculator, ClipboardList, Gauge, Handshake, HardHat, Layers, Shirt, ShoppingCart, Users } from 'lucide-react';
 import { SNAP_KEY, useDerived, type Derived } from '@/femini/hooks/data';
 import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/femini/components/toast';
@@ -23,6 +23,7 @@ export const FAC_NAV = [
   { to: '/factory/materials', label: 'الخامات', icon: BookOpen },
   { to: '/factory/models', label: 'الموديلات', icon: Shirt },
   { to: '/factory/clients', label: 'العملاء والحسابات', icon: Users },
+  { to: '/factory/accounts', label: 'الحسابات', icon: Calculator },
 ] as const;
 
 export function useFac(): { d: Derived | null; f: FacState; isLoading: boolean; error: unknown } {

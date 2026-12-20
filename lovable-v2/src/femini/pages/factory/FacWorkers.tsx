@@ -12,6 +12,7 @@ import { Alert, Button, Card, Empty, Field, Kpi, Pill, Seg, Sheet, Tabs, TableWr
 import { cn, fmt } from '@/femini/cn';
 import { runsFactory, seesFactoryMoney } from '@/femini/access';
 import { addDays } from '@/femini/domain/dates';
+import { StatementView } from '@/femini/components/factory/Statement';
 import { isOpen, jobNo, jobQty, opDone, opRate, qcOpen, qcStats, workerStatement, workerStats, WK_PAY_AR, WK_PAYBY_AR, WK_SEC_AR, type FacState, type FacWorker, type WkPayBy, type WkPayKind, type WkSec } from '@/femini/domain/factory';
 import type { Derived } from '@/femini/hooks/data';
 import { JobSheet } from '@/femini/components/factory/JobSheet';
@@ -217,14 +218,7 @@ function WorkerSheet({ f, d, id, onClose }: { f: FacState; d: Derived; id: strin
                 <div className="flex items-end"><Button variant="primary" disabled={!(Number(amt) > 0)} onClick={async () => { if (await run({ k: 'wpay', wk: w.id, amt: Number(amt), kind, date: pdate, note: pnote }, `اتسجل: ${WK_PAY_AR[kind]}`)) { setAmt(''); setPnote(''); } }}><Wallet className="size-4" /> سجّل</Button></div>
               </div>
             )}
-            {!st.rows.length ? <Empty>لسه مفيش حركات.</Empty> : (
-              <TableWrap maxHeight="40vh">
-                <table className="w-full border-collapse text-sm">
-                  <thead><tr><th className={th}>التاريخ</th><th className={th}>البيان</th><th className={th}>له</th><th className={th}>أخد</th><th className={th}>الرصيد</th></tr></thead>
-                  <tbody>{st.rows.map((r, i) => <tr key={i}><td className={cn(td, 'font-mono tabular-nums')}>{r.date}</td><td className={td}>{r.desc}</td><td className={cn(td, 'font-mono tabular-nums')}>{r.dr ? money(r.dr) : ''}</td><td className={cn(td, 'font-mono tabular-nums')}>{r.cr ? money(r.cr) : ''}</td><td className={cn(td, 'font-mono tabular-nums font-semibold')}>{money(r.bal)}</td></tr>)}</tbody>
-                </table>
-              </TableWrap>
-            )}
+            <StatementView title="كشف حساب عامل" party={w.name} phone={w.phone} rows={st.rows} today={d.today} labels={{ dr: 'له', cr: 'أخد', bal: 'الباقي له' }} />
           </>
         )}
       </div>

@@ -1,5 +1,5 @@
 import logo from '@/femini/assets/femini-logo.png';
-import { approvesReturns, canSwap, seesCollections, seesFactory, swapSide } from '@/femini/access';
+import { approvesReturns, canSwap, seesCollections, seesFactory, seesFactoryMoney, swapSide } from '@/femini/access';
 import { FAC_NAV } from '@/femini/components/factory/kit';
 import { Notifications } from '@/femini/components/Notifications';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -55,7 +55,7 @@ const DELIVERIES_NAV = { to: '/deliveries', label: 'توريدات المصنع'
 const MENU: NavItem[] = factoryOnly ? [MFG_NAV, DELIVERIES_NAV] : serverEdition ? NAV.flatMap((n): NavItem[] => (n.to === '/files' ? [TEAM_NAV, n] : n.to === '/orders' ? [n, TICKETS_NAV] : n.to === '/' ? [n, LATE_NAV] : n.to === '/operations' ? [n, MFG_NAV] : n.to === '/ledger' ? [n, ...(can('team') ? [ACTIVITY_NAV] : [])] : [n])) : [...NAV];
 
 /** the factory (المصنع / MRP): its own menu, behind the switch at the top of the side menu */
-const FAC_MENU: NavItem[] = seesFactory() ? [...FAC_NAV] : [];
+const FAC_MENU: NavItem[] = seesFactory() ? FAC_NAV.filter((n) => n.to !== '/factory/accounts' || seesFactoryMoney()) : [];
 const ALL_MENU: NavItem[] = [...MENU, ...FAC_MENU];
 
 export default function Shell({ children }: { children: ReactNode }) {

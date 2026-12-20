@@ -12,7 +12,7 @@ import { useAct } from '@/femini/hooks/data';
 import { seesFactoryMoney, runsFactory } from '@/femini/access';
 import { can } from '@/femini/data/cpanel/ops';
 import { serverEdition } from '@/femini/data';
-import { jobLots, lotBalances, readiness, READY_AR, DEFECTS, opDone, qcOpen, aging, credit, qtNo, dlvCells, dlvQty, FAC_STAGES, jobAxes, jobCost, jobNeeds, jobNo, jobQty, matBalance, PROD_STEPS, remainCells, splitCell, stageIdx, stepCells, stepRoom, type FacJob, type FacStage, type FacState, type ProdStep } from '@/femini/domain/factory';
+import { JOB_EXP_AR, type JobExpKind, jobLots, lotBalances, readiness, READY_AR, DEFECTS, opDone, qcOpen, aging, credit, qtNo, dlvCells, dlvQty, FAC_STAGES, jobAxes, jobCost, jobNeeds, jobNo, jobQty, matBalance, PROD_STEPS, remainCells, splitCell, stageIdx, stepCells, stepRoom, type FacJob, type FacStage, type FacState, type ProdStep } from '@/femini/domain/factory';
 import { printJob } from './print';
 import type { Derived } from '@/femini/hooks/data';
 import { Bar, clientName, GridTable, JobNo, KIND_AR, matOf, modelLabel, modelOf, money, qtyFmt, StagePill, useFacRun } from './kit';
@@ -48,7 +48,7 @@ export function JobSheet({ f, d, id, onClose }: { f: FacState; d: Derived; id: s
         {tab === 'qc' && <QcTab f={f} d={d} j={j} />}
         {tab === 'work' && <WorkTab f={f} j={j} edit={edit} />}
         {tab === 'mats' && <MatsTab f={f} d={d} j={j} edit={edit} />}
-        {tab === 'cost' && seesFactoryMoney() && <CostTab f={f} j={j} />}
+        {tab === 'cost' && seesFactoryMoney() && <CostTab f={f} d={d} j={j} />}
         {tab === 'dlv' && <DlvTab f={f} d={d} j={j} />}
         {tab === 'log' && (
           <ul className="grid gap-2 text-sm">
@@ -192,8 +192,9 @@ function ProdTab({ f, d, j, edit }: { f: FacState; d: Derived; j: FacJob; edit: 
 }
 
 /** التكلفة الفعلية: what the order took of each material (against what the pieces should take), labour, overhead, per piece */
-function CostTab({ f, j }: { f: FacState; j: FacJob }) {
-  const c = jobCost(f, j);
+function CostTab({ f, d, j }: { f: FacState; d: Derived; j: FacJob }) {
+  const c = jobCost(f, j); const run = useFacRun();
+  const [amt, setAmt] = useState(''); const [kind, setKind] = useState<JobExpKind>('ship'); const [date, setDate] = useState(d.today); const [note, setNote] = useState('');
   return (
     <div className="grid gap-4">
       {c.est && <Alert>لسه ما اتقصّش حاجة: الأرقام دي تقديرية من خامات الموديل على كمية الأمر كلها. بعد القص والصرف بتبقى فعلية.</Alert>}
@@ -220,11 +221,21 @@ function CostTab({ f, j }: { f: FacState; j: FacJob }) {
             <tr className="bg-lav/60"><td className={cn(td, 'font-semibold')} colSpan={4}>الخامات</td><td className={cn(td, 'font-mono tabular-nums font-semibold')}>{money(c.mat)}</td></tr>
             <tr><td className={td} colSpan={4}>شغل الخياطة ({c.basis} قطعة){c.labPaid > 0 && <span className="block text-xs text-muted">اتسجل للعمال بالقطعة عليه لحد دلوقتي: {money(c.labPaid)}</span>}</td><td className={cn(td, 'font-mono tabular-nums')}>{money(c.lab)}</td></tr>
             <tr><td className={td} colSpan={4}>مصاريف عامة</td><td className={cn(td, 'font-mono tabular-nums')}>{money(c.ovh)}</td></tr>
+            {(j.exp ?? []).map((x) => <tr key={x.id}><td className={td} colSpan={4}>{JOB_EXP_AR[x.k]} <span className="num text-xs text-muted">{x.date}{x.note ? ` · ${x.note}` : ''}</span></td><td className={cn(td, 'font-mono tabular-nums')}>{money(x.amt)}</td></tr>)}
             <tr className="bg-lav/60"><td className={cn(td, 'font-bold')} colSpan={4}>الإجمالي</td><td className={cn(td, 'font-mono tabular-nums font-bold text-accent')}>{money(c.tot)}</td></tr>
           </tbody>
         </table>
       </TableWrap>
-      <p className="text-xs text-muted">الخامات بمتوسط سعر الشراء، على المصروف للأمر ناقص المرتجع منه. الهالك = المصروف ÷ المفروض للقطع اللي اتعملت − 1.</p>
+      {runsFactory() && !j.arch && (
+        <div className="grid gap-3 rounded-xl border border-line p-3 sm:grid-cols-[auto_8rem_auto_1fr_auto]">
+          <Field label="مصروف على الأمر"><select value={kind} onChange={(e) => setKind(e.target.value as JobExpKind)}>{(Object.keys(JOB_EXP_AR) as JobExpKind[]).map((k) => <option key={k} value={k}>{JOB_EXP_AR[k]}</option>)}</select></Field>
+          <Field label="المبلغ"><input type="number" min={0} value={amt} onChange={(e) => setAmt(e.target.value)} /></Field>
+          <Field label="التاريخ"><input type="date" value={date} max={d.today} onChange={(e) => setDate(e.target.value)} /></Field>
+          <Field label="ملاحظة"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="عربية للعميل، شحن، تغليف خاص…" /></Field>
+          <div className="flex items-end"><Button variant="primary" disabled={!(Number(amt) > 0)} onClick={async () => { if (await run({ k: 'jobExp', id: j.id, amt: Number(amt), kind, date, note }, 'اتسجل المصروف على الأمر')) { setAmt(''); setNote(''); } }}>ضيف</Button></div>
+        </div>
+      )}
+      <p className="text-xs text-muted">الخامات بمتوسط تكلفتها لحد ما وصلت (سعر الشراء + النقل)، على المصروف للأمر ناقص المرتجع منه. الهالك = المصروف ÷ المفروض للقطع اللي اتعملت − 1. النقل والمصاريف اللي على الأمر بتتحسب في تكلفة القطعة.</p>
     </div>
   );
 }
@@ -297,7 +308,7 @@ function warehouseLines(d: Derived, wh: string, grid: Record<string, number>) {
 function DlvTab({ f, d, j }: { f: FacState; d: Derived; j: FacJob }) {
   const run = useFacRun(); const act = useAct();
   const m = modelOf(f, j.md); const { colors, sizes } = jobAxes(j, m); const rem = remainCells(j);
-  const [grid, setGrid] = useState<Record<string, number>>({}); const [note, setNote] = useState(''); const [date, setDate] = useState(d.today);
+  const [grid, setGrid] = useState<Record<string, number>>({}); const [note, setNote] = useState(''); const [date, setDate] = useState(d.today); const [fr, setFr] = useState('');
   const own = !!f.clients.find((c) => c.id === j.cl)?.own; const wh = m?.wh ?? '';
   const canSendWh = own && !!wh && (!serverEdition || can('fdsend'));
   const left = Object.values(rem).reduce((a, q) => a + q, 0);
@@ -333,12 +344,13 @@ function DlvTab({ f, d, j }: { f: FacState; d: Derived; j: FacJob }) {
         <div className="grid gap-3 rounded-xl border border-line p-3">
           <b className="text-sm">تسليم جديد للعميل <span className="num font-normal text-muted">(باقي {left} قطعة)</span></b>
           <GridTable colors={colors} sizes={sizes} value={grid} onChange={setGrid} max={Object.fromEntries(Object.keys(j.grid).map((k) => [k, rem[k] ?? 0]))} />
-          <div className="grid gap-3 sm:grid-cols-[auto_1fr_auto]">
+          <div className="grid gap-3 sm:grid-cols-[auto_8rem_1fr_auto]">
             <Field label="التاريخ"><input type="date" value={date} max={d.today} onChange={(e) => setDate(e.target.value)} /></Field>
+            {seesFactoryMoney() ? <Field label="نقل (اختياري)"><input type="number" min={0} value={fr} onChange={(e) => setFr(e.target.value)} placeholder="ج" /></Field> : <span />}
             <Field label="ملاحظة"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="رقم الإذن، اسم المستلم…" /></Field>
             <div className="flex items-end gap-2">
               <Button variant="ghost" onClick={() => setGrid({ ...rem })}>كل الباقي</Button>
-              <Button variant="primary" disabled={!Object.keys(grid).length} onClick={async () => { const r = await run({ k: 'deliver', id: j.id, grid, date, note }, `اتسجل تسليم ${jobNo(j)}`); if (r) { setGrid({}); setNote(''); } }}><Check className="size-4" /> سجّل التسليم</Button>
+              <Button variant="primary" disabled={!Object.keys(grid).length} onClick={async () => { const r = await run({ k: 'deliver', id: j.id, grid, date, note, freight: Number(fr) || 0 }, `اتسجل تسليم ${jobNo(j)}`); if (r) { setGrid({}); setNote(''); setFr(''); } }}><Check className="size-4" /> سجّل التسليم</Button>
             </div>
           </div>
           {own && <p className="text-xs text-muted">أوردر المخزن: بعد التسليم اضغط «ابعته للمخزن» يتعمل توريد مصنع (مسودة) والمخزن يستلمه من صفحة توريدات المصنع.</p>}

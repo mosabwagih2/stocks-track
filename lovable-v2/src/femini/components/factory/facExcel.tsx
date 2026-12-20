@@ -10,7 +10,7 @@ import { FileDrop } from '@/femini/components/FileDrop';
 import { cn } from '@/femini/cn';
 import { seesFactoryMoney } from '@/femini/access';
 import { addDays } from '@/femini/domain/dates';
-import { aging, buyPlan, dlvQty, FAC_STAGES, jobQty, leadOf, lotBalances, MAT_KIND_AR, matBalance, mrp, onOrder, READY_AR, readiness, statement, supPerf, supStatement, workerStatement, workerStats, WK_SEC_AR, type FacCmd, type FacState } from '@/femini/domain/factory';
+import { ledger, LEDGER_KIND, aging, buyPlan, dlvQty, FAC_STAGES, jobQty, leadOf, lotBalances, MAT_KIND_AR, matBalance, mrp, onOrder, READY_AR, readiness, statement, supPerf, supStatement, workerStatement, workerStats, WK_SEC_AR, type FacCmd, type FacState } from '@/femini/domain/factory';
 import { clientName, modelLabel, modelOf, useFacRun } from './kit';
 
 type Cell = string | number | null;
@@ -33,6 +33,8 @@ export function facWorkbookRows(f: FacState, today: string, money: boolean): { n
   const ws = workerStats(f, addDays(today, -29), today);
   sheets.push({ name: 'العمال (30 يوم)', head: ['العامل', 'القسم', 'أيام', 'قطع', 'دقايق مكتسبة', 'الكفاءة %', 'عيوب عليه', ...(money ? ['اشتغل بـ', 'مستحق له'] : [])],
     rows: ws.map((x) => [x.wk.name, WK_SEC_AR[x.wk.sec], x.days, x.pieces, Math.round(x.min), x.eff, x.rew + x.rej || null, ...(money ? [x.amt, workerStatement(f, x.wk.id).bal] : [])]) });
+  if (money) sheets.push({ name: 'دفتر الحسابات', head: ['التاريخ', 'النوع', 'الطرف', 'البيان', 'المرجع', 'فلوس داخلة', 'فلوس خارجة', 'مش نقدي'],
+    rows: ledger(f).rows.map((r) => { const c = LEDGER_KIND[r.k].cash; return [r.date, LEDGER_KIND[r.k].ar, r.party, r.desc, r.ref, c === 'in' ? r.amt : null, c === 'out' ? r.amt : null, c ? null : r.amt]; }) });
   if (money) sheets.push({ name: 'فلوس العملاء', head: ['العميل', 'الرصيد', 'لسه ما استحقش', '1–30 يوم', '31–60 يوم', '61–90 يوم', 'أكتر من 90 يوم'],
     rows: f.clients.filter((c) => !c.arch).map((c) => [c.name, statement(f, c.id).bal, ...aging(f, c.id, today).buckets.map((n) => n || null)]) });
   return sheets;

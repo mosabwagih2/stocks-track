@@ -104,13 +104,13 @@ function MatSheet({ f, t, onClose }: { f: FacState; t: FacMat | null; onClose: (
 type MoveKind = 'rcv' | 'ret' | 'adj';
 function MoveSheet({ f, d, t, onClose }: { f: FacState; d: Derived; t: FacMat; onClose: () => void }) {
   const run = useFacRun(); const bal = matBalance(f, t.id);
-  const [k, setK] = useState<MoveKind>('rcv'); const [q, setQ] = useState(''); const [cost, setCost] = useState(''); const [note, setNote] = useState(''); const [date, setDate] = useState(d.today); const [lot, setLot] = useState('');
+  const [k, setK] = useState<MoveKind>('rcv'); const [q, setQ] = useState(''); const [cost, setCost] = useState(''); const [note, setNote] = useState(''); const [date, setDate] = useState(d.today); const [lot, setLot] = useState(''); const [fr, setFr] = useState('');
   const lots = lotBalances(f, t.id).filter((x) => x.lot);
   const jobs = f.jobs.filter((j) => issued(f, j.id, t.id) > 0); const [jb, setJb] = useState(jobs.find(isOpen)?.id ?? jobs[0]?.id ?? '');
   const moves = f.moves.filter((v) => v.mt === t.id).slice().reverse();
   const jobName = (id: string) => { const j = f.jobs.find((x) => x.id === id); return j ? jobNo(j) : ''; };
   const jobLotList = k === 'ret' ? jobLots(f, jb).rows.find((x) => x.mt === t.id)?.lots ?? [] : [];
-  const save = async () => { const r = await run({ k: 'move', mt: t.id, kind: k, q: Number(q), jb, note, date, ...(k === 'rcv' && cost ? { cost: Number(cost) } : {}), ...(k !== 'adj' && lot ? { lot } : {}) }, `اتسجلت حركة ${t.name}`); if (r) { setQ(''); setNote(''); setCost(''); setLot(''); } };
+  const save = async () => { const r = await run({ k: 'move', mt: t.id, kind: k, q: Number(q), jb, note, date, ...(k === 'rcv' && cost ? { cost: Number(cost) } : {}), ...(k === 'rcv' && Number(fr) > 0 ? { freight: Number(fr) } : {}), ...(k !== 'adj' && lot ? { lot } : {}) }, `اتسجلت حركة ${t.name}`); if (r) { setQ(''); setNote(''); setCost(''); setLot(''); setFr(''); } };
   const icon = { rcv: ArrowDownToLine, ret: Undo2, adj: ClipboardCheck }[k]; const Icon = icon;
   return (
     <Sheet wide title={<span>{t.name} <span className="num text-base font-normal text-muted">· الرصيد {qtyFmt(bal)} {t.unit}</span></span>} onClose={onClose}>
@@ -121,6 +121,7 @@ function MoveSheet({ f, d, t, onClose }: { f: FacState; d: Derived; t: FacMat; o
             <div className="grid gap-3 sm:grid-cols-4">
               <Field label={k === 'adj' ? `العدد الفعلي (${t.unit})` : `الكمية (${t.unit})`}><input type="number" min={0} step="any" value={q} onChange={(e) => setQ(e.target.value)} /></Field>
               {k === 'rcv' && seesFactoryMoney() && <Field label="سعر الوحدة (لو اتغير)"><input type="number" min={0} step="any" value={cost} placeholder={String(t.cost)} onChange={(e) => setCost(e.target.value)} /></Field>}
+              {k === 'rcv' && seesFactoryMoney() && <Field label="نقل (اختياري، ج)"><input type="number" min={0} step="any" value={fr} onChange={(e) => setFr(e.target.value)} /></Field>}
               {k === 'ret' && <Field label="من أمر"><select value={jb} onChange={(e) => setJb(e.target.value)}>{jobs.map((j) => <option key={j.id} value={j.id}>{jobNo(j)} (اتصرف {qtyFmt(issued(f, j.id, t.id))})</option>)}</select></Field>}
               {k === 'rcv' && <Field label="رقم الدفعة / الصبغة"><input value={lot} onChange={(e) => setLot(e.target.value)} placeholder="اختياري" /></Field>}
               {k === 'ret' && jobLotList.length > 0 && <Field label="الدفعة"><select value={lot} onChange={(e) => setLot(e.target.value)}><option value="">من غير دفعة</option>{jobLotList.map((x) => <option key={x.lot} value={x.lot}>{x.lot} ({qtyFmt(x.q)})</option>)}</select></Field>}
