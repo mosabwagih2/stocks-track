@@ -44,11 +44,13 @@ export interface FacModel {
   wh: string;
   sizes: string[]; colors: string[]; bom: FacBom[]; ops: FacOp[];
   pat: boolean; mk: boolean; mkNote: string; price: number; note: string; arch: boolean;
+  /** what was changed in it, when and by whom */
+  log?: FacLog[];
 }
-export interface FacMat { id: string; name: string; kind: MatKind; unit: string; cost: number; min: number; /** the supplier's name as typed (before suppliers were records) */ sup: string; note: string; arch: boolean; /** its usual supplier (FacSupplier.id) */ supId?: string }
+export interface FacMat { id: string; name: string; kind: MatKind; unit: string; cost: number; min: number; /** the supplier's name as typed (before suppliers were records) */ sup: string; note: string; arch: boolean; /** its usual supplier (FacSupplier.id) */ supId?: string; /** days from ordering it to having it (0 = the supplier's) */ lead?: number }
 export type MoveKind = 'rcv' | 'iss' | 'ret' | 'adj';
 export const MOVE_KIND_AR: Record<MoveKind, string> = { rcv: 'استلام', iss: 'صرف لأمر', ret: 'مرتجع من أمر', adj: 'جرد / تسوية' };
-export interface FacMove { id: string; date: string; mt: string; q: number; k: MoveKind; jb: string; note: string; by: string; t: string; cost?: number; /** a receipt against a purchase order (FacPo.id) */ po?: string }
+export interface FacMove { id: string; date: string; mt: string; q: number; k: MoveKind; jb: string; note: string; by: string; t: string; cost?: number; /** a receipt against a purchase order (FacPo.id) */ po?: string; /** the fabric's lot (dye lot) it came in or was issued from */ lot?: string }
 export interface FacDelivery { id: string; date: string; q: number; grid: Record<string, number>; by: string; note: string; t: string; /** the warehouse's factory delivery made from it */ fd?: string }
 export interface FacLog { t: string; by: string; m: string }
 export interface FacJob {
@@ -84,11 +86,11 @@ export interface FacPay { id: string; cl: string; date: string; amt: number; k: 
 export interface FacSettings { workers: number; hours: number; eff: number; minCost: number; overhead: number; days: number }
 export const FAC_ST_DEFAULT: FacSettings = { workers: 10, hours: 8, eff: 75, minCost: 1.5, overhead: 15, days: 6 };
 // ---- purchasing: suppliers, purchase orders, what is paid to them
-export interface FacSupplier { id: string; name: string; phone: string; note: string; arch: boolean }
+export interface FacSupplier { id: string; name: string; phone: string; note: string; arch: boolean; /** usual days from ordering to delivery */ lead?: number }
 export interface FacPoLine { mt: string; q: number; price: number; /** received so far */ got: number }
 export type PoState = 'draft' | 'sent' | 'part' | 'done' | 'cx';
 export const PO_STATE_AR: Record<PoState, string> = { draft: 'مسودة', sent: 'اتبعت للمورد', part: 'اتستلم جزء', done: 'اتستلم كله', cx: 'ملغي' };
-export interface FacPo { id: string; no: number; sup: string; date: string; due: string; lines: FacPoLine[]; st: PoState; note: string; log: FacLog[]; arch: boolean }
+export interface FacPo { id: string; no: number; sup: string; date: string; due: string; lines: FacPoLine[]; st: PoState; note: string; log: FacLog[]; arch: boolean; /** the day it was sent to the supplier */ sent?: string }
 /** a payment to a supplier, a discount from them, or what was owed to them before (written once, may be archived) */
 export interface FacSupPay { id: string; sup: string; date: string; amt: number; k: PayKind; note: string; by: string; t: string; arch: boolean }
 
@@ -183,12 +185,14 @@ export function jobNeeds(f: FacState, j: FacJob): Need[] {
     return { mt: b.mt, need, got, left: r2(Math.max(0, need - got)) };
   });
 }
+/** an open order that still takes materials: not yet finished (one ready to deliver has had all it will take) */
+export const needsMats = (j: FacJob) => isOpen(j) && stageIdx(j.st) < stageIdx('ready');
 export interface MrpRow { mat: FacMat; req: number; bal: number; short: number; low: boolean; jobs: { job: FacJob; left: number }[] }
 /** MRP: per material, what the open orders still need, against the balance; what has to be bought */
 export function mrp(f: FacState): MrpRow[] {
   const rows = new Map<string, MrpRow>();
   for (const t of f.mats.filter((x) => !x.arch)) rows.set(t.id, { mat: t, req: 0, bal: matBalance(f, t.id), short: 0, low: false, jobs: [] });
-  for (const j of f.jobs.filter(isOpen)) for (const n of jobNeeds(f, j)) {
+  for (const j of f.jobs.filter(needsMats)) for (const n of jobNeeds(f, j)) {
     const r = rows.get(n.mt); if (!r || n.left <= 0) continue;
     r.req = r2(r.req + n.left); r.jobs.push({ job: j, left: n.left });
   }
@@ -211,7 +215,7 @@ export function addWorkDays(d: string, n: number, days: number): string {
   for (let k = 0; k < n;) { x = addDay(x, 1); if (workDay(x, days)) k++; }
   return x;
 }
-export interface PlanRow { job: FacJob; model: FacModel | undefined; sam: number; left: number; minutes: number; end: string; late: boolean; overdue: boolean }
+export interface PlanRow { job: FacJob; model: FacModel | undefined; sam: number; left: number; minutes: number; /** the day the hall gets to it */ start: string; end: string; late: boolean; overdue: boolean }
 /** the open orders by due date, one after another in the hall: what is left to sew, the minutes, the day it ends */
 export function hallPlan(f: FacState, today: string): { rows: PlanRow[]; day: number; load: number } {
   const s = facSettings(f); const day = Math.max(1, dayMinutes(s));
@@ -221,9 +225,9 @@ export function hallPlan(f: FacState, today: string): { rows: PlanRow[]; day: nu
     .map((j) => {
       const model = f.models.find((m) => m.id === j.md); const t = sam(model);
       const left = stageIdx(j.st) >= stageIdx('finish') ? 0 : Math.max(0, jobQty(j) - j.sewn);
-      const minutes = r2((left * t) / 60); cum += minutes;
+      const minutes = r2((left * t) / 60); const start = addWorkDays(today, Math.floor(cum / day), s.days); cum += minutes;
       const end = addWorkDays(today, Math.max(0, Math.ceil(cum / day) - 1), s.days);
-      return { job: j, model, sam: t, left, minutes, end, late: !!j.due && left > 0 && end > j.due, overdue: !!j.due && j.due < today };
+      return { job: j, model, sam: t, left, minutes, start, end, late: !!j.due && left > 0 && end > j.due, overdue: !!j.due && j.due < today };
     });
   return { rows, day: r2(day), load: r2(cum / day) };
 }
@@ -373,6 +377,116 @@ export function buyList(f: FacState): { sup: string; lines: BuyLine[] }[] {
   }
   return [...by.entries()].map(([sup, lines]) => ({ sup, lines })).sort((a, b) => Number(!a.sup) - Number(!b.sup));
 }
+// ------------------------------------------------------------------ lead times, readiness, lots, where-used, suppliers
+
+/** days from ordering a material to having it: its own, else its supplier's */
+export function leadOf(f: Pick<FacState, 'sups'>, t: Pick<FacMat, 'lead' | 'supId'>): number {
+  if (num(t.lead) > 0) return Math.round(num(t.lead));
+  return Math.round(num(f.sups.find((x) => x.id === t.supId)?.lead));
+}
+/** the day the hall gets to each open order (now, for one already cut) */
+export function needDays(f: FacState, today: string): Map<string, string> {
+  const m = new Map<string, string>();
+  for (const r of hallPlan(f, today).rows) m.set(r.job.id, stageIdx(r.job.st) >= stageIdx('cut') ? today : r.start);
+  return m;
+}
+export interface AllocLine { mt: string; left: number; alloc: number; short: number; /** coming on open purchase orders */ coming: number }
+export interface JobReady { st: 'ready' | 'part' | 'blocked' | 'none'; need: string; lines: AllocLine[] }
+/**
+ * Which orders can start: the stock is given to the open orders in the order the hall takes them (by due date), each material
+ * as far as it goes. ready: all its materials are there; part: some short; blocked: a material with nothing for it.
+ * none: the model has no materials.
+ */
+export function readiness(f: FacState, today: string): Map<string, JobReady> {
+  const avail = new Map(f.mats.map((t) => [t.id, Math.max(0, matBalance(f, t.id))]));
+  const coming = new Map(f.mats.map((t) => [t.id, onOrder(f, t.id)]));
+  const days = needDays(f, today); const out = new Map<string, JobReady>();
+  for (const r of hallPlan(f, today).rows) {
+    if (!needsMats(r.job)) continue;
+    const lines: AllocLine[] = [];
+    for (const n of jobNeeds(f, r.job)) {
+      if (n.left <= 0) continue;
+      const a = Math.min(n.left, avail.get(n.mt) ?? 0); avail.set(n.mt, r2((avail.get(n.mt) ?? 0) - a));
+      const short = r2(n.left - a); const c = Math.min(short, coming.get(n.mt) ?? 0); coming.set(n.mt, r2((coming.get(n.mt) ?? 0) - c));
+      lines.push({ mt: n.mt, left: n.left, alloc: r2(a), short, coming: r2(c) });
+    }
+    const noBom = !jobNeeds(f, r.job).length;
+    const st: JobReady['st'] = noBom ? 'none' : lines.every((l) => l.short <= 1e-9) ? 'ready' : lines.some((l) => l.alloc <= 1e-9 && l.short > 0) ? 'blocked' : 'part';
+    out.set(r.job.id, { st, need: days.get(r.job.id) ?? today, lines });
+  }
+  return out;
+}
+export const READY_AR: Record<JobReady['st'], string> = { ready: 'الخامات جاهزة', part: 'ناقصه خامات', blocked: 'واقف على خامة', none: 'مفيش خامات للموديل' };
+export interface BuyPlanLine extends BuyLine { lead: number; /** the day the first order short of it gets to the hall */ needBy: string; /** order it by this day to have it in time */ orderBy: string; late: boolean; job?: FacJob }
+/**
+ * The buy list in time (MRP with lead times): for each material to buy, the first order it runs short for, the day the hall
+ * gets to it, and the day it has to be ordered by (that day less the lead time); late when that day has passed.
+ */
+export function buyPlan(f: FacState, today: string): { sup: string; lines: BuyPlanLine[] }[] {
+  const ready = readiness(f, today); const days = needDays(f, today);
+  const order = hallPlan(f, today).rows.map((r) => r.job);
+  return buyList(f).map((g) => ({ sup: g.sup, lines: g.lines.map((l) => {
+    const lead = leadOf(f, l.mat);
+    const job = order.find((j) => (ready.get(j.id)?.lines ?? []).some((x) => x.mt === l.mat.id && x.short - x.coming > 1e-9));
+    const needBy = job ? days.get(job.id) ?? today : today;
+    const orderBy = addDay(needBy, -lead);
+    return { ...l, lead, needBy, orderBy, late: orderBy < today, job };
+  }).sort((a, b) => a.orderBy.localeCompare(b.orderBy)) }));
+}
+/** a material's balance by lot ('' = came without a lot) */
+export function lotBalances(f: Pick<FacState, 'moves'>, mt: string): { lot: string; q: number }[] {
+  const m = new Map<string, number>();
+  for (const v of f.moves) if (v.mt === mt) { const k = v.lot ?? ''; m.set(k, r2((m.get(k) ?? 0) + v.q)); }
+  return [...m.entries()].map(([lot, q]) => ({ lot, q })).filter((x) => Math.abs(x.q) > 1e-9).sort((a, b) => a.lot.localeCompare(b.lot));
+}
+/** the lots an order got of each material (issued less returned), and the fabrics it got from more than one lot */
+export function jobLots(f: FacState, jb: string) {
+  const by = new Map<string, Map<string, number>>();
+  for (const v of f.moves) if (v.jb === jb && (v.k === 'iss' || v.k === 'ret') && v.lot) { const m = by.get(v.mt) ?? new Map<string, number>(); m.set(v.lot, r2((m.get(v.lot) ?? 0) - v.q)); by.set(v.mt, m); }
+  const rows = [...by.entries()].map(([mt, m]) => ({ mt, lots: [...m.entries()].filter(([, q]) => q > 1e-9).map(([lot, q]) => ({ lot, q })) })).filter((r) => r.lots.length);
+  return { rows, mixed: rows.filter((r) => r.lots.length > 1 && f.mats.find((t) => t.id === r.mt)?.kind === 'fabric') };
+}
+/** where a material goes: the models that take it (per piece) and the open orders that still need it */
+export function whereUsed(f: FacState, mt: string) {
+  return {
+    models: f.models.filter((m) => !m.arch && m.bom.some((b) => b.mt === mt)).map((m) => ({ model: m, q: m.bom.find((b) => b.mt === mt)!.q })),
+    jobs: f.jobs.filter(needsMats).map((j) => ({ job: j, left: jobNeeds(f, j).find((n) => n.mt === mt)?.left ?? 0 })).filter((x) => x.left > 0),
+  };
+}
+/** a supplier's record: orders on time, the days from sending to the first delivery, the price of each material over time */
+export function supPerf(f: FacState, sup: string, today: string) {
+  const pos = f.pos.filter((p) => p.sup === sup && !p.arch && p.st !== 'draft' && p.st !== 'cx');
+  const rcv = (p: FacPo) => f.moves.filter((v) => v.po === p.id && v.k === 'rcv').map((v) => v.date).sort();
+  let onTime = 0, judged = 0; const leads: number[] = [];
+  for (const p of pos) {
+    const ds = rcv(p); const sent = p.sent ?? p.date;
+    if (ds.length) leads.push(Math.max(0, daysBetween(sent, ds[0])));
+    if (!p.due) continue;
+    if (p.st === 'done') { judged++; if ((ds.at(-1) ?? today) <= p.due) onTime++; } else if (p.due < today) judged++;
+  }
+  const prices = new Map<string, { date: string; price: number; q: number }[]>();
+  for (const v of f.moves) { const p = v.po ? f.pos.find((x) => x.id === v.po) : undefined; if (!p || p.sup !== sup || v.k !== 'rcv') continue; prices.set(v.mt, [...(prices.get(v.mt) ?? []), { date: v.date, price: v.cost ?? 0, q: v.q }]); }
+  return {
+    orders: pos.length, judged, onTime, pct: judged ? Math.round((onTime / judged) * 100) : null,
+    lead: leads.length ? Math.round(leads.reduce((a, n) => a + n, 0) / leads.length) : null,
+    prices: [...prices.entries()].map(([mt, xs]) => ({ mat: f.mats.find((t) => t.id === mt), xs: xs.sort((a, b) => a.date.localeCompare(b.date)) })),
+  };
+}
+/** what a model's change was, in words ('' = nothing that matters) */
+function modelDiff(f: FacState, a: FacModel, b: FacModel): string {
+  const out: string[] = []; const mt = (id: string) => f.mats.find((t) => t.id === id)?.name ?? id;
+  if (a.name !== b.name || a.code !== b.code) out.push(`الاسم/الكود: ${b.code} ${b.name}`);
+  if (a.price !== b.price) out.push(`السعر ${a.price} ← ${b.price}`);
+  if (a.sizes.join() !== b.sizes.join()) out.push(`المقاسات: ${b.sizes.join('، ')}`);
+  if (a.colors.join() !== b.colors.join()) out.push(`الألوان: ${b.colors.join('، ')}`);
+  for (const x of b.bom) { const o = a.bom.find((y) => y.mt === x.mt); if (!o) out.push(`+ ${mt(x.mt)} ${x.q}`); else if (o.q !== x.q || o.w !== x.w) out.push(`${mt(x.mt)} ${o.q}${o.w ? ` (+${o.w}%)` : ''} ← ${x.q}${x.w ? ` (+${x.w}%)` : ''}`); }
+  for (const o of a.bom) if (!b.bom.some((y) => y.mt === o.mt)) out.push(`− ${mt(o.mt)}`);
+  if (JSON.stringify(a.ops) !== JSON.stringify(b.ops)) out.push(`العمليات: ${b.ops.length} عملية، ${sam(b)} ث`);
+  if (a.pat !== b.pat) out.push(b.pat ? 'الباترون جاهز' : 'الباترون مش جاهز');
+  if (a.mk !== b.mk) out.push(b.mk ? 'الماركر جاهز' : 'الماركر مش جاهز');
+  return out.join(' · ');
+}
+
 /**
  * A supplier's account: what was received from them at the purchase order's price (we owe it) and what was owed before, less
  * the payments and discounts. bal > 0: we owe the supplier.
@@ -498,8 +612,12 @@ export type FacCmd =
   | { k: 'modelArch'; id: string }
   | { k: 'mat'; row: Partial<FacMat>; open?: number }
   | { k: 'matArch'; id: string }
-  | { k: 'move'; mt: string; kind: 'rcv' | 'ret' | 'adj'; q: number; jb?: string; note?: string; date?: string; cost?: number }
-  | { k: 'issue'; jb: string; q: Record<string, number> }
+  | { k: 'move'; mt: string; kind: 'rcv' | 'ret' | 'adj'; q: number; jb?: string; note?: string; date?: string; cost?: number; lot?: string }
+  | { k: 'issue'; jb: string; q: Record<string, number>; /** the lot each material is issued from */ lots?: Record<string, string> }
+  /** materials from a sheet: new by name, or the existing one of that name updated */
+  | { k: 'matImport'; rows: { name: string; kind?: string; unit: string; cost?: number; min?: number; lead?: number; open?: number }[] }
+  /** models from a sheet (name, code, sizes, colours, price): new, or the one with that code updated */
+  | { k: 'modelImport'; rows: { code: string; name: string; sizes: string[]; colors: string[]; price?: number }[] }
   | { k: 'job'; row: Pick<FacJob, 'cl' | 'md' | 'kind' | 'due' | 'grid'> & { price?: number; note?: string; mfg?: string; from?: string } }
   /** what a step turned out on a day, colour × size (a negative cell corrects an earlier entry) */
   | { k: 'output'; id: string; s: ProdStep; grid: Record<string, number>; date?: string; note?: string }
@@ -517,7 +635,7 @@ export type FacCmd =
   | { k: 'po'; row: { id?: string; sup: string; due?: string; note?: string; lines: { mt: string; q: number; price: number }[] } }
   | { k: 'poState'; id: string; st: 'sent' | 'cx' | 'done' }
   /** what came of a purchase order: into the materials' stock at the order's price */
-  | { k: 'poRecv'; id: string; q: Record<string, number>; date?: string; note?: string }
+  | { k: 'poRecv'; id: string; q: Record<string, number>; date?: string; note?: string; lots?: Record<string, string> }
   | { k: 'spay'; sup: string; amt: number; kind: PayKind; date?: string; note?: string }
   /** a new quotation, or a draft / sent one changed */
   | { k: 'quote'; row: { id?: string; cl: string; valid?: string; note?: string; lines: { md: string; q: number; price: number; note?: string }[] } }
@@ -563,9 +681,10 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
   const log = (j: FacJob, m: string) => j.log.push({ t: c.now, by: c.actor, m });
   const job = (id: string) => f.jobs.find((x) => x.id === id) ?? fail('أمر الشغل ده مش موجود.');
   const openJob = (id: string) => { const j = job(id); if (!isOpen(j)) fail(`${jobNo(j)} مقفول.`); return j; };
-  const move = (mt: string, q: number, k: MoveKind, o: { jb?: string; note?: string; date?: string; cost?: number } = {}) => {
+  const move = (mt: string, q: number, k: MoveKind, o: { jb?: string; note?: string; date?: string; cost?: number; lot?: string } = {}) => {
     const v: FacMove = { id: c.uid('v'), date: o.date && isDay(o.date) ? o.date : c.today, mt, q: r2(q), k, jb: o.jb ?? '', note: text(o.note, 200), by: c.actor, t: c.now };
     if (o.cost != null && o.cost > 0) v.cost = r2(o.cost);
+    const lot = text(o.lot, 40); if (lot) v.lot = lot;
     f.moves.push(v); return v;
   };
   const mkJob = (r: Extract<FacCmd, { k: 'job' }>['row'], qt?: string): FacResult => {
@@ -614,7 +733,8 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
       const ops = (r.ops ?? []).filter((o) => text(o.n) || num(o.sec) > 0).map((o) => ({ n: text(o.n, 80), sec: r2(Math.max(0, num(o.sec))), rate: r2(Math.max(0, num(o.rate))) }));
       const x = r.id ? f.models.find((m) => m.id === r.id) ?? fail('الموديل ده مش موجود.') : null;
       const row: FacModel = { id: x?.id ?? c.uid('m'), code, name, cl: r.cl ?? '', wh: r.wh ?? '', sizes, colors, bom, ops, pat: !!r.pat, mk: !!r.mk, mkNote: text(r.mkNote), price: r2(Math.max(0, num(r.price))), note: text(r.note), arch: x?.arch ?? false };
-      if (x) Object.assign(x, row); else f.models.push(row);
+      if (x) { const d = modelDiff(f, x, row); row.log = [...(x.log ?? []), ...(d ? [{ t: c.now, by: c.actor, m: d }] : [])].slice(-100); Object.assign(x, row); }
+      else { row.log = [{ t: c.now, by: c.actor, m: `اتعمل الموديل: ${bom.length} خامة، ${ops.length} عملية` }]; f.models.push(row); }
       // a pattern marked ready moves new orders of the model on
       if (row.pat) for (const j of f.jobs) if (j.md === row.id && isOpen(j) && j.st === 'new') { j.st = 'pattern'; log(j, 'الباترون جاهز'); }
       return { state: f, id: row.id };
@@ -632,6 +752,7 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
       if (r.supId && !f.sups.some((y) => y.id === r.supId)) fail('المورد ده مش موجود.');
       const row: FacMat = { id: x?.id ?? c.uid('x'), name, kind: r.kind && r.kind in MAT_KIND_AR ? r.kind : 'fabric', unit, cost: r2(Math.max(0, num(r.cost))), min: r2(Math.max(0, num(r.min))), sup: text(r.sup, 80), note: text(r.note), arch: x?.arch ?? false };
       if (r.supId) { row.supId = r.supId; row.sup = f.sups.find((y) => y.id === r.supId)!.name; }
+      const lead = Math.round(num(r.lead ?? x?.lead)); if (lead < 0 || lead > 365) fail('مهلة التوريد من 0 لـ 365 يوم.'); if (lead) row.lead = lead;
       if (x) Object.assign(x, row); else { f.mats.push(row); if (num(cmd.open) > 0) move(row.id, num(cmd.open), 'adj', { note: 'رصيد افتتاحي' }); }
       return { state: f, id: row.id };
     }
@@ -654,11 +775,12 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
         const j = job(cmd.jb ?? ''); const got = issued(f, j.id, t.id);
         if (q > got + 1e-9) fail(`المرتجع أكبر من اللي اتصرف للأمر (${got}).`);
         log(j, `مرتجع خامات: ${t.name} ${q}`);
-        return { state: f, id: move(t.id, q, 'ret', { jb: j.id, note: cmd.note, date: cmd.date }).id };
+        if (cmd.lot) { const got2 = jobLots(f, j.id).rows.find((x) => x.mt === t.id)?.lots.find((x) => x.lot === cmd.lot)?.q ?? 0; if (q > got2 + 1e-9) fail(`المرتجع أكبر من اللي اتصرف للأمر من الدفعة ${cmd.lot} (${got2}).`); }
+        return { state: f, id: move(t.id, q, 'ret', { jb: j.id, note: cmd.note, date: cmd.date, lot: cmd.lot }).id };
       }
       // a receipt at a new price makes it the material's price
       if (num(cmd.cost) > 0) t.cost = r2(num(cmd.cost));
-      return { state: f, id: move(t.id, q, 'rcv', { note: cmd.note, date: cmd.date, cost: cmd.cost }).id };
+      return { state: f, id: move(t.id, q, 'rcv', { note: cmd.note, date: cmd.date, cost: cmd.cost, lot: cmd.lot }).id };
     }
     case 'issue': {
       const j = openJob(cmd.jb); const out: string[] = [];
@@ -667,10 +789,47 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
       for (const [mt, q] of items) {
         const t = f.mats.find((x) => x.id === mt) ?? fail('في خامة مش موجودة.');
         if (q > matBalance(f, mt) + 1e-9) fail(`رصيد ${t.name} مش مكفّي (${matBalance(f, mt)} ${t.unit}).`);
-        move(mt, -q, 'iss', { jb: j.id, note: `صرف لـ ${jobNo(j)}` }); out.push(`${t.name} ${q}`);
+        const lot = text(cmd.lots?.[mt], 40);
+        if (lot) { const lb = lotBalances(f, mt).find((x) => x.lot === lot)?.q ?? 0; if (q > lb + 1e-9) fail(`${t.name}: الدفعة ${lot} فيها ${lb} ${t.unit} بس.`); }
+        move(mt, -q, 'iss', { jb: j.id, note: `صرف لـ ${jobNo(j)}`, lot }); out.push(`${t.name} ${q}${lot ? ` (دفعة ${lot})` : ''}`);
       }
       log(j, `صرف خامات: ${out.join('، ')}`);
       return { state: f };
+    }
+    case 'matImport': {
+      if (!cmd.rows?.length) fail('الشيت فاضي.'); if (cmd.rows.length > 2000) fail('الشيت كبير قوي (2000 سطر بالكتير).');
+      let made = 0, changed = 0; const ids: string[] = [];
+      cmd.rows.forEach((r, i) => {
+        const name = text(r.name, 80), unit = text(r.unit, 20); if (!name) return; if (!unit) fail(`سطر ${i + 2}: الوحدة فاضية (${name}).`);
+        const kind = (Object.entries(MAT_KIND_AR).find(([k, v]) => r.kind === k || r.kind === v)?.[0] ?? 'fabric') as MatKind;
+        const cost = r2(num(r.cost)), min = r2(num(r.min)), lead = Math.round(num(r.lead));
+        if (cost < 0 || min < 0 || lead < 0 || lead > 365) fail(`سطر ${i + 2}: أرقام غلط (${name}).`);
+        const x = f.mats.find((t) => !t.arch && t.name === name);
+        if (x) { Object.assign(x, { kind, unit, ...(r.cost != null ? { cost } : {}), ...(r.min != null ? { min } : {}) }); if (r.lead != null) x.lead = lead; changed++; ids.push(x.id); return; }
+        const t: FacMat = { id: c.uid('x'), name, kind, unit, cost, min, sup: '', note: '', arch: false, ...(lead ? { lead } : {}) };
+        f.mats.push(t); made++; ids.push(t.id);
+        if (num(r.open) > 0) move(t.id, num(r.open), 'adj', { note: 'رصيد افتتاحي (من شيت)' });
+      });
+      if (!ids.length) fail('مفيش أسطر فيها اسم خامة.');
+      return { state: f, id: `${made}/${changed}` };
+    }
+    case 'modelImport': {
+      if (!cmd.rows?.length) fail('الشيت فاضي.'); if (cmd.rows.length > 1000) fail('الشيت كبير قوي (1000 سطر بالكتير).');
+      let made = 0, changed = 0;
+      cmd.rows.forEach((r, i) => {
+        const name = text(r.name, 80), code = text(r.code, 30); if (!name) return;
+        const sizes = [...new Set((r.sizes ?? []).map((x) => text(x, 20)).filter(Boolean))], colors = [...new Set((r.colors ?? []).map((x) => text(x, 40)).filter(Boolean))];
+        if (!sizes.length || !colors.length) fail(`سطر ${i + 2}: المقاسات والألوان فاضية (${name}).`);
+        const x = code ? f.models.find((m) => !m.arch && m.code.toLowerCase() === code.toLowerCase()) : f.models.find((m) => !m.arch && m.name === name);
+        const price = r2(num(r.price));
+        if (x) {
+          const nx: FacModel = { ...x, name, code: code || x.code, sizes: [...new Set([...x.sizes, ...sizes])], colors: [...new Set([...x.colors, ...colors])], price: r.price != null ? price : x.price };
+          const d = modelDiff(f, x, nx); if (d) { nx.log = [...(x.log ?? []), { t: c.now, by: c.actor, m: `من شيت: ${d}` }]; Object.assign(x, nx); changed++; }
+          return;
+        }
+        f.models.push({ id: c.uid('m'), code, name, cl: '', wh: '', sizes, colors, bom: [], ops: [], pat: false, mk: false, mkNote: '', price, note: '', arch: false, log: [{ t: c.now, by: c.actor, m: 'اتعمل الموديل من شيت' }] }); made++;
+      });
+      return { state: f, id: `${made}/${changed}` };
     }
     case 'job': return mkJob(cmd.row);
     case 'quote': {
@@ -808,7 +967,8 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
       const name = text(cmd.row.name, 80); if (!name) fail('اكتب اسم المورد.');
       if (f.sups.some((x) => !x.arch && x.id !== cmd.row.id && x.name === name)) fail('فيه مورد بنفس الاسم.');
       const x = cmd.row.id ? f.sups.find((y) => y.id === cmd.row.id) ?? fail('المورد ده مش موجود.') : null;
-      const row: FacSupplier = { id: x?.id ?? c.uid('s'), name, phone: text(cmd.row.phone, 40), note: text(cmd.row.note), arch: x?.arch ?? false };
+      const lead = Math.round(num(cmd.row.lead ?? x?.lead)); if (lead < 0 || lead > 365) fail('مهلة التوريد من 0 لـ 365 يوم.');
+      const row: FacSupplier = { id: x?.id ?? c.uid('s'), name, phone: text(cmd.row.phone, 40), note: text(cmd.row.note), arch: x?.arch ?? false, ...(lead ? { lead } : {}) };
       if (x) { Object.assign(x, row); for (const t of f.mats) if (t.supId === x.id) t.sup = name; } else f.sups.push(row);
       return { state: f, id: row.id };
     }
@@ -837,7 +997,7 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
     }
     case 'poState': {
       const p = f.pos.find((x) => x.id === cmd.id) ?? fail('أمر الشراء ده مش موجود.');
-      if (cmd.st === 'sent') { if (p.st !== 'draft') fail('أمر الشراء مش مسودة.'); p.st = 'sent'; p.log.push({ t: c.now, by: c.actor, m: 'اتبعت للمورد' }); }
+      if (cmd.st === 'sent') { if (p.st !== 'draft') fail('أمر الشراء مش مسودة.'); p.st = 'sent'; p.sent = c.today; p.log.push({ t: c.now, by: c.actor, m: 'اتبعت للمورد' }); }
       else if (cmd.st === 'cx') { if (p.lines.some((l) => l.got > 0)) fail('اتستلم منه حاجة، اقفله بدل ما تلغيه.'); if (p.st === 'cx') return { state: f }; p.st = 'cx'; p.log.push({ t: c.now, by: c.actor, m: 'اتلغى' }); }
       else { if (p.st !== 'part') fail('بيتقفل بس لما يكون اتستلم منه جزء.'); p.st = 'done'; p.log.push({ t: c.now, by: c.actor, m: 'اتقفل على اللي اتستلم' }); }
       return { state: f };
@@ -853,8 +1013,9 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
         const l = p.lines.find((x) => x.mt === mt) ?? fail('الخامة دي مش في أمر الشراء.'); const t = f.mats.find((x) => x.id === mt)!;
         if (l.got + q > l.q * 1.5) fail(`${t.name}: اللي وصل (${r2(l.got + q)}) أكتر من المطلوب (${l.q}) بكتير.`);
         l.got = r2(l.got + q); if (l.price > 0) t.cost = l.price;
-        const v = move(mt, q, 'rcv', { date, cost: l.price, note: `استلام ${poNo(p)}${cmd.note ? ` · ${text(cmd.note, 150)}` : ''}` }); v.po = p.id;
-        out.push(`${t.name} ${q}`);
+        const lot = text(cmd.lots?.[mt], 40);
+        const v = move(mt, q, 'rcv', { date, cost: l.price, lot, note: `استلام ${poNo(p)}${cmd.note ? ` · ${text(cmd.note, 150)}` : ''}` }); v.po = p.id;
+        out.push(`${t.name} ${q}${lot ? ` (دفعة ${lot})` : ''}`);
       }
       p.st = p.lines.every((l) => l.got >= l.q - 1e-9) ? 'done' : 'part';
       p.log.push({ t: c.now, by: c.actor, m: `استلام${date !== c.today ? ` (${date})` : ''}: ${out.join('، ')}` });

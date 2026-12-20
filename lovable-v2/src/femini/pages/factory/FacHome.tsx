@@ -11,10 +11,11 @@ import { ErrorBox } from '@/femini/components/shared';
 import { Button, Card, Empty, Kpi, TableWrap, td, th } from '@/femini/components/ui';
 import { cn, fmt } from '@/femini/cn';
 import { runsFactory, seesFactoryMoney } from '@/femini/access';
-import { aging, dueActs, facSettings, FAC_STAGES, hallPlan, isOpen, jobQty, lineEfficiency, mrp, outputByDay, salesFunnel, statement } from '@/femini/domain/factory';
+import { buyPlan, aging, dueActs, facSettings, FAC_STAGES, hallPlan, isOpen, jobQty, lineEfficiency, mrp, outputByDay, salesFunnel, statement } from '@/femini/domain/factory';
 import { addDays, dmy } from '@/femini/domain/dates';
 import { useWarehouseOrders } from '@/femini/components/factory/WarehouseOrders';
 import { JobSheet, NewJobSheet } from '@/femini/components/factory/JobSheet';
+import { ExportButton } from '@/femini/components/factory/facExcel';
 import { Bar, clientName, JobNo, minutesFmt, modelLabel, modelOf, money, useFac } from '@/femini/components/factory/kit';
 
 export default function FacHome() {
@@ -33,12 +34,14 @@ export default function FacHome() {
   const empty = !f.clients.length && !f.models.length && !f.jobs.length;
   const fn = salesFunnel(f); const due = dueActs(f, d.today);
   const late$ = seesFactoryMoney() ? f.clients.filter((c) => !c.arch).map((c) => ({ c, o: aging(f, c.id, d.today).overdue })).filter((x) => x.o > 0).sort((a, b) => b.o - a.o) : [];
+  const lateBuy = buyPlan(f, d.today).flatMap((g) => g.lines).filter((l) => l.late && l.lead > 0);
   const s = facSettings(f); const week = outputByDay(f, addDays(d.today, -6), d.today); const now = week.find((x) => x.date === d.today);
   return (
     <div className="grid gap-5">
       <PageHead title="المصنع" sub="أوامر الشغل والخامات والتخطيط وحسابات العملاء. المخزن والمصنع في نفس السيستم.">
-        {runsFactory() && <Button variant="primary" onClick={() => setAdd(true)}><Plus className="size-4" /> أمر شغل جديد</Button>}
+        <div className="flex gap-2"><ExportButton f={f} today={d.today} />{runsFactory() && <Button variant="primary" onClick={() => setAdd(true)}><Plus className="size-4" /> أمر شغل جديد</Button>}</div>
       </PageHead>
+      {lateBuy.length > 0 && <Link to={'/factory/purchasing' as never} className="block rounded-xl border border-crit-line bg-crit-bg px-4 py-3 text-sm text-crit">ميعاد طلب {fmt(lateBuy.length)} خامة فات ({lateBuy.slice(0, 3).map((l) => l.mat.name).join('، ')}{lateBuy.length > 3 ? '…' : ''}) حسب مهلة التوريد وجدول الصالة. اطلبها دلوقتي ←</Link>}
       {empty && (
         <Card title="ابدأ من هنا">
           <ol className="grid gap-2 text-sm">
