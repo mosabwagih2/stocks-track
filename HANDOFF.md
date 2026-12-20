@@ -247,6 +247,18 @@ The side menu has a switch at the top: **المخزن** (everything above) and *
   lead times, work orders with readiness, the buy plan, suppliers, workers' 30 days, client aging; prices and money only with
   `money`). Materials (`matImport`, by name) and models (`modelImport`, by code; sizes and colours added) come in from a sheet,
   read by the header names, with a template to download.
+- Freight and the accounts (no new collections either):
+  - Freight on a receipt: `poRecv.freight` is spread over what came by value (by quantity when nothing has a price) into
+    `FacMove.fr` (the move's whole freight); a receipt by hand takes `move.freight`. `avgCost` is the landed cost
+    ((q × price + fr) ÷ q); the supplier's account stays at the PO price (freight is paid to others).
+  - An order's expenses `FacJob.exp` (`jobExp`, or `deliver.freight` for the delivery's transport): `JOB_EXP_AR` ship/other;
+    `jobCost.exp`, in the total and the piece cost.
+  - `forPeriod(rows, from, to)`: any statement (client / supplier / worker) between two days: brought forward, the rows,
+    totals, the balance at the end. `components/factory/Statement.tsx`: the period picker and the statement, printed
+    (`print.ts` `statementPrintHtml`) or to Excel; on the client, supplier and worker sheets.
+  - `ledger(f, from, to)`: every money movement a line (`LEDGER_KIND`: its name and cash in / out / not cash), totals by kind,
+    cash in and out, the period's sales, costs and the difference. Page `/factory/accounts` «الحسابات» (only with `money`):
+    the ledger, everyone's balance for the period with their statement, and «دفتر الحسابات Excel» (ledger, summary, balances).
 - Printouts (`components/factory/print.ts`): كارت الشغل (job card), تذكرة القص (cut ticket) and عرض سعر (quotation), A4.
 - Backups and restore: the downloaded backup carries the factory under its boot keys; `Restore::run` (restore from a backup
   and «بداية جديدة») puts it back. Server safety copies are table dumps and always hold it.

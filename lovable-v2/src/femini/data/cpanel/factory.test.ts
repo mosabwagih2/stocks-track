@@ -9,7 +9,7 @@ import { setActor } from '../repo';
 import { createServerBackend } from './backend';
 import { createFakeServer, type FakeUser } from './fake-server';
 import type { Boot } from './v3';
-import { jobLots, lotBalances, supPerf, workerStatement, aging, dueActs, matBalance, statement, supStatement } from '@/femini/domain/factory';
+import { ledger, jobCost, avgCost, jobLots, lotBalances, supPerf, workerStatement, aging, dueActs, matBalance, statement, supStatement } from '@/femini/domain/factory';
 
 const ADMIN: FakeUser = { id: 'u1', name: 'Mosab', role: 'admin', perms: [] };
 const MANAGER: FakeUser = { id: 'u2', name: 'المدير', role: 'manager', perms: ['money', 'scan', 'returns', 'receive', 'internal', 'ship', 'count', 'pickup', 'cancel', 'catalog', 'supplies', 'close', 'settings', 'users', 'team', 'mfg', 'retok', 'fdsend'] };
@@ -145,6 +145,24 @@ describe('the factory on the server: «صفحة التصنيع»', () => {
     expect(lotBalances(f, mt)).toEqual([{ lot: 'A12', q: 70 }]);
     expect(jobLots(f, jb).rows).toEqual([{ mt, lots: [{ lot: 'A12', q: 30 }] }]);
     expect([supPerf(f, sup, '2026-12-20').pct, f.mats.find((x) => x.name === 'كبس')!.kind]).toEqual([100, 'acc']);
+  });
+
+  it('freight and an order\'s expenses go up and come back; the ledger reads them', async () => {
+    const a = as({ rev: 0, state: {} } as Boot, ADMIN);
+    const cl = (await a.repo.factory({ k: 'client', row: { name: 'كرو سبورت' } }))!;
+    const sup = (await a.repo.factory({ k: 'supplier', row: { name: 'مصنع الغزل' } }))!;
+    const mt = (await a.repo.factory({ k: 'mat', row: { name: 'قطن ميلتون', kind: 'fabric', unit: 'كيلو', cost: 180 } }))!;
+    const md = (await a.repo.factory({ k: 'model', row: { code: 'TR1', name: 'ترينج', sizes: ['M'], colors: ['كحلي'], price: 300, bom: [{ mt, q: 0.5, w: 0 }], ops: [] } }))!;
+    const po = (await a.repo.factory({ k: 'po', row: { sup, lines: [{ mt, q: 100, price: 190 }] } }))!;
+    await a.repo.factory({ k: 'poRecv', id: po, q: { [mt]: 100 }, freight: 300 });
+    const jb = (await a.repo.factory({ k: 'job', row: { cl, md, kind: 'order', due: '', grid: { 'كحلي|M': 100 } } }))!;
+    await a.repo.factory({ k: 'deliver', id: jb, grid: { 'كحلي|M': 40 }, freight: 120 });
+    await a.repo.factory({ k: 'jobExp', id: jb, amt: 80, kind: 'other', note: 'تغليف' });
+
+    const f = (await as(a.srv.bootNow(), ADMIN).repo.snapshot()).fac;
+    expect([avgCost(f, mt), jobCost(f, f.jobs[0]).exp, f.jobs[0].exp!.length]).toEqual([193, 200, 2]);
+    const l = ledger(f);
+    expect([l.byKind.buy, l.byKind.matShip, l.byKind.sale, l.byKind.jobExp, l.cashOut]).toEqual([19000, 300, 12000, 200, 500]);
   });
 
   it("to the manager and the factory's role it does not exist", async () => {

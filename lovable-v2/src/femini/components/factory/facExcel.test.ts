@@ -20,7 +20,7 @@ describe('the factory and Excel', () => {
     let f = emptyFac();
     f = run(f, { k: 'mat', row: { name: 'قطن ميلتون', kind: 'fabric', unit: 'كيلو', cost: 180, lead: 5 }, open: 20 }).state;
     const names = (m: boolean) => facWorkbookRows(f, '2026-12-20', m).map((s) => s.name);
-    expect(names(true)).toEqual(['الخامات', 'أوامر الشغل', 'لازم يتشرى', 'الموردين', 'العمال (30 يوم)', 'فلوس العملاء']);
+    expect(names(true)).toEqual(['الخامات', 'أوامر الشغل', 'لازم يتشرى', 'الموردين', 'العمال (30 يوم)', 'دفتر الحسابات', 'فلوس العملاء']);
     expect(names(false)).not.toContain('فلوس العملاء');
     const mats = facWorkbookRows(f, '2026-12-20', false)[0];
     expect([mats.head.includes('السعر'), mats.rows[0].slice(0, 4), mats.rows[0][8]]).toEqual([false, ['قطن ميلتون', 'قماش', 'كيلو', 20], 5]);

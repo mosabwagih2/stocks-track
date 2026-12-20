@@ -50,7 +50,7 @@ export interface FacModel {
 export interface FacMat { id: string; name: string; kind: MatKind; unit: string; cost: number; min: number; /** the supplier's name as typed (before suppliers were records) */ sup: string; note: string; arch: boolean; /** its usual supplier (FacSupplier.id) */ supId?: string; /** days from ordering it to having it (0 = the supplier's) */ lead?: number }
 export type MoveKind = 'rcv' | 'iss' | 'ret' | 'adj';
 export const MOVE_KIND_AR: Record<MoveKind, string> = { rcv: 'استلام', iss: 'صرف لأمر', ret: 'مرتجع من أمر', adj: 'جرد / تسوية' };
-export interface FacMove { id: string; date: string; mt: string; q: number; k: MoveKind; jb: string; note: string; by: string; t: string; cost?: number; /** a receipt against a purchase order (FacPo.id) */ po?: string; /** the fabric's lot (dye lot) it came in or was issued from */ lot?: string }
+export interface FacMove { id: string; date: string; mt: string; q: number; k: MoveKind; jb: string; note: string; by: string; t: string; cost?: number; /** a receipt against a purchase order (FacPo.id) */ po?: string; /** the fabric's lot (dye lot) it came in or was issued from */ lot?: string; /** a receipt: the freight paid on it (all of it, not a unit) */ fr?: number }
 export interface FacDelivery { id: string; date: string; q: number; grid: Record<string, number>; by: string; note: string; t: string; /** the warehouse's factory delivery made from it */ fd?: string }
 export interface FacLog { t: string; by: string; m: string }
 export interface FacJob {
@@ -71,7 +71,12 @@ export interface FacJob {
   appr?: { ok: boolean; date: string; by: string; note: string };
   /** quality checks on it */
   qc?: FacQc[];
+  /** what was spent on it beyond materials and labour: transport to the client, and the like */
+  exp?: FacJobExp[];
 }
+export type JobExpKind = 'ship' | 'other';
+export const JOB_EXP_AR: Record<JobExpKind, string> = { ship: 'نقل وشحن', other: 'مصاريف تانية' };
+export interface FacJobExp { id: string; date: string; k: JobExpKind; amt: number; note: string; by: string; t: string }
 /** one production entry: what a step turned out on a day, per colour × size (negative = a correction) */
 export type ProdStep = 'cut' | 'sew' | 'fin';
 export interface FacProd { id: string; date: string; s: ProdStep; grid: Record<string, number>; q: number; note: string; by: string; t: string }
@@ -287,10 +292,10 @@ export const lineEfficiency = (earned: number, s: FacSettings) => { const avail 
 
 // ---------------------------------------------------------------- actual cost of an order
 
-/** a material's average purchase price: its receipts at a price, weighted by quantity (else the price on the material) */
+/** a material's average cost as it arrived (landed): its receipts at their price plus the freight on them, weighted by quantity (else the price on the material) */
 export function avgCost(f: Pick<FacState, 'moves' | 'mats'>, mt: string): number {
   let q = 0, v = 0;
-  for (const x of f.moves) if (x.mt === mt && x.k === 'rcv' && x.cost && x.q > 0) { q += x.q; v += x.q * x.cost; }
+  for (const x of f.moves) if (x.mt === mt && x.k === 'rcv' && (x.cost || x.fr) && x.q > 0) { q += x.q; v += x.q * (x.cost ?? 0) + (x.fr ?? 0); }
   return q > 0 ? r2(v / q) : f.mats.find((t) => t.id === mt)?.cost ?? 0;
 }
 export interface MatUse { mt: string; /** what the pieces made should take (no waste) */ std: number; /** what the order took: issued − returned */ used: number; /** % over std, null without a std */ waste: number | null; cost: number }
@@ -307,6 +312,8 @@ export interface JobCost {
   billed: number;
   /** piece work booked on it by the workers' tickets */
   labPaid: number;
+  /** spent on it beyond materials and labour (transport…) */
+  exp: number;
 }
 /** what an order really cost: the materials it took (at their average price), the labour of the pieces made, the overhead */
 export function jobCost(f: FacState, j: FacJob): JobCost {
@@ -320,9 +327,9 @@ export function jobCost(f: FacState, j: FacJob): JobCost {
   const planned = m ? modelCost(m, f.mats, s) : null;
   const matAct = mats.reduce((a, x) => a + x.cost, 0);
   const mat = r2(est || matAct === 0 ? (planned?.mat ?? 0) * basis : matAct);
-  const lab = r2((planned?.lab ?? 0) * basis); const ovh = r2(((mat + lab) * s.overhead) / 100); const tot = r2(mat + lab + ovh);
+  const lab = r2((planned?.lab ?? 0) * basis); const ovh = r2(((mat + lab) * s.overhead) / 100); const exp = r2((j.exp ?? []).reduce((a, x) => a + x.amt, 0)); const tot = r2(mat + lab + ovh + exp);
   const per = basis > 0 ? r2(tot / basis) : 0; const margin = r2(j.price - per);
-  return { basis, est, matStd: !est && matAct === 0, mats, mat, lab, ovh, tot, per, price: j.price, margin, pct: j.price > 0 ? Math.round((margin / j.price) * 100) : 0, std: planned?.tot ?? 0, billed: r2(dlvQty(j) * j.price), labPaid: r2(f.tks.filter((t) => t.jb === j.id && !t.arch).reduce((a, t) => a + t.amt, 0)) };
+  return { basis, est, matStd: !est && matAct === 0, mats, mat, lab, ovh, tot, per, price: j.price, margin, pct: j.price > 0 ? Math.round((margin / j.price) * 100) : 0, std: planned?.tot ?? 0, billed: r2(dlvQty(j) * j.price), labPaid: r2(f.tks.filter((t) => t.jb === j.id && !t.arch).reduce((a, t) => a + t.amt, 0)), exp };
 }
 
 // ---------------------------------------------------------------- the warehouse's production orders
@@ -487,6 +494,65 @@ function modelDiff(f: FacState, a: FacModel, b: FacModel): string {
   return out.join(' · ');
 }
 
+// ------------------------------------------------------------------ accounts: statements for a period, the ledger
+
+/** an account between two days: the balance brought forward, the rows in the period, what was added and taken, the balance at the end */
+export function forPeriod(rows: StatementRow[], from: string, to: string) {
+  const before = rows.filter((r) => from && r.date < from); const ins = rows.filter((r) => (!from || r.date >= from) && (!to || r.date <= to));
+  const open = before.length ? before[before.length - 1].bal : 0;
+  const dr = r2(ins.reduce((a, r) => a + r.dr, 0)), cr = r2(ins.reduce((a, r) => a + r.cr, 0));
+  return { open, rows: ins, dr, cr, close: r2(open + dr - cr) };
+}
+export type LedgerKind = 'sale' | 'collect' | 'cdisc' | 'copen' | 'buy' | 'supPay' | 'sdisc' | 'sopen' | 'matShip' | 'jobExp' | 'wage' | 'wkPay' | 'wkAdv' | 'wkDed' | 'wkBonus';
+/** each kind: its name, and whether it is money that came in, went out, or neither (owed, a discount) */
+export const LEDGER_KIND: Record<LedgerKind, { ar: string; cash: 'in' | 'out' | null }> = {
+  sale: { ar: 'مبيعات (تسليم لعميل)', cash: null }, collect: { ar: 'تحصيل من عميل', cash: 'in' }, cdisc: { ar: 'خصم لعميل', cash: null }, copen: { ar: 'رصيد افتتاحي عميل', cash: null },
+  buy: { ar: 'مشتريات خامات', cash: null }, supPay: { ar: 'دفعة لمورد', cash: 'out' }, sdisc: { ar: 'خصم من مورد', cash: null }, sopen: { ar: 'رصيد افتتاحي مورد', cash: null },
+  matShip: { ar: 'نقل خامات', cash: 'out' }, jobExp: { ar: 'مصاريف أوامر (نقل…)', cash: 'out' },
+  wage: { ar: 'أجور مستحقة للعمال', cash: null }, wkPay: { ar: 'قبض عامل', cash: 'out' }, wkAdv: { ar: 'سلفة عامل', cash: 'out' }, wkDed: { ar: 'خصم على عامل', cash: null }, wkBonus: { ar: 'مكافأة عامل', cash: null },
+};
+export interface LedgerRow { date: string; t: string; k: LedgerKind; party: string; desc: string; ref: string; amt: number }
+/**
+ * The factory's money between two days, a line a movement: what was delivered to clients at its price and collected from them,
+ * materials received at their price and paid to suppliers, freight and the orders' expenses, the workers' pay earned and paid.
+ * Each line says if it is cash in, cash out, or neither (owed, a discount), so it can go into an accounts sheet as it is.
+ */
+export function ledger(f: FacState, from = '', to = '') {
+  const rows: LedgerRow[] = []; const ok = (d: string) => (!from || d >= from) && (!to || d <= to);
+  const cl = (id: string) => f.clients.find((x) => x.id === id)?.name ?? '—'; const sp = (id: string) => f.sups.find((x) => x.id === id)?.name ?? '—';
+  const wk = (id: string) => f.wks.find((x) => x.id === id)?.name ?? '—'; const mt = (id: string) => f.mats.find((x) => x.id === id);
+  const md = (id: string) => { const m = f.models.find((x) => x.id === id); return m ? `${m.code ? `${m.code} ` : ''}${m.name}` : ''; };
+  for (const j of f.jobs) {
+    if (j.arch) continue;
+    for (const d of j.dlv) if (ok(d.date)) rows.push({ date: d.date, t: d.t, k: 'sale', party: cl(j.cl), desc: `${md(j.md)} · ${d.q} قطعة × ${j.price}`, ref: jobNo(j), amt: r2(d.q * j.price) });
+    for (const x of j.exp ?? []) if (ok(x.date)) rows.push({ date: x.date, t: x.t, k: 'jobExp', party: cl(j.cl), desc: `${JOB_EXP_AR[x.k]}${x.note ? ` · ${x.note}` : ''}`, ref: jobNo(j), amt: x.amt });
+  }
+  for (const p of f.pays) if (!p.arch && ok(p.date)) rows.push({ date: p.date, t: p.t, k: p.k === 'pay' ? 'collect' : p.k === 'disc' ? 'cdisc' : 'copen', party: cl(p.cl), desc: p.note, ref: '', amt: p.amt });
+  for (const v of f.moves) {
+    if (v.k !== 'rcv' || !ok(v.date)) continue;
+    const p = v.po ? f.pos.find((x) => x.id === v.po) : undefined; const t = mt(v.mt);
+    if (v.cost) rows.push({ date: v.date, t: v.t, k: 'buy', party: p ? sp(p.sup) : 'من غير أمر شراء', desc: `${t?.name ?? ''} ${qtyN(v.q)} ${t?.unit ?? ''} × ${v.cost}`, ref: p ? poNo(p) : '', amt: r2(v.q * v.cost) });
+    if (v.fr) rows.push({ date: v.date, t: v.t, k: 'matShip', party: p ? sp(p.sup) : '', desc: `نقل ${t?.name ?? ''} ${qtyN(v.q)} ${t?.unit ?? ''}`, ref: p ? poNo(p) : '', amt: v.fr });
+  }
+  for (const x of f.spays) if (!x.arch && ok(x.date)) rows.push({ date: x.date, t: x.t, k: x.k === 'pay' ? 'supPay' : x.k === 'disc' ? 'sdisc' : 'sopen', party: sp(x.sup), desc: x.note, ref: '', amt: x.amt });
+  const wages = new Map<string, LedgerRow>();
+  for (const t of f.tks) {
+    if (t.arch || !ok(t.date) || !t.amt) continue;
+    const key = `${t.wk}|${t.date}`; const r = wages.get(key) ?? { date: t.date, t: t.t, k: 'wage' as const, party: wk(t.wk), desc: '', ref: '', amt: 0 };
+    r.amt = r2(r.amt + t.amt); r.desc = t.k === 'day' ? 'يومية' : 'شغل بالقطعة'; wages.set(key, r);
+  }
+  rows.push(...wages.values());
+  const WK: Record<WkPayKind, LedgerKind> = { pay: 'wkPay', adv: 'wkAdv', ded: 'wkDed', bonus: 'wkBonus' };
+  for (const p of f.wpays) if (!p.arch && ok(p.date)) rows.push({ date: p.date, t: p.t, k: WK[p.k], party: wk(p.wk), desc: p.note, ref: '', amt: p.amt });
+  rows.sort((a, b) => a.date.localeCompare(b.date) || a.t.localeCompare(b.t));
+  const byKind = Object.fromEntries((Object.keys(LEDGER_KIND) as LedgerKind[]).map((k) => [k, r2(rows.filter((r) => r.k === k).reduce((a, r) => a + r.amt, 0))])) as Record<LedgerKind, number>;
+  const cashIn = r2(rows.filter((r) => LEDGER_KIND[r.k].cash === 'in').reduce((a, r) => a + r.amt, 0));
+  const cashOut = r2(rows.filter((r) => LEDGER_KIND[r.k].cash === 'out').reduce((a, r) => a + r.amt, 0));
+  // what the period earned and cost, whether paid or not
+  const sales = r2(byKind.sale - byKind.cdisc), costs = r2(byKind.buy - byKind.sdisc + byKind.matShip + byKind.jobExp + byKind.wage + byKind.wkBonus - byKind.wkDed);
+  return { rows, byKind, cashIn, cashOut, net: r2(cashIn - cashOut), sales, costs, result: r2(sales - costs) };
+}
+
 /**
  * A supplier's account: what was received from them at the purchase order's price (we owe it) and what was owed before, less
  * the payments and discounts. bal > 0: we owe the supplier.
@@ -612,7 +678,7 @@ export type FacCmd =
   | { k: 'modelArch'; id: string }
   | { k: 'mat'; row: Partial<FacMat>; open?: number }
   | { k: 'matArch'; id: string }
-  | { k: 'move'; mt: string; kind: 'rcv' | 'ret' | 'adj'; q: number; jb?: string; note?: string; date?: string; cost?: number; lot?: string }
+  | { k: 'move'; mt: string; kind: 'rcv' | 'ret' | 'adj'; q: number; jb?: string; note?: string; date?: string; cost?: number; lot?: string; freight?: number }
   | { k: 'issue'; jb: string; q: Record<string, number>; /** the lot each material is issued from */ lots?: Record<string, string> }
   /** materials from a sheet: new by name, or the existing one of that name updated */
   | { k: 'matImport'; rows: { name: string; kind?: string; unit: string; cost?: number; min?: number; lead?: number; open?: number }[] }
@@ -624,7 +690,9 @@ export type FacCmd =
   | { k: 'jobEdit'; id: string; due?: string; price?: number; note?: string; grid?: Record<string, number> }
   | { k: 'stage'; id: string; st: FacStage }
   | { k: 'prod'; id: string; f: 'cut' | 'sewn' | 'fin'; q: number }
-  | { k: 'deliver'; id: string; grid: Record<string, number>; date?: string; note?: string }
+  | { k: 'deliver'; id: string; grid: Record<string, number>; date?: string; note?: string; /** transport paid for this delivery */ freight?: number }
+  /** an expense on an order (transport, and the like) */
+  | { k: 'jobExp'; id: string; amt: number; kind: JobExpKind; date?: string; note?: string }
   | { k: 'dlvLink'; id: string; dlv: string; fd: string }
   | { k: 'cancel'; id: string; reason: string }
   | { k: 'pay'; cl: string; amt: number; kind: PayKind; date?: string; note?: string }
@@ -635,7 +703,7 @@ export type FacCmd =
   | { k: 'po'; row: { id?: string; sup: string; due?: string; note?: string; lines: { mt: string; q: number; price: number }[] } }
   | { k: 'poState'; id: string; st: 'sent' | 'cx' | 'done' }
   /** what came of a purchase order: into the materials' stock at the order's price */
-  | { k: 'poRecv'; id: string; q: Record<string, number>; date?: string; note?: string; lots?: Record<string, string> }
+  | { k: 'poRecv'; id: string; q: Record<string, number>; date?: string; note?: string; lots?: Record<string, string>; /** transport paid for this delivery, spread over what came by its value */ freight?: number }
   | { k: 'spay'; sup: string; amt: number; kind: PayKind; date?: string; note?: string }
   /** a new quotation, or a draft / sent one changed */
   | { k: 'quote'; row: { id?: string; cl: string; valid?: string; note?: string; lines: { md: string; q: number; price: number; note?: string }[] } }
@@ -778,9 +846,12 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
         if (cmd.lot) { const got2 = jobLots(f, j.id).rows.find((x) => x.mt === t.id)?.lots.find((x) => x.lot === cmd.lot)?.q ?? 0; if (q > got2 + 1e-9) fail(`المرتجع أكبر من اللي اتصرف للأمر من الدفعة ${cmd.lot} (${got2}).`); }
         return { state: f, id: move(t.id, q, 'ret', { jb: j.id, note: cmd.note, date: cmd.date, lot: cmd.lot }).id };
       }
-      // a receipt at a new price makes it the material's price
-      if (num(cmd.cost) > 0) t.cost = r2(num(cmd.cost));
-      return { state: f, id: move(t.id, q, 'rcv', { note: cmd.note, date: cmd.date, cost: cmd.cost, lot: cmd.lot }).id };
+      // a receipt at a new price makes it the material's price (as it arrived: with the freight on each unit)
+      const fr = r2(num(cmd.freight)); if (fr < 0) fail('مصاريف النقل غلط.');
+      const price = num(cmd.cost) > 0 ? r2(num(cmd.cost)) : fr > 0 ? t.cost : 0;
+      if (num(cmd.cost) > 0 || fr > 0) t.cost = r2(price + fr / q);
+      const mv = move(t.id, q, 'rcv', { note: cmd.note, date: cmd.date, cost: price, lot: cmd.lot }); if (fr > 0) mv.fr = fr;
+      return { state: f, id: mv.id };
     }
     case 'issue': {
       const j = openJob(cmd.jb); const out: string[] = [];
@@ -943,9 +1014,19 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
       for (const [k, v] of Object.entries(grid)) if (v > (rem[k] ?? 0)) fail(`الكمية في ${k.replace('|', ' · ')} أكبر من الباقي (${rem[k] ?? 0}).`);
       const d: FacDelivery = { id: c.uid('d'), date: cmd.date && isDay(cmd.date) ? cmd.date : c.today, q, grid, by: c.actor, note: text(cmd.note, 200), t: c.now };
       j.dlv.push(d); log(j, `تسليم للعميل: ${q} قطعة`);
+      const fr = r2(num(cmd.freight)); if (fr < 0) fail('مصاريف النقل غلط.');
+      if (fr > 0) { (j.exp ??= []).push({ id: c.uid('e'), date: d.date, k: 'ship', amt: fr, note: `نقل التسليم (${q} قطعة)`, by: c.actor, t: c.now }); log(j, `نقل التسليم: ${fr} ج`); }
       if (dlvQty(j) >= jobQty(j)) { j.st = 'done'; log(j, 'اتسلّم الأمر بالكامل'); }
       else if (stageIdx(j.st) < stageIdx('ready') && j.fin >= jobQty(j)) j.st = 'ready';
       return { state: f, id: d.id };
+    }
+    case 'jobExp': {
+      const j = job(cmd.id); if (j.arch) fail(`${jobNo(j)} مقفول.`);
+      const amt = r2(num(cmd.amt)); if (!(amt > 0)) fail('اكتب المبلغ.'); if (!(cmd.kind in JOB_EXP_AR)) fail('نوع غلط.');
+      const date = cmd.date && isDay(cmd.date) ? cmd.date : c.today; if (date > c.today) fail('التاريخ في المستقبل.');
+      const x: FacJobExp = { id: c.uid('e'), date, k: cmd.kind, amt, note: text(cmd.note, 200), by: c.actor, t: c.now };
+      (j.exp ??= []).push(x); log(j, `${JOB_EXP_AR[x.k]}: ${amt} ج${x.note ? ` · ${x.note}` : ''}`);
+      return { state: f, id: x.id };
     }
     case 'dlvLink': {
       const j = job(cmd.id); const d = j.dlv.find((x) => x.id === cmd.dlv) ?? fail('التسليم ده مش موجود.');
@@ -1009,16 +1090,22 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
       const items = Object.entries(cmd.q).map(([mt, v]) => [mt, r2(num(v))] as const).filter(([, q]) => q > 0);
       if (!items.length) fail('اكتب الكميات اللي وصلت.');
       const out: string[] = [];
-      for (const [mt, q] of items) {
+      const fr = r2(num(cmd.freight)); if (fr < 0) fail('مصاريف النقل غلط.');
+      // the freight spread over what came, by its value (by quantity when nothing has a price)
+      const val = (mt: string, q: number) => q * (p.lines.find((x) => x.mt === mt)?.price ?? 0);
+      const tv = items.reduce((a, [mt, q]) => a + val(mt, q), 0), tq = items.reduce((a, [, q]) => a + q, 0);
+      let left = fr;
+      const share = items.map(([mt, q], i) => { const x = i === items.length - 1 ? r2(left) : r2(fr * (tv > 0 ? val(mt, q) / tv : q / tq)); left = r2(left - x); return x; });
+      for (const [i, [mt, q]] of items.entries()) {
         const l = p.lines.find((x) => x.mt === mt) ?? fail('الخامة دي مش في أمر الشراء.'); const t = f.mats.find((x) => x.id === mt)!;
         if (l.got + q > l.q * 1.5) fail(`${t.name}: اللي وصل (${r2(l.got + q)}) أكتر من المطلوب (${l.q}) بكتير.`);
-        l.got = r2(l.got + q); if (l.price > 0) t.cost = l.price;
+        l.got = r2(l.got + q); if (l.price > 0 || share[i] > 0) t.cost = r2((l.price || t.cost) + share[i] / q);
         const lot = text(cmd.lots?.[mt], 40);
-        const v = move(mt, q, 'rcv', { date, cost: l.price, lot, note: `استلام ${poNo(p)}${cmd.note ? ` · ${text(cmd.note, 150)}` : ''}` }); v.po = p.id;
+        const v = move(mt, q, 'rcv', { date, cost: l.price, lot, note: `استلام ${poNo(p)}${cmd.note ? ` · ${text(cmd.note, 150)}` : ''}` }); v.po = p.id; if (share[i] > 0) v.fr = share[i];
         out.push(`${t.name} ${q}${lot ? ` (دفعة ${lot})` : ''}`);
       }
       p.st = p.lines.every((l) => l.got >= l.q - 1e-9) ? 'done' : 'part';
-      p.log.push({ t: c.now, by: c.actor, m: `استلام${date !== c.today ? ` (${date})` : ''}: ${out.join('، ')}` });
+      p.log.push({ t: c.now, by: c.actor, m: `استلام${date !== c.today ? ` (${date})` : ''}: ${out.join('، ')}${fr > 0 ? ` · نقل ${fr} ج` : ''}` });
       return { state: f };
     }
     case 'spay': {

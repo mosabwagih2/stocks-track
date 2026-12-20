@@ -33,6 +33,7 @@ import FacClients from '@/femini/pages/factory/FacClients';
 import FacPurchasing from '@/femini/pages/factory/FacPurchasing';
 import FacSales from '@/femini/pages/factory/FacSales';
 import FacWorkers from '@/femini/pages/factory/FacWorkers';
+import FacAccounts from '@/femini/pages/factory/FacAccounts';
 import { serverEdition } from '@/femini/data';
 import { seesFactory } from '@/femini/access';
 import { initInstall } from '@/femini/components/InstallApp';
@@ -68,7 +69,7 @@ const routeTree = root.addChildren([
   // the factory (المصنع / MRP): the admin's alone; for anyone else these addresses do not exist
   ...(seesFactory() ? [
     page('/factory', FacHome, 'المصنع'), page('/factory/jobs', FacJobs, 'أوامر الشغل'), page('/factory/sales', FacSales, 'المبيعات والمتابعة'), page('/factory/workers', FacWorkers, 'العمال والجودة'), page('/factory/plan', FacPlan, 'التخطيط والاحتياجات'), page('/factory/purchasing', FacPurchasing, 'المشتريات والموردين'),
-    page('/factory/materials', FacMaterials, 'الخامات'), page('/factory/models', FacModels, 'الموديلات'), page('/factory/clients', FacClients, 'العملاء والحسابات'),
+    page('/factory/materials', FacMaterials, 'الخامات'), page('/factory/models', FacModels, 'الموديلات'), page('/factory/clients', FacClients, 'العملاء والحسابات'), page('/factory/accounts', FacAccounts, 'الحسابات'),
   ] : []),
   // old addresses (and links already sent in notifications): the decisions are on Insights, the ledger in Files (tickets: their own page, and still a tab of Orders)
   createRoute({ getParentRoute: () => root, path: '/desk', beforeLoad: () => { throw redirect({ href: '/insights' }); } }),

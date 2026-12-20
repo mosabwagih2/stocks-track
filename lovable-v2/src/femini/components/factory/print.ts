@@ -89,3 +89,19 @@ function openPrint(html: string) {
 
 /** opens the printout in a new window and prints it */
 export function printJob(f: FacState, j: FacJob, what: 'card' | 'cut') { return openPrint(jobPrintHtml(f, j, what)); }
+
+export interface StatementPrint {
+  title: string; party: string; phone?: string; from: string; to: string; open: number; close: number; dr: number; cr: number;
+  rows: { date: string; desc: string; dr: number; cr: number; bal: number }[]; labels: { dr: string; cr: string; bal: string };
+}
+/** كشف حساب: a client's, supplier's or worker's account for a period: the balance brought forward, each movement, the balance at the end */
+export function statementPrintHtml(s: StatementPrint) {
+  const period = s.from || s.to ? `${s.from || 'من الأول'} ← ${s.to || 'لحد النهارده'}` : 'كل الفترة';
+  const meta: [string, string][] = [['الاسم', s.party], ['التليفون', s.phone || '—'], ['الفترة', period], [s.labels.bal, `${n2(s.close)} ج`]];
+  const rows = s.rows.map((r) => `<tr><td class="n">${esc(r.date)}</td><td>${esc(r.desc)}</td><td class="n">${r.dr ? n2(r.dr) : ''}</td><td class="n">${r.cr ? n2(r.cr) : ''}</td><td class="n"><b>${n2(r.bal)}</b></td></tr>`).join('');
+  return doc(s.title, s.party, new Date().toISOString().slice(0, 10), meta, `<table><tr><th class="n">التاريخ</th><th>البيان</th><th class="n">${s.labels.dr}</th><th class="n">${s.labels.cr}</th><th class="n">الرصيد</th></tr>
+<tr class="ft"><td></td><td>رصيد أول الفترة</td><td></td><td></td><td class="n">${n2(s.open)}</td></tr>${rows || '<tr><td colspan="5" class="mu">مفيش حركات في الفترة دي</td></tr>'}
+<tr class="ft"><td></td><td>إجمالي الفترة · ${s.rows.length} حركة</td><td class="n">${n2(s.dr)}</td><td class="n">${n2(s.cr)}</td><td class="n">${n2(s.close)}</td></tr></table>
+<div class="nt"><small class="mu">${s.labels.bal} في آخر الفترة</small><div><b>${n2(s.close)} جنيه</b></div></div>`);
+}
+export function printStatement(s: StatementPrint) { return openPrint(statementPrintHtml(s)); }

@@ -11,6 +11,7 @@ import { ErrorBox } from '@/femini/components/shared';
 import { Alert, Button, Card, Empty, Field, Kpi, Pill, Sheet, Tabs, TableWrap, td, th } from '@/femini/components/ui';
 import { cn, fmt } from '@/femini/cn';
 import { runsFactory, seesFactoryMoney } from '@/femini/access';
+import { StatementView } from '@/femini/components/factory/Statement';
 import { buyPlan, supPerf, onOrder, PAY_KIND_AR, PO_STATE_AR, poNo, poOpen, poValue, supStatement, SUP_PAY_AR, type FacPo, type FacState, type PayKind, type PoState } from '@/femini/domain/factory';
 import type { Derived } from '@/femini/hooks/data';
 import { matOf, money, qtyFmt, useFac, useFacRun } from '@/femini/components/factory/kit';
@@ -147,12 +148,12 @@ function PoForm({ f, init, po, due: due0, onClose, onMade }: { f: FacState; init
 function PoSheet({ f, d, id, onClose }: { f: FacState; d: Derived; id: string; onClose: () => void }) {
   const run = useFacRun(); const p = f.pos.find((x) => x.id === id);
   const [q, setQ] = useState<Record<string, string>>({}); const [date, setDate] = useState(d.today); const [note, setNote] = useState(''); const [edit, setEdit] = useState(false);
-  const [lots, setLots] = useState<Record<string, string>>({});
+  const [lots, setLots] = useState<Record<string, string>>({}); const [fr, setFr] = useState('');
   if (!p) return null;
   const can = runsFactory(); const recv = can && (p.st === 'draft' || p.st === 'sent' || p.st === 'part'); const money$ = seesFactoryMoney();
   if (edit) return <PoForm f={f} po={p} init={{ sup: p.sup, lines: p.lines }} onClose={() => setEdit(false)} onMade={() => setEdit(false)} />;
   const left = Object.fromEntries(p.lines.map((l) => [l.mt, Math.max(0, l.q - l.got)]));
-  const save = async () => { const r = await run({ k: 'poRecv', id: p.id, q: Object.fromEntries(Object.entries(q).map(([k, v]) => [k, Number(v)])), date, note, lots }, `اتسجل استلام ${poNo(p)}`); if (r) { setQ({}); setNote(''); setLots({}); } };
+  const save = async () => { const r = await run({ k: 'poRecv', id: p.id, q: Object.fromEntries(Object.entries(q).map(([k, v]) => [k, Number(v)])), date, note, lots, freight: Number(fr) || 0 }, `اتسجل استلام ${poNo(p)}`); if (r) { setQ({}); setNote(''); setLots({}); setFr(''); } };
   return (
     <Sheet wide onClose={onClose} title={<span className="flex flex-wrap items-center gap-2"><b className="font-mono" dir="ltr">{poNo(p)}</b> {supName(f, p.sup)} <Pill tone={PO_TONE[p.st]}>{PO_STATE_AR[p.st]}</Pill></span>}>
       <div className="grid gap-4">
@@ -181,14 +182,15 @@ function PoSheet({ f, d, id, onClose }: { f: FacState; d: Derived; id: string; o
           </table>
         </TableWrap>
         {recv && (
-          <div className="grid gap-3 rounded-xl border border-line p-3 sm:grid-cols-[auto_1fr_auto]">
+          <div className="grid gap-3 rounded-xl border border-line p-3 sm:grid-cols-[auto_8rem_1fr_auto]">
             <Field label="يوم الاستلام"><input type="date" value={date} max={d.today} onChange={(e) => setDate(e.target.value)} /></Field>
+            {money$ ? <Field label="نقل الشحنة (اختياري)"><input type="number" min={0} value={fr} onChange={(e) => setFr(e.target.value)} placeholder="ج" /></Field> : <span />}
             <Field label="ملاحظة"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="رقم الفاتورة، إذن الاستلام…" /></Field>
             <div className="flex items-end gap-2">
               <Button variant="ghost" onClick={() => setQ(Object.fromEntries(Object.entries(left).filter(([, n]) => n > 0).map(([k, n]) => [k, String(n)])))}>كل الباقي</Button>
               <Button variant="primary" disabled={!Object.values(q).some((v) => Number(v) > 0)} onClick={() => void save()}><PackageCheck className="size-4" /> سجّل الاستلام</Button>
             </div>
-            <p className="text-xs text-muted sm:col-span-3">الاستلام بيدخل رصيد الخامة بسعر أمر الشراء، وبيتحسب على حساب المورد. رقم الدفعة (الصبغة) بيخليك تصرف لكل أمر من دفعة واحدة علشان اللون ميفرقش.</p>
+            <p className="text-xs text-muted sm:col-span-4">الاستلام بيدخل رصيد الخامة بسعر أمر الشراء، وبيتحسب على حساب المورد. النقل بيتوزع على الخامات اللي وصلت حسب قيمتها، فتكلفة الخامة بتبقى سعرها + نقلها (مش على حساب المورد). رقم الدفعة (الصبغة) بيخليك تصرف لكل أمر من دفعة واحدة علشان اللون ميفرقش.</p>
           </div>
         )}
         <ul className="grid gap-2 text-sm">{[...p.log].reverse().map((l, i) => <li key={i} className="flex gap-3 border-b border-grid pb-2"><span className="num shrink-0 text-xs text-muted" dir="ltr">{l.t.slice(0, 16).replace('T', ' ')}</span><span className="flex-1">{l.m}</span><span className="text-xs text-muted">{l.by}</span></li>)}</ul>
@@ -220,14 +222,7 @@ function SupSheet({ f, d, id, onClose }: { f: FacState; d: Derived; id: string |
             <div className="grid grid-cols-3 gap-2">
               <Kpi label="اتستلم منه" value={money(s.dr)} /><Kpi label="اتدفع وخصومات" value={money(s.cr)} /><Kpi label="علينا" value={money(s.bal)} tone={s.bal > 0 ? 'warn' : 'good'} />
             </div>
-            {!s.rows.length ? <Empty>لسه مفيش حركات.</Empty> : (
-              <TableWrap maxHeight="18rem">
-                <table className="w-full border-collapse text-sm">
-                  <thead><tr><th className={th}>التاريخ</th><th className={th}>البيان</th><th className={th}>علينا</th><th className={th}>دفعنا</th><th className={th}>الرصيد</th></tr></thead>
-                  <tbody>{s.rows.map((r, i) => <tr key={i}><td className={cn(td, 'font-mono tabular-nums')}>{r.date}</td><td className={cn(td, 'text-xs')}>{r.desc}</td><td className={cn(td, 'font-mono tabular-nums')}>{r.dr ? money(r.dr) : ''}</td><td className={cn(td, 'font-mono tabular-nums')}>{r.cr ? money(r.cr) : ''}</td><td className={cn(td, 'font-mono tabular-nums font-semibold')}>{money(r.bal)}</td></tr>)}</tbody>
-                </table>
-              </TableWrap>
-            )}
+            <StatementView title="كشف حساب مورد" party={x.name} phone={x.phone} rows={s.rows} today={d.today} labels={{ dr: 'علينا', cr: 'دفعنا', bal: 'الباقي علينا' }} />
             {can && (
               <div className="grid gap-3 rounded-xl border border-line p-3 sm:grid-cols-4">
                 <Field label="النوع"><select value={kind} onChange={(e) => setKind(e.target.value as PayKind)}>{(Object.keys(PAY_KIND_AR) as PayKind[]).map((k) => <option key={k} value={k}>{SUP_PAY_AR[k]}</option>)}</select></Field>

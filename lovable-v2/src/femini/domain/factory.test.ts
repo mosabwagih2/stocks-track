@@ -1,6 +1,6 @@
 /* eslint prefer-const: ["error", { "destructuring": "all" }] -- each test reassigns the state it takes from setup(), not the ids beside it */
 import { describe, expect, it } from 'vitest';
-import { buyPlan, jobLots, leadOf, lotBalances, readiness, supPerf, whereUsed, opRate, qcOpen, qcStats, workerStatement, workerStats, aging, credit, dueActs, salesFunnel, addWorkDays, applyFac, avgCost, buyList, onOrder, supStatement, emptyFac, facSettings, fromWarehouse, hallPlan, jobCost, jobNeeds, lineEfficiency, matBalance, modelCost, mrp, outputByDay, remainCells, sam, statement, stepCells, stepRoom, type FacCmd, type FacState } from './factory';
+import { forPeriod, ledger, buyPlan, jobLots, leadOf, lotBalances, readiness, supPerf, whereUsed, opRate, qcOpen, qcStats, workerStatement, workerStats, aging, credit, dueActs, salesFunnel, addWorkDays, applyFac, avgCost, buyList, onOrder, supStatement, emptyFac, facSettings, fromWarehouse, hallPlan, jobCost, jobNeeds, lineEfficiency, matBalance, modelCost, mrp, outputByDay, remainCells, sam, statement, stepCells, stepRoom, type FacCmd, type FacState } from './factory';
 
 let n = 0;
 const ctx = (actor = 'مصعب') => ({ actor, today: '2026-12-20', now: `2026-12-20T10:00:${String(n % 60).padStart(2, '0')}.000Z`, uid: (p: string) => `${p}${++n}` });
@@ -373,5 +373,47 @@ describe('factory: lead times, readiness, lots, where-used, suppliers, sheets', 
     r = run(f, { k: 'modelImport', rows: [{ code: 'TR1', name: 'ترينج', sizes: ['XL'], colors: ['كحلي'], price: 330 }, { code: 'HD2', name: 'هودي', sizes: ['M', 'L'], colors: ['أسود'], price: 400 }] }); f = r.state;
     expect(r.id).toBe('1/1');
     expect([f.models[0].sizes, f.models[0].price, f.models[1].code]).toEqual([['M', 'L', 'XL'], 330, 'HD2']);
+  });
+});
+
+describe('factory: freight, the ledger, statements for a period', () => {
+  it('freight on a receipt is spread over what came by value: the material costs what it cost to arrive; the supplier is owed the price', () => {
+    let { f, milton, elastic } = setup();
+    let r = run(f, { k: 'supplier', row: { name: 'مصنع الغزل' } }); f = r.state; const sup = r.id!;
+    r = run(f, { k: 'po', row: { sup, lines: [{ mt: milton, q: 100, price: 190 }, { mt: elastic, q: 500, price: 4 }] } }); f = r.state; const po = r.id!;
+    expect(() => run(f, { k: 'poRecv', id: po, q: { [milton]: 100 }, freight: -5 })).toThrow(/النقل/);
+    f = run(f, { k: 'poRecv', id: po, q: { [milton]: 100, [elastic]: 500 }, freight: 420 }).state;
+    expect(f.moves.filter((v) => v.po === po).map((v) => v.fr)).toEqual([380, 40]);   // 19,000 and 2,000 of 21,000
+    expect([avgCost(f, milton), f.mats.find((x) => x.id === milton)!.cost, f.mats.find((x) => x.id === elastic)!.cost]).toEqual([193.8, 193.8, 4.08]);
+    expect(supStatement(f, sup).bal).toBe(21000);
+    f = run(f, { k: 'move', mt: elastic, kind: 'rcv', q: 100, cost: 5, freight: 50 }).state;
+    expect(f.mats.find((x) => x.id === elastic)!.cost).toBe(5.5);
+    const l = ledger(f);
+    expect([l.byKind.buy, l.byKind.matShip, l.cashOut]).toEqual([21500, 470, 470]);
+  });
+
+  it("an order's transport goes into its cost; the ledger and a client's account for a period", () => {
+    let { f, cl, jb } = setup();
+    f = applyFac(f, { k: 'deliver', id: jb, grid: { 'كحلي|M': 50 }, date: '2026-12-10', freight: 150 }, ctx()).state;
+    f = run(f, { k: 'jobExp', id: jb, amt: 100, kind: 'other', note: 'تغليف خاص', date: '2026-12-11' }).state;
+    expect(() => run(f, { k: 'jobExp', id: jb, amt: 0, kind: 'ship' })).toThrow(/المبلغ/);
+    const c = jobCost(f, f.jobs[0]);
+    expect([c.exp, c.tot]).toEqual([250, Math.round((c.mat + c.lab + c.ovh + 250) * 100) / 100]);
+    f = run(f, { k: 'pay', cl, amt: 10000, kind: 'pay', date: '2026-12-15' }).state;
+    const st = statement(f, cl);
+    expect(forPeriod(st.rows, '2026-12-12', '2026-12-31')).toMatchObject({ open: 16000, dr: 0, cr: 10000, close: 6000 });
+    expect(forPeriod(st.rows, '', '')).toMatchObject({ open: 0, dr: 16000, cr: 10000, close: 6000 });
+    const l = ledger(f, '2026-12-01', '2026-12-31');
+    expect([l.byKind.sale, l.byKind.jobExp, l.cashIn, l.cashOut, l.net]).toEqual([16000, 250, 10000, 250, 9750]);
+    expect(ledger(f, '2026-12-12', '2026-12-31').byKind.sale).toBe(0);
+  });
+
+  it("the workers in the ledger: wages earned by day, pay and advances out", () => {
+    let { f, jb } = setup();
+    let r = run(f, { k: 'worker', row: { name: 'سيد', sec: 'sew', pay: 'piece' } }); f = r.state; const wk = r.id!;
+    f = run(f, { k: 'work', wk, jb, op: 'تقفيل', q: 100, date: '2026-12-19' }).state;
+    f = run(f, { k: 'wpay', wk, amt: 50, kind: 'adv', date: '2026-12-19' }).state;
+    const l = ledger(f);
+    expect([l.rows.filter((x) => x.k === 'wage').length, l.byKind.wage > 0, l.byKind.wkAdv, l.cashOut]).toEqual([1, true, 50, 50]);
   });
 });
