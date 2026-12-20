@@ -9,7 +9,7 @@ import { sheetKind } from '@/femini/domain/sheetKind';
 import { KIND_AR } from '@/femini/domain/inbox';
 import { cairoDay } from '@/femini/domain/dates';
 import { fmt } from '@/femini/cn';
-import { Alert, Button, Card, Pill } from './ui';
+import { Alert, Button, Card, Pill, ScrollList } from './ui';
 import { CancelSheet, UploadSheet } from './OrderSheets';
 import { SettleUpload } from './Collections';
 import { useNavigate } from '@/femini/router';
@@ -87,8 +87,8 @@ export function InboxCard({ d }: { d: Derived }) {
   return (
     <>
       {waiting.length > 0 && (
-        <Card title={<span className="flex items-center gap-2"><InboxIcon className="size-4 text-accent" />وصل من الواتساب ({fmt(waiting.length)})</span>} hint="الشيتات وطلبات الإلغاء اللي اتبعتت في الجروبات. دوس «افتح» وراجع، ومفيش حاجة بتتسجل غير لما تأكد. «تمام» لو اتعمل بإيدك.">
-          <div className="grid gap-2">
+        <Card title={<span className="flex items-center gap-2"><InboxIcon className="size-4 text-accent" />وصل من الواتساب ({fmt(waiting.length)})</span>} hint="الشيتات وطلبات الإلغاء اللي اتبعتت في الجروبات. دوس «افتح» وراجع، ومفيش حاجة بتتسجل غير لما تأكد. «تمام» لو اتعمل بإيدك." fold="inbox">
+          <ScrollList>
             {waiting.map((it) => {
               const why = it.slot === 'settle' ? held.get(it.id) : undefined;
               return (
@@ -111,7 +111,9 @@ export function InboxCard({ d }: { d: Derived }) {
                 </div>
               );
             })}
-            {recent.length > 0 && <p className="mt-1 text-xs text-muted">آخر اللي اتعمل: {recent.map((x) => `${label(x)} ← ${x.status === 'done' ? x.result : x.result || 'اتجاهل'}${x.doneByName ? ` (${x.doneByName})` : ''}`).join(' · ')}</p>}
+          </ScrollList>
+          <div>
+            {recent.length > 0 && <p className="mt-2 text-xs text-muted">آخر اللي اتعمل: {recent.map((x) => `${label(x)} ← ${x.status === 'done' ? x.result : x.result || 'اتجاهل'}${x.doneByName ? ` (${x.doneByName})` : ''}`).join(' · ')}</p>}
           </div>
         </Card>
       )}
