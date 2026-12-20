@@ -29,6 +29,8 @@ final class Permissions
         'mfg' => 'أوردرات التصنيع (المصنع)',
         'retok' => 'موافقة المرتجعات',
         'fdsend' => 'إرسال توريدات المصنع',
+        // the factory (المصنع / MRP): its pages and data; in no default role, so only the admin has it until given
+        'mrp' => 'صفحة التصنيع',
     ];
 
     /** Document / move type => permission needed to post it. */
@@ -81,6 +83,15 @@ final class Permissions
             }
         }
         return false;
+    }
+
+    /**
+     * What a role may do, as shown to $viewer: «mrp» (صفحة التصنيع) is shown to the admin alone, so whoever manages users
+     * never learns the factory exists, even when a role holds it.
+     */
+    public static function shownTo(array $viewer, array $perms): array
+    {
+        return self::isAdmin($viewer) ? $perms : array_values(array_filter($perms, static fn($p) => $p !== 'mrp'));
     }
 
     public static function isAdmin(array $user): bool

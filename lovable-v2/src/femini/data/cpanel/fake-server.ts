@@ -13,7 +13,7 @@ type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-exp
 const LOCATIONS = ['READY', 'DIRTY', 'FACTORY', 'SCRAP', 'LOST', 'EXT_CH', 'EXT_SHOP', 'EXT_FACTORY', 'EXT_OPEN', 'EXT_ADJ', 'EXT_OFF', 'EXT_HOLD', 'EXT_COMP'];
 const MOVE_TYPES = ['RCV', 'RTN', 'SRT', 'SCN', 'SHP', 'CLN', 'FSD', 'FRC', 'CNT', 'LOS', 'CXL', 'OPN', 'SWP', 'HLD', 'MOV', 'MKS', 'MKR'];
 export const DOC_PERM: Record<string, string> = { SCN: 'scan', RTN: 'returns', RCV: 'receive', FRC: 'internal', FSD: 'internal', CLN: 'internal', LOS: 'internal', SHP: 'ship', SRT: 'ship', CNT: 'count', CXL: 'cancel', SWP: 'swap', HLD: 'internal', MOV: 'internal', MKS: 'scan', MKR: 'returns' };
-const META_PERM: Record<string, string | null> = { mid: null, did: null, seq: null, sup_eid: null, bk: null, st: 'settings', costs: 'settings', alias: 'catalog', img: 'catalog', cat: 'catalog', lock: 'close', f_st: '*' };
+const META_PERM: Record<string, string | null> = { mid: null, did: null, seq: null, sup_eid: null, bk: null, st: 'settings', costs: 'settings', alias: 'catalog', img: 'catalog', cat: 'catalog', lock: 'close', f_st: 'mrp' };
 const COUNTERS = ['mid', 'did', 'sup_eid'];
 const MAX_COUNTER_JUMP = 100000;
 /** Rules::placesFit on the live server: the pairs of places each move type uses, in either direction */
@@ -127,7 +127,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
           if (name === 'docs') { if (['done', 'reversed'].includes(old.status)) throw new HttpError(409, 'immutable', 'المستند المؤكد مش بيتأرشف.'); }
           else if (name === 'orders') { if (!['scan', 'cancel', 'returns', 'pickup', 'receive'].some(can)) throw new HttpError(403, 'forbidden', 'orders'); }
           else if (name === 'pickups') need('pickup');
-          else if (name.startsWith('f_')) { if (!can('*')) throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بالإجراء ده.'); throw new HttpError(409, 'immutable', 'بيانات المصنع مبتتمسحش، بتتأرشف.'); }   // SyncService::applyColl
+          else if (name.startsWith('f_')) { if (!can('mrp')) throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بالإجراء ده.'); throw new HttpError(409, 'immutable', 'بيانات المصنع مبتتمسحش، بتتأرشف.'); }   // SyncService::applyColl
           else checkRows(name, old, old, { need, can, actorField, today });
           map.set(key, { ...ex, gone: true, rev: nrev }); changed++;
         }
@@ -191,11 +191,11 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
 
   function pull(since: number): PullResult {
     const coll: PullResult['coll'] = {};
-    const admin = user.role === 'admin' || user.perms.includes('*');
-    for (const [c, map] of Object.entries(rows)) if (!c.startsWith('f_') || admin) coll[c] = c === 'settles' && !(user.role === 'admin' || user.perms.includes('*')) ? []   /* collections and the day close: the admin's alone */ : [...map.entries()].filter(([, x]) => x.rev > since).sort((a, b) => a[1].ord - b[1].ord).map(([k, x]) => ({ k, row: JSON.parse(x.payload), gone: x.gone }));
+    const factory = user.role === 'admin' || user.perms.includes('*') || user.perms.includes('mrp');   // «صفحة التصنيع»
+    for (const [c, map] of Object.entries(rows)) if (!c.startsWith('f_') || factory) coll[c] = c === 'settles' && !(user.role === 'admin' || user.perms.includes('*')) ? []   /* collections and the day close: the admin's alone */ : [...map.entries()].filter(([, x]) => x.rev > since).sort((a, b) => a[1].ord - b[1].ord).map(([k, x]) => ({ k, row: JSON.parse(x.payload), gone: x.gone }));
     // costs are only sent to roles that may see money (the settings alone never show it), as SyncService::pull
     const seeMoney = user.role === 'admin' || user.perms.includes('money');
-    const metaOut: PullResult['meta'] = {}; for (const [k, x] of meta) if (x.rev > since && (k !== 'costs' || seeMoney) && (!k.startsWith('f_') || admin)) metaOut[k] = { v: JSON.parse(x.v) };
+    const metaOut: PullResult['meta'] = {}; for (const [k, x] of meta) if (x.rev > since && (k !== 'costs' || seeMoney) && (!k.startsWith('f_') || factory)) metaOut[k] = { v: JSON.parse(x.v) };
     return { rev, moves: moves.filter((m) => m.rev > since).map(({ rev: _r, ...m }) => m), coll, meta: metaOut };
   }
 
@@ -209,7 +209,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
     rev += 2; load(structuredClone(state), rev - 1);
     epoch = `e${rev}`; meta.set('epoch', { v: encode({ id: epoch }), rev });
   }
-  return { transport, pull, push, restore, files, get rev() { return rev; }, user, bootNow: (): Boot => ({ rev, csrf: 'x', user, files: [...files], epoch, state: { ...stateFromRows(), ...(user.role === 'admin' || user.perms.includes('*') ? {} : { settles: [] }), ...(user.role === 'admin' || user.perms.includes('money') ? {} : { costs: {} }), ...(user.role === 'admin' || user.perms.includes('*') ? {} : { fcl: undefined, fmd: undefined, fmt: undefined, fmv: undefined, fjb: undefined, fpy: undefined, fst: undefined }) } }) };   // as Snapshot.php: the sheets are the admin's alone, prices only with «money»
+  return { transport, pull, push, restore, files, get rev() { return rev; }, user, bootNow: (): Boot => ({ rev, csrf: 'x', user, files: [...files], epoch, state: { ...stateFromRows(), ...(user.role === 'admin' || user.perms.includes('*') ? {} : { settles: [] }), ...(user.role === 'admin' || user.perms.includes('money') ? {} : { costs: {} }), ...(user.role === 'admin' || user.perms.includes('*') || user.perms.includes('mrp') ? {} : { fcl: undefined, fmd: undefined, fmt: undefined, fmv: undefined, fjb: undefined, fpy: undefined, fst: undefined }) } }) };   // as Snapshot.php: the sheets are the admin's alone, prices only with «money»
 
   /** the page boot as Snapshot.php builds it from the tables */
   function stateFromRows(): Row {
@@ -276,10 +276,10 @@ function archivedShipping(row: Row, old: Row | null, x: { need: (p: string) => v
 
 function checkRows(coll: string, row: Row, old: Row | null, x: { need: (p: string) => void; can: (p: string) => boolean; actorField: (b: unknown, o: unknown) => void; today: string }) {
   if (['sup_log', 'closes', 'f_mmoves', 'f_pay'].includes(coll)) x.actorField(row.by, old?.by);
-  // the factory (المصنع / MRP), Rules::checkRows: the admin's alone; material moves and payments are written once (a payment
-  // may only be archived)
+  // the factory (المصنع / MRP), Rules::checkRows: needs «mrp» (صفحة التصنيع); material moves and payments are written once (a
+  // payment may only be archived)
   if (coll.startsWith('f_')) {
-    if (!x.can('*')) throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بالإجراء ده.');
+    if (!x.can('mrp')) throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بالإجراء ده.');
     if (old && (coll === 'f_mmoves' || coll === 'f_pay')) {
       const strip = (r: Row) => { const { arch: _a, ...rest } = r; return encode(sortKeys(coll === 'f_pay' ? rest : r)); };
       if (strip(row) !== strip(old)) throw new HttpError(409, 'immutable', 'الحركة دي اتسجلت ومينفعش تتعدّل. سجّل حركة تصحيح.');

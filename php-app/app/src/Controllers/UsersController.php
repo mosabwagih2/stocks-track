@@ -22,6 +22,7 @@ final class UsersController
         if (!Permissions::isAdmin($me)) {   // the admin's role and accounts do not exist for anyone else
             $users = array_values(array_filter($users, static fn(array $u) => !UserRepository::isAdminRole($u['role'])));
             $roles = array_filter($roles, static fn(array $r) => !in_array('*', $r['perms'], true));
+            $roles = array_map(static fn(array $r) => ['perms' => Permissions::shownTo($me, $r['perms'])] + $r, $roles);   // «صفحة التصنيع»: the admin's to see
         }
         Response::json(['ok' => true, 'users' => $users, 'roles' => $roles]);
     }

@@ -39,10 +39,11 @@ export const swapNeedsApproval = () => serverEdition;
 export const swapsFromScan = canSwap;
 
 /**
- * The factory (المصنع / MRP, domain/factory.ts) is the admin's alone: to every other account it does not exist (no menu, no
- * pages, no permission to give, and the server never sends its data). Rules.php / SyncService.php check the same.
+ * The factory (المصنع / MRP, domain/factory.ts) needs «mrp» («صفحة التصنيع»): the admin has it, and whoever the admin gives it
+ * to; no role has it by default. Without it the factory does not exist (no menu, no pages, and the server never sends its
+ * data). Rules.php / SyncService.php check the same.
  */
-export const seesFactory = () => !serverEdition || isAdminUser();
+export const seesFactory = () => !serverEdition || can('mrp');
 export const runsFactory = seesFactory;
 export const seesFactoryMoney = seesFactory;
 export const takesPayments = seesFactory;

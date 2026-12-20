@@ -16,6 +16,9 @@ const PERMS: [string, string][] = [
   ['catalog', 'تعديل الأصناف والموديلات'], ['supplies', 'المستلزمات'], ['close', 'قفل اليوم وفتحه'], ['settings', 'الإعدادات'], ['users', 'المستخدمين والصلاحيات'],
   ['tickets', 'متابعة كل تذاكر الأوردرات'], ['team', 'الحضور وسجل النشاط'], ['mfg', 'أوردرات التصنيع (المصنع)'],
 ];
+/** the factory (المصنع / MRP): a permission like any other, but listed for the admin alone (to anyone else the factory does not
+ * exist, and the server leaves it out of the roles it sends them). In no role by default: the admin gives it to whom they want. */
+const FACTORY_PERM: [string, string] = ['mrp', 'صفحة التصنيع'];
 /** the admin's alone (collections, the day close): listed for the admin only, never given to a role */
 const ADMIN_ONLY: [string, string][] = [['collect', 'التحصيل وتقفيل اليوم (للأدمن بس)']];
 const ROLE_AR: Record<string, string> = { admin: 'أدمن', manager: 'مدير', sup: 'مشرف مخزن', pack: 'موظف شحن', view: 'مراجعة (قراءة فقط)', factory: 'المصنع' };
@@ -138,7 +141,7 @@ export function UsersCard({ isAdmin }: { isAdmin: boolean }) {
         <span className="relative ms-auto min-w-0 flex-1 sm:max-w-xs"><Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted" /><input type="search" value={pq} onChange={(e) => setPq(e.target.value)} placeholder="دوّر على صلاحية…" className="w-full ps-8" /></span></div>
       <TableWrap><table className="text-xs"><thead><tr><th className={th}>الصلاحية</th>{Object.keys(roles).map((r) => <th key={r} className={th}>{ROLE_AR[r] ?? roles[r].name}</th>)}</tr></thead>
         {/* only the admin sees who may do what; to anyone else every role reads as allowed everything (nothing shows as closed) */}
-        <tbody>{PERMS.filter(([, label]) => !pq.trim() || label.includes(pq.trim())).map(([p, label]) => (
+        <tbody>{(isAdmin ? [...PERMS, FACTORY_PERM] : PERMS).filter(([, label]) => !pq.trim() || label.includes(pq.trim())).map(([p, label]) => (
           <tr key={p}><td className={td}>{label}</td>{Object.keys(roles).map((r) => { const all = roles[r].perms.includes('*'); return <td key={r} className={td}><input type="checkbox" aria-label={`${label} · ${r}`} checked={!isAdmin || all || roles[r].perms.includes(p)} disabled={!isAdmin || r === 'admin' || all} onChange={(e) => togglePerm(r, p, e.target.checked)} /></td>; })}</tr>))}
           {isAdmin && ADMIN_ONLY.filter(([, label]) => !pq.trim() || label.includes(pq.trim())).map(([p, label]) => <tr key={p}><td className={td}>{label}</td>{Object.keys(roles).map((r) => <td key={r} className={td}><input type="checkbox" aria-label={`${label} · ${r}`} checked={r === 'admin'} disabled /></td>)}</tr>)}</tbody></table></TableWrap>
     </Card>

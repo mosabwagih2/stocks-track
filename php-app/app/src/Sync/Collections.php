@@ -35,7 +35,7 @@ final class Collections
         'mkpost'    => 'id',      // one Amazon / noon sheet line and what the stock did with it (MKS out, MKR back), so it is never posted twice
         'mkrec'     => 'id',      // what each Amazon / noon code is made of ("AMAZON|FC-BND5-PAN3-BWBRG" → pieces), confirmed by a person
         'mfg'       => 'id',      // production orders (أوردرات التصنيع), one a day (MFG-YYYY-MM-DD); progress comes from the RCV moves
-        // the factory (المصنع / MRP), the admin's alone: never sent to anyone else (SyncService::pull); one collection per list;
+        // the factory (المصنع / MRP), for «mrp» (the admin, and roles given it): never sent to anyone else (SyncService::pull); one collection per list;
         // rows are archived (arch), never removed (SyncService)
         'f_clients' => 'id',      // clients, and whether one is the warehouse itself
         'f_models'  => 'id',      // models: pattern / marker ready, materials per piece, sewing operations in seconds, price
@@ -52,7 +52,7 @@ final class Collections
         'st' => 'settings', 'costs' => 'settings',
         'alias' => 'catalog', 'img' => 'catalog', 'cat' => 'catalog',
         'lock' => 'close',
-        'f_st' => '*',            // the factory's hall settings: the admin's alone (like the factory)
+        'f_st' => 'mrp',          // the factory's hall settings («صفحة التصنيع», like the factory)
     ];
 
     /** Counters that may only grow (so ids and document numbers are never reused). */
@@ -60,7 +60,7 @@ final class Collections
 
     public const MAX_ROW_BYTES = 4 * 1024 * 1024;
 
-    /** the factory's data (collections f_*, meta f_st): only the admin reads or writes it; to anyone else it does not exist */
+    /** the factory's data (collections f_*, meta f_st): only «mrp» (صفحة التصنيع) reads or writes it; to anyone else it does not exist */
     public static function isFactory(string $name): bool
     {
         return str_starts_with($name, 'f_');

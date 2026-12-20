@@ -1,7 +1,8 @@
-// The factory (المصنع / MRP) on the server rules (fake-server.ts mirrors Rules::checkRows 'f_*' and SyncService): it is the
-// admin's alone. Every list goes up as its own collection and comes back the same for the admin; to anyone else (even the
-// manager, even the factory's role) it does not exist: nothing is sent, and any write is refused without naming it. The
-// materials' ledger and the payments are written once; nothing of the factory is ever removed.
+// The factory (المصنع / MRP) on the server rules (fake-server.ts mirrors Rules::checkRows 'f_*' and SyncService): it needs
+// «mrp» (صفحة التصنيع), which the admin has and no role has by default. Every list goes up as its own collection and comes back
+// the same; to anyone without it (even the manager, even the factory's role) it does not exist: nothing is sent, and any write
+// is refused without naming it. Once the admin gives it to someone, they work in it. The materials' ledger and the payments
+// are written once; nothing of the factory is ever removed.
 import { describe, expect, it } from 'vitest';
 import { createMemoryRepo } from '../memory';
 import { setActor } from '../repo';
@@ -15,7 +16,7 @@ const MANAGER: FakeUser = { id: 'u2', name: 'المدير', role: 'manager', per
 const FACTORY: FakeUser = { id: 'u9', name: 'المصنع', role: 'factory', perms: ['mfg', 'fdsend'] };
 const as = (boot: Boot, u: FakeUser) => { const srv = createFakeServer(boot, u); setActor(u.name); return { srv, repo: createMemoryRepo(createServerBackend(srv.bootNow(), srv.transport)) }; };
 
-describe("the factory on the server: the admin's alone", () => {
+describe('the factory on the server: «صفحة التصنيع»', () => {
   it('goes up and comes back for the admin; written once; never removed', async () => {
     const a = as({ rev: 0, state: {} } as Boot, ADMIN);
     const cl = (await a.repo.factory({ k: 'client', row: { name: 'كرو سبورت' } }))!;
@@ -64,5 +65,16 @@ describe("the factory on the server: the admin's alone", () => {
     }
     const f = (await as(a.srv.bootNow(), ADMIN).repo.snapshot()).fac;
     expect([f.clients.map((c) => c.name), f.st.workers]).toEqual([['كرو سبورت'], 12]);
+  });
+
+  it('someone given «صفحة التصنيع» works in it like the admin', async () => {
+    const a = as({ rev: 0, state: {} } as Boot, ADMIN);
+    await a.repo.factory({ k: 'client', row: { name: 'كرو سبورت' } });
+    const given = as(a.srv.bootNow(), { ...FACTORY, perms: [...FACTORY.perms, 'mrp'] });
+    expect((await given.repo.snapshot()).fac.clients.map((c) => c.name)).toEqual(['كرو سبورت']);
+    await given.repo.factory({ k: 'client', row: { name: 'تاني' } });
+    await given.repo.factory({ k: 'settings', st: { workers: 9 } });
+    const f = (await as(given.srv.bootNow(), ADMIN).repo.snapshot()).fac;
+    expect([f.clients.map((c) => c.name).sort(), f.st.workers]).toEqual([['تاني', 'كرو سبورت'], 9]);
   });
 });
