@@ -30,12 +30,15 @@ export default function FacSales() {
   const fn = salesFunnel(f); const due = dueActs(f, d.today);
   const approved = f.jobs.filter((j) => j.kind === 'sample' && !j.arch && !j.cx && j.appr?.ok && !f.jobs.some((x) => x.from === j.id));
   const ages = f.clients.filter((c) => !c.arch).map((c) => ({ c, a: aging(f, c.id, d.today), cr: credit(f, c.id), bal: statement(f, c.id).bal })).filter((r) => r.bal > 0 || r.cr.over).sort((a, b) => b.a.overdue - a.a.overdue || b.bal - a.bal);
-  const overdue = ages.reduce((a, r) => a + r.a.overdue, 0);
+  const overdue = ages.filter((r) => !cl || r.c.id === cl).reduce((a, r) => a + r.a.overdue, 0);
   const qts = [...f.qts].filter((q) => !q.arch).sort((a, b) => Number(qtOpen(b)) - Number(qtOpen(a)) || b.no - a.no);
   // orders and deliveries: the newest day first
   const mine = f.jobs.filter((j) => !j.arch && (!cl || j.cl === cl));
   const orders = mine.filter((j) => st === 'all' || (st === 'open' ? isOpen(j) : st === 'cx' ? !!j.cx : !j.cx && j.st === 'done')).sort((a, b) => b.date.localeCompare(a.date) || b.no - a.no);
   const dlvs = mine.flatMap((j) => j.dlv.map((x) => ({ j, x }))).sort((a, b) => b.x.date.localeCompare(a.x.date) || b.x.t.localeCompare(a.x.t));
+  // the client picked, or everyone; cancelled orders are not counted
+  const live = mine.filter((j) => !j.cx); const who = cl ? `${clientName(f, cl)}: ` : '';
+  const sum = live.reduce((a, j) => { const q = jobQty(j), s = dlvQty(j); return { ordered: a.ordered + q * j.price, orderedQ: a.orderedQ + q, sent: a.sent + s * j.price, sentQ: a.sentQ + s, extraQ: a.extraQ + extraQty(j) }; }, { ordered: 0, orderedQ: 0, sent: 0, sentQ: 0, extraQ: 0 });
   const pick = <select value={cl} onChange={(e) => setCl(e.target.value)} aria-label="العميل"><option value="">كل العملاء</option>{f.clients.filter((c) => !c.arch).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>;
   const num = cn(td, 'font-mono tabular-nums');
   return (
@@ -43,12 +46,10 @@ export default function FacSales() {
       <PageHead title="المبيعات والمتابعة" sub="أوردرات كل عميل والتوريدات بتاريخها، عروض الأسعار، المتابعة مع العملاء، العينات اللي مستنية رد، والفلوس المتأخرة عند كل عميل.">
         {can && <div className="flex flex-wrap gap-2"><Button onClick={() => setAct({})}><PhoneCall className="size-4" /> متابعة</Button><Button onClick={() => setNewQt(true)}><Plus className="size-4" /> عرض سعر</Button><Button onClick={() => setNewJob({ cl: cl || undefined })}><Plus className="size-4" /> أوردر جديد</Button><Button variant="primary" onClick={() => setDeliver(true)}><PackageCheck className="size-4" /> توريد لعميل</Button></div>}
       </PageHead>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <Kpi label="عروض مستنية رد" value={fmt(fn.open.length)} sub={money$ ? money(fn.open.reduce((a, q) => a + qtValue(q), 0)) : undefined} onClick={() => setTab('qt')} />
-        <Kpi label="نسبة القبول" value={fn.rate == null ? '—' : `${fn.rate}%`} sub={`${fn.won.length} اتقبل · ${fn.lost.length} اترفض`} />
-        <Kpi label="متابعات ميعادها جه" value={fmt(due.length)} tone={due.length ? 'warn' : 'good'} onClick={() => setTab('fu')} />
-        <Kpi label="عينات مستنية رد العميل" value={fmt(fn.samples.length)} tone={fn.samples.length ? 'warn' : undefined} onClick={() => setTab('sm')} />
-        {money$ && <Kpi label="فلوس متأخرة عند العملاء" value={money(overdue)} tone={overdue ? 'crit' : 'good'} onClick={() => setTab('age')} />}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        <Kpi label="قيمة الطلبات" value={money$ ? money(sum.ordered) : `${fmt(sum.orderedQ)} قطعة`} sub={`${who}${fmt(live.length)} أوردر · ${fmt(sum.orderedQ)} قطعة`} onClick={() => setTab('ord')} />
+        <Kpi label="قيمة اللي اتورد" value={money$ ? money(sum.sent) : `${fmt(sum.sentQ)} قطعة`} sub={`${who}${fmt(sum.sentQ)} قطعة${sum.extraQ ? ` · منهم ${fmt(sum.extraQ)} زيادة` : ''}`} onClick={() => setTab('dlv')} />
+        {money$ && <Kpi label="فلوس متأخرة عند العملاء" value={money(overdue)} sub={cl ? clientName(f, cl) : undefined} tone={overdue ? 'crit' : 'good'} onClick={() => setTab('age')} />}
       </div>
       <Tabs value={tab} onChange={setTab} tabs={[['ord', `الأوردرات (${f.jobs.filter((j) => !j.arch && !j.cx).length})`], ['dlv', 'التوريدات'], ['qt', `عروض الأسعار (${qts.length})`], ['fu', `المتابعات (${due.length})`], ['sm', `العينات (${fn.samples.length + approved.length})`], ...(money$ ? [['age', 'أعمار الديون'] as [Tab, string]] : [])]} />
 
@@ -63,7 +64,7 @@ export default function FacSales() {
                   <tr key={j.id} className="cursor-pointer hover:bg-lav/50" onClick={() => setJob(j.id)}>
                     <td className={cn(td, 'font-semibold whitespace-nowrap')}>{ordLabel(f, j)}</td><td className={td}>{clientName(f, j.cl)}</td><td className={num}>{j.date}</td><td className={td}>{modelLabel(modelOf(f, j.md))}</td>
                     <td className={num}>{fmt(q)}</td><td className={num}>{fmt(sent)}{extra > 0 && <span className="block text-xs text-warn">+{fmt(extra)} زيادة</span>}</td><td className={cn(num, 'font-semibold')}>{j.cx ? '—' : fmt(leftQty(j))}</td><td className={td}><DlvPill j={j} /></td>
-                    {money$ && <td className={num}>{money((q + extra) * j.price)}</td>}
+                    {money$ && <td className={num}>{money(q * j.price)}</td>}
                     <td className={td} onClick={(e) => e.stopPropagation()}>{can && !j.cx && <span className="flex gap-1"><Button size="sm" variant="ghost" onClick={() => setEditJob(j.id)}><Pencil className="size-3.5" /> تعديل</Button><Button size="sm" variant="ghost" onClick={() => cancelJob(f, j, run)}><Ban className="size-3.5" /> إلغاء</Button></span>}</td>
                   </tr>
                 ); })}</tbody>
