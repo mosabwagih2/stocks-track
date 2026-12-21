@@ -3,8 +3,8 @@
  * what was issued to it, deliveries to the client (and, for the warehouse's own orders, a factory delivery draft to the
  * warehouse), its log. And the form of a new order.
  */
-import { useMemo, useState } from 'react';
-import { Ban, Check, PackageCheck, Printer, Send } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { Ban, Check, PackageCheck, Pencil, Printer, Send } from 'lucide-react';
 import { Alert, Button, Field, Pill, Seg, Sheet, Tabs, TableWrap, td, th } from '@/femini/components/ui';
 import { cn } from '@/femini/cn';
 import { repo } from '@/femini/data';
@@ -12,15 +12,15 @@ import { useAct } from '@/femini/hooks/data';
 import { seesFactoryMoney, runsFactory } from '@/femini/access';
 import { can } from '@/femini/data/cpanel/ops';
 import { serverEdition } from '@/femini/data';
-import { jobLots, lotBalances, readiness, READY_AR, DEFECTS, opDone, qcOpen, aging, credit, qtNo, dlvCells, dlvQty, FAC_STAGES, jobAxes, jobCost, jobNeeds, jobNo, jobQty, matBalance, PROD_STEPS, remainCells, splitCell, stageIdx, stepCells, stepRoom, type FacJob, type FacStage, type FacState, type ProdStep } from '@/femini/domain/factory';
+import { jobLots, lotBalances, readiness, READY_AR, DEFECTS, opDone, qcOpen, aging, credit, qtNo, dlvCells, dlvQty, extraQty, FAC_STAGES, jobAxes, jobCost, jobNeeds, jobNo, jobQty, matBalance, PROD_STEPS, remainCells, splitCell, stageIdx, stepCells, stepRoom, type FacJob, type FacStage, type FacState, type ProdStep } from '@/femini/domain/factory';
 import { DecInput } from './fields';
 import { printJob } from './print';
 import type { Derived } from '@/femini/hooks/data';
-import { Bar, clientName, DlvPill, GridTable, JobNo, KIND_AR, MFG_PAUSED, ordLabel, matOf, modelLabel, modelOf, money, qtyFmt, StagePill, useFacRun } from './kit';
+import { Bar, clientName, DlvPill, ExtraNote, GridTable, JobNo, KIND_AR, MFG_PAUSED, ordLabel, matOf, modelLabel, modelOf, money, qtyFmt, StagePill, useFacRun } from './kit';
 
 type Tab = 'work' | 'prod' | 'qc' | 'mats' | 'cost' | 'dlv' | 'log';
 
-export function JobSheet({ f, d, id, tab: tab0, onClose }: { f: FacState; d: Derived; id: string; /** the tab to open on */ tab?: Tab; onClose: () => void }) {
+export function JobSheet({ f, d, id, tab: tab0, dlv, onClose }: { f: FacState; d: Derived; id: string; /** the tab to open on */ tab?: Tab; /** the delivery to open for editing */ dlv?: string; onClose: () => void }) {
   const j = f.jobs.find((x) => x.id === id);
   const [tab, setTab] = useState<Tab>(tab0 ?? (MFG_PAUSED ? 'dlv' : 'prod'));
   if (!j) return null;
@@ -50,7 +50,7 @@ export function JobSheet({ f, d, id, tab: tab0, onClose }: { f: FacState; d: Der
         {tab === 'work' && <WorkTab f={f} d={d} j={j} edit={fix} />}
         {tab === 'mats' && <MatsTab f={f} d={d} j={j} edit={edit} />}
         {tab === 'cost' && seesFactoryMoney() && <CostTab f={f} j={j} />}
-        {tab === 'dlv' && <DlvTab f={f} d={d} j={j} />}
+        {tab === 'dlv' && <DlvTab f={f} d={d} j={j} edit={dlv} />}
         {tab === 'log' && (
           <ul className="grid gap-2 text-sm">
             {[...j.log].reverse().map((l, i) => <li key={i} className="flex gap-3 border-b border-grid pb-2"><span className="num shrink-0 text-xs text-muted" dir="ltr">{l.t.slice(0, 16).replace('T', ' ')}</span><span className="flex-1">{l.m}</span><span className="text-xs text-muted">{l.by}</span></li>)}
@@ -104,7 +104,7 @@ function WorkTab({ f, d, j, edit }: { f: FacState; d: Derived; j: FacJob; edit: 
       <div className="grid gap-2">
         <div className="flex items-center gap-2"><b className="text-sm">الكميات (لون × مقاس)</b>{edit && (grid ? <><Button size="sm" variant="primary" className="ms-auto" onClick={async () => { if (await run({ k: 'jobEdit', id: j.id, grid }, 'اتعدلت الكميات')) setGrid(null); }}>احفظ الكميات</Button><Button size="sm" variant="ghost" onClick={() => setGrid(null)}>إلغاء</Button></> : <Button size="sm" variant="ghost" className="ms-auto" onClick={() => setGrid({ ...j.grid })}>عدّل الكميات</Button>)}</div>
         <GridTable colors={colors} sizes={sizes} value={grid ?? j.grid} onChange={grid ? setGrid : undefined} />
-        {grid && j.dlv.length > 0 && <p className="text-xs text-muted">الكمية مينفعش تقل عن اللي اتورد منها.</p>}
+        {grid && j.dlv.length > 0 && <p className="text-xs text-muted">لو الكمية بقت أقل من اللي اتورد، الفرق بيتحسب قطع زيادة.</p>}
       </div>
       {edit && (
         <div className="grid gap-3 rounded-xl border border-line p-3 sm:grid-cols-3">
@@ -303,10 +303,15 @@ function warehouseLines(d: Derived, wh: string, grid: Record<string, number>) {
   return { lines, missing };
 }
 
-function DlvTab({ f, d, j }: { f: FacState; d: Derived; j: FacJob }) {
+function DlvTab({ f, d, j, edit }: { f: FacState; d: Derived; j: FacJob; /** the delivery to start editing */ edit?: string }) {
   const run = useFacRun(); const act = useAct();
-  const m = modelOf(f, j.md); const { colors, sizes } = jobAxes(j, m); const rem = remainCells(j);
-  const [grid, setGrid] = useState<Record<string, number>>({}); const [note, setNote] = useState(''); const [date, setDate] = useState(d.today);
+  const m = modelOf(f, j.md); const { colors, sizes } = jobAxes(j, m);
+  // the form below adds a delivery, or changes the one picked (what is left is then counted without it)
+  const e0 = j.dlv.find((x) => x.id === edit && !x.fd); const [edId, setEdId] = useState(e0?.id ?? ''); const ed = j.dlv.find((x) => x.id === edId);
+  const rem = remainCells(ed ? { ...j, dlv: j.dlv.filter((x) => x !== ed) } : j); const form = useRef<HTMLDivElement>(null);
+  const [grid, setGrid] = useState<Record<string, number>>(e0?.grid ?? {}); const [note, setNote] = useState(e0?.note ?? ''); const [date, setDate] = useState(e0?.date ?? d.today);
+  const open = (x: FacJob['dlv'][number] | null) => { setEdId(x?.id ?? ''); setGrid(x ? { ...x.grid } : {}); setNote(x?.note ?? ''); setDate(x?.date ?? d.today); if (x) form.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  const save = async () => { if (await run(ed ? { k: 'dlvEdit', id: j.id, dlv: ed.id, grid, date, note } : { k: 'deliver', id: j.id, grid, date, note }, ed ? 'اتعدّل التوريد' : 'اتسجل التوريد')) open(null); };
   const own = !!f.clients.find((c) => c.id === j.cl)?.own; const wh = m?.wh ?? '';
   const canSendWh = own && !!wh && (!serverEdition || can('fdsend'));
   const left = Object.values(rem).reduce((a, q) => a + q, 0);
@@ -321,17 +326,17 @@ function DlvTab({ f, d, j }: { f: FacState; d: Derived; j: FacJob }) {
       {j.dlv.length > 0 && (
         <TableWrap>
           <table className="w-full border-collapse text-sm">
-            <thead><tr><th className={th}>التاريخ</th><th className={th}>القطع</th><th className={th}>التفاصيل</th>{seesFactoryMoney() && <th className={th}>القيمة</th>}<th className={th}>سجّله</th>{own && <th className={th}>المخزن</th>}<th className={th} /></tr></thead>
+            <thead><tr><th className={th}>التاريخ</th><th className={th}>القطع</th>{seesFactoryMoney() && <th className={th}>القيمة</th>}<th className={th} /><th className={th}>التفاصيل</th><th className={th}>سجّله</th>{own && <th className={th}>المخزن</th>}</tr></thead>
             <tbody>
               {j.dlv.map((x) => (
-                <tr key={x.id}>
+                <tr key={x.id} className={cn(x.id === edId && 'bg-accent-soft')}>
                   <td className={cn(td, 'font-mono tabular-nums')}>{x.date}</td>
                   <td className={cn(td, 'font-mono tabular-nums font-semibold')}>{x.q}</td>
-                  <td className={cn(td, 'text-xs text-muted')}>{Object.entries(x.grid).map(([k, q]) => `${k.replace('|', ' ')}: ${q}`).join('، ')}{x.note ? ` · ${x.note}` : ''}</td>
                   {seesFactoryMoney() && <td className={cn(td, 'font-mono tabular-nums')}>{money(x.q * j.price)}</td>}
+                  <td className={td}>{!x.fd && !j.arch && runsFactory() && <span className="flex gap-1"><Button size="sm" variant="ghost" onClick={() => open(x)}><Pencil className="size-3.5" /> تعديل</Button><Button size="sm" variant="ghost" onClick={() => { const r = prompt(`سبب إلغاء توريد ${x.q} قطعة بتاريخ ${x.date}؟ هيتشال من حساب العميل.`); if (r !== null) void run({ k: 'dlvCancel', id: j.id, dlv: x.id, reason: r }, 'اتلغى التوريد').then((ok) => { if (ok && x.id === edId) open(null); }); }}><Ban className="size-3.5" /> إلغاء</Button></span>}</td>
+                  <td className={cn(td, 'min-w-56 max-w-72 text-xs text-muted')}>{Object.entries(x.grid).map(([k, q]) => `${k.replace('|', ' ')}: ${q}`).join('، ')}{x.note ? ` · ${x.note}` : ''}</td>
                   <td className={cn(td, 'text-xs')}>{x.by}</td>
                   {own && <td className={td}>{x.fd ? <Pill tone="good">اتبعت للمخزن</Pill> : canSendWh ? <Button size="sm" onClick={() => void sendWh(x)}><Send className="size-3.5" /> ابعته للمخزن</Button> : <Pill tone="warn">{wh ? 'مش متبعت' : 'الموديل مش مربوط بصنف'}</Pill>}</td>}
-                  <td className={td}>{!x.fd && !j.arch && runsFactory() && <Button size="sm" variant="ghost" onClick={() => { const r = prompt(`سبب إلغاء توريد ${x.q} قطعة بتاريخ ${x.date}؟ هيتشال من حساب العميل.`); if (r !== null) void run({ k: 'dlvCancel', id: j.id, dlv: x.id, reason: r }, 'اتلغى التوريد'); }}><Ban className="size-3.5" /> إلغاء</Button>}</td>
                 </tr>
               ))}
             </tbody>
@@ -339,21 +344,23 @@ function DlvTab({ f, d, j }: { f: FacState; d: Derived; j: FacJob }) {
         </TableWrap>
       )}
       {own && !wh && <Alert tone="warn">ده أوردر للمخزن، بس الموديل مش مربوط بموديل في المخزن. اربطه من صفحة الموديلات علشان التسليم يتبعت للمخزن كتوريد.</Alert>}
-      {left > 0 && !j.cx && runsFactory() ? (
-        <div className="grid gap-3 rounded-xl border border-line p-3">
-          <b className="text-sm">توريد جديد للعميل <span className="num font-normal text-muted">(باقي {left} قطعة)</span></b>
-          <GridTable colors={colors} sizes={sizes} value={grid} onChange={setGrid} max={Object.fromEntries(Object.keys(j.grid).map((k) => [k, rem[k] ?? 0]))} />
+      {!left && !ed && !j.cx && <Alert tone="good">الأوردر اتورد كله{extraQty(j) ? <>، ومعاه <span className="num">{extraQty(j)}</span> قطعة زيادة</> : ''}. لو سلّمت قطع زيادة سجّلها تحت.</Alert>}
+      {!j.cx && !j.arch && runsFactory() && (
+        <div ref={form} className={cn('grid gap-3 rounded-xl border p-3', ed ? 'border-accent' : 'border-line')}>
+          <b className="text-sm">{ed ? <>تعديل توريد {ed.date} <span className="num font-normal text-muted">({ed.q} قطعة)</span></> : <>توريد جديد للعميل <span className="num font-normal text-muted">(باقي {left} قطعة)</span></>}</b>
+          <GridTable colors={colors} sizes={sizes} value={grid} onChange={setGrid} soft max={Object.fromEntries(Object.keys(j.grid).map((k) => [k, rem[k] ?? 0]))} key={edId} />
+          <ExtraNote grid={grid} left={rem} price={seesFactoryMoney() ? j.price : undefined} />
           <div className="grid gap-3 sm:grid-cols-[auto_1fr_auto]">
             <Field label="التاريخ"><input type="date" value={date} max={d.today} onChange={(e) => setDate(e.target.value)} /></Field>
             <Field label="ملاحظة"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="رقم الإذن، اسم المستلم…" /></Field>
             <div className="flex items-end gap-2">
-              <Button variant="ghost" onClick={() => setGrid({ ...rem })}>كل الباقي</Button>
-              <Button variant="primary" disabled={!Object.keys(grid).length || !date} onClick={async () => { const r = await run({ k: 'deliver', id: j.id, grid, date, note }, `اتسجل تسليم ${jobNo(j)}`); if (r) { setGrid({}); setNote(''); } }}><Check className="size-4" /> سجّل التوريد</Button>
+              {ed ? <Button variant="ghost" onClick={() => open(null)}>رجوع</Button> : <Button variant="ghost" onClick={() => setGrid({ ...rem })}>كل الباقي</Button>}
+              <Button variant="primary" disabled={!Object.keys(grid).length || !date} onClick={() => void save()}><Check className="size-4" /> {ed ? 'احفظ التعديل' : 'سجّل التوريد'}</Button>
             </div>
           </div>
           {own && <p className="text-xs text-muted">أوردر المخزن: بعد التسليم اضغط «ابعته للمخزن» يتعمل توريد مصنع (مسودة) والمخزن يستلمه من صفحة توريدات المصنع.</p>}
         </div>
-      ) : left === 0 ? <Alert tone="good">الأمر اتسلّم بالكامل.</Alert> : null}
+      )}
     </div>
   );
 }

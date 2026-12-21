@@ -10,7 +10,7 @@ import { ErrorBox } from '@/femini/components/shared';
 import { Button, Empty, Kpi, Pill, Seg, Tabs, TableWrap, td, th } from '@/femini/components/ui';
 import { cn, fmt } from '@/femini/cn';
 import { runsFactory, seesFactoryMoney } from '@/femini/access';
-import { ACT_KIND_AR, AGE_BUCKETS, aging, credit, dlvQty, dueActs, isOpen, jobQty, qtNo, qtOpen, qtValue, QT_STATE_AR, salesFunnel, statement, type FacJob } from '@/femini/domain/factory';
+import { ACT_KIND_AR, AGE_BUCKETS, aging, credit, dlvQty, dueActs, extraQty, isOpen, jobQty, leftQty, qtNo, qtOpen, qtValue, QT_STATE_AR, salesFunnel, statement, type FacJob } from '@/femini/domain/factory';
 import { DeliverSheet } from '@/femini/components/factory/Deliver';
 import { cancelJob, JobSheet, NewJobSheet } from '@/femini/components/factory/JobSheet';
 import { ActForm, QT_TONE, QuoteForm, QuoteSheet } from '@/femini/components/factory/Sales';
@@ -21,7 +21,7 @@ type Tab = 'ord' | 'dlv' | 'qt' | 'fu' | 'sm' | 'age';
 export default function FacSales() {
   const { d, f, isLoading, error } = useFac(); const run = useFacRun();
   const [tab, setTab] = useState<Tab>('ord'); const [qt, setQt] = useState<string | null>(null); const [newQt, setNewQt] = useState(false);
-  const [act, setAct] = useState<{ cl?: string } | null>(null); const [job, setJob] = useState<string | null>(null); const [bulk, setBulk] = useState<FacJob | null>(null);
+  const [act, setAct] = useState<{ cl?: string } | null>(null); const [job, setJob] = useState<string | null>(null); const [editDlv, setEditDlv] = useState<{ j: string; x: string } | null>(null); const [bulk, setBulk] = useState<FacJob | null>(null);
   const [cl, setCl] = useState(''); const [st, setSt] = useState<'open' | 'done' | 'cx' | 'all'>('all'); const [editJob, setEditJob] = useState<string | null>(null);
   const [deliver, setDeliver] = useState(false); const [newJob, setNewJob] = useState<{ cl?: string } | null>(null);
   if (error) return <ErrorBox error={error} />;
@@ -59,11 +59,11 @@ export default function FacSales() {
             <TableWrap>
               <table className="w-full border-collapse text-sm">
                 <thead><tr><th className={th}>الأوردر</th><th className={th}>العميل</th><th className={th}>التاريخ</th><th className={th}>الموديل</th><th className={th}>الكمية</th><th className={th}>اتورد</th><th className={th}>الباقي</th><th className={th}>الحالة</th>{money$ && <th className={th}>القيمة</th>}<th className={th} /></tr></thead>
-                <tbody>{orders.map((j) => { const q = jobQty(j), sent = dlvQty(j); return (
+                <tbody>{orders.map((j) => { const q = jobQty(j), sent = dlvQty(j), extra = extraQty(j); return (
                   <tr key={j.id} className="cursor-pointer hover:bg-lav/50" onClick={() => setJob(j.id)}>
                     <td className={cn(td, 'font-semibold whitespace-nowrap')}>{ordLabel(f, j)}</td><td className={td}>{clientName(f, j.cl)}</td><td className={num}>{j.date}</td><td className={td}>{modelLabel(modelOf(f, j.md))}</td>
-                    <td className={num}>{fmt(q)}</td><td className={num}>{fmt(sent)}</td><td className={cn(num, 'font-semibold')}>{j.cx ? '—' : fmt(q - sent)}</td><td className={td}><DlvPill j={j} /></td>
-                    {money$ && <td className={num}>{money(q * j.price)}</td>}
+                    <td className={num}>{fmt(q)}</td><td className={num}>{fmt(sent)}{extra > 0 && <span className="block text-xs text-warn">+{fmt(extra)} زيادة</span>}</td><td className={cn(num, 'font-semibold')}>{j.cx ? '—' : fmt(leftQty(j))}</td><td className={td}><DlvPill j={j} /></td>
+                    {money$ && <td className={num}>{money((q + extra) * j.price)}</td>}
                     <td className={td} onClick={(e) => e.stopPropagation()}>{can && !j.cx && <span className="flex gap-1"><Button size="sm" variant="ghost" onClick={() => setEditJob(j.id)}><Pencil className="size-3.5" /> تعديل</Button><Button size="sm" variant="ghost" onClick={() => cancelJob(f, j, run)}><Ban className="size-3.5" /> إلغاء</Button></span>}</td>
                   </tr>
                 ); })}</tbody>
@@ -79,11 +79,12 @@ export default function FacSales() {
           {!dlvs.length ? <Empty>لسه مفيش توريدات. اضغط «توريد لعميل» وسجّل اللي وردته بتاريخه.</Empty> : (
             <TableWrap>
               <table className="w-full border-collapse text-sm">
-                <thead><tr><th className={th}>تاريخ التوريد</th><th className={th}>العميل</th><th className={th}>الأوردر</th><th className={th}>الموديل</th><th className={th}>القطع</th>{money$ && <th className={th}>القيمة</th>}<th className={th}>التفاصيل</th></tr></thead>
+                <thead><tr><th className={th}>تاريخ التوريد</th><th className={th}>العميل</th><th className={th}>الأوردر</th><th className={th}>الموديل</th><th className={th}>القطع</th>{money$ && <th className={th}>القيمة</th>}<th className={th} /><th className={th}>التفاصيل</th></tr></thead>
                 <tbody>{dlvs.map(({ j, x }) => (
                   <tr key={x.id} className="cursor-pointer hover:bg-lav/50" onClick={() => setJob(j.id)}>
                     <td className={num}>{x.date}</td><td className={cn(td, 'font-semibold')}>{clientName(f, j.cl)}</td><td className={cn(td, 'whitespace-nowrap')}>{ordLabel(f, j)}</td><td className={td}>{modelLabel(modelOf(f, j.md))}</td>
                     <td className={cn(num, 'font-semibold')}>{fmt(x.q)}</td>{money$ && <td className={num}>{money(x.q * j.price)}</td>}
+                    <td className={td} onClick={(e) => e.stopPropagation()}>{can && !x.fd && <Button size="sm" variant="ghost" onClick={() => setEditDlv({ j: j.id, x: x.id })}><Pencil className="size-3.5" /> تعديل</Button>}</td>
                     <td className={cn(td, 'max-w-72 text-xs text-muted')}>{Object.entries(x.grid).map(([k, q]) => `${k.replace('|', ' ')}: ${q}`).join('، ')}{x.note ? ` · ${x.note}` : ''}</td>
                   </tr>
                 ))}</tbody>
@@ -196,6 +197,7 @@ export default function FacSales() {
       {act && <ActForm f={f} d={d} cl={act.cl} onClose={() => setAct(null)} />}
       {deliver && <DeliverSheet f={f} d={d} onClose={() => setDeliver(false)} onNewOrder={(c) => { setDeliver(false); setNewJob({ cl: c }); }} />}
       {newJob && <NewJobSheet f={f} d={d} cl={newJob.cl} onClose={() => setNewJob(null)} onMade={(id) => { setNewJob(null); setTab('ord'); setJob(id); }} />}
+      {editDlv && <JobSheet f={f} d={d} id={editDlv.j} tab="dlv" dlv={editDlv.x} onClose={() => setEditDlv(null)} />}
       {editJob && <JobSheet f={f} d={d} id={editJob} tab="work" onClose={() => setEditJob(null)} />}
       {job && <JobSheet f={f} d={d} id={job} onClose={() => setJob(null)} />}
       {bulk && <NewJobSheet f={f} d={d} init={{ cl: bulk.cl, md: bulk.md, from: bulk.id }} onClose={() => setBulk(null)} onMade={(id) => { setBulk(null); setJob(id); }} />}

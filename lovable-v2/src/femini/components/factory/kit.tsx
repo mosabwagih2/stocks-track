@@ -10,7 +10,7 @@ import { useToast } from '@/femini/components/toast';
 import { friendlyError } from '@/femini/data/errors';
 import { repo } from '@/femini/data';
 import { cn } from '@/femini/cn';
-import { Pill, th, td } from '@/femini/components/ui';
+import { Alert, Pill, th, td } from '@/femini/components/ui';
 import { clientJobNo, dlvQty, emptyFac, facOf, FAC_STAGES, jobNo, stageIdx, type FacCmd, type FacJob, type FacModel, type FacStage, type FacState } from '@/femini/domain/factory';
 
 /**
@@ -75,6 +75,11 @@ export function DlvPill({ j }: { j: FacJob }) {
   if (j.cx) return <Pill tone="crit">ملغي</Pill>;
   return j.st === 'done' ? <Pill tone="good">اتورد كله</Pill> : dlvQty(j) ? <Pill tone="warn">اتورد جزء</Pill> : <Pill tone="info">لسه ما اتوردش</Pill>;
 }
+/** pieces typed over what is left of the order: said before saving, since they are billed */
+export function ExtraNote({ grid, left, price }: { grid: Record<string, number>; left: Record<string, number>; /** shown only to who sees money */ price?: number }) {
+  const n = Object.entries(grid).reduce((a, [k, q]) => a + Math.max(0, q - (left[k] ?? 0)), 0);
+  return n ? <Alert tone="warn"><b className="num">{n}</b> قطعة زيادة عن الأوردر، وهتتحسب على العميل بسعر القطعة{price != null ? ` (${money(n * price)})` : ''}.</Alert> : null;
+}
 export const KIND_AR = { order: 'أوردر', sample: 'عينة' } as const;
 
 /** a progress bar: done of total */
@@ -89,7 +94,7 @@ export function Bar({ value, total, tone = 'accent', className }: { value: numbe
  * size and overall. The marked cell beside a colour's total puts one number in every size of
  * that colour (up to its limit). `max` (read-only cells or limits) shows a «/ max» under each typed cell.
  */
-export function GridTable({ colors, sizes, value, onChange, max, empty = '' }: { colors: string[]; sizes: string[]; value: Record<string, number>; onChange?: (v: Record<string, number>) => void; max?: Record<string, number>; empty?: ReactNode }) {
+export function GridTable({ colors, sizes, value, onChange, max, soft, empty = '' }: { colors: string[]; sizes: string[]; value: Record<string, number>; onChange?: (v: Record<string, number>) => void; max?: Record<string, number>; /** `max` is what is left, not a limit: more is counted as extra */ soft?: boolean; empty?: ReactNode }) {
   const [every, setEvery] = useState<Record<string, string>>({});   // per colour, as typed
   const key = (c: string, z: string) => `${c}|${z}`;
   const rowSum = (c: string) => sizes.reduce((a, z) => a + (value[key(c, z)] ?? 0), 0);
@@ -97,7 +102,8 @@ export function GridTable({ colors, sizes, value, onChange, max, empty = '' }: {
   const all = colors.reduce((a, c) => a + rowSum(c), 0);
   const fill = (c: string, raw: string) => {
     setEvery({ ...every, [c]: raw }); const n = Math.max(0, Math.floor(+raw || 0)); const next = { ...value };
-    for (const z of sizes) { const k = key(c, z); const q = Math.min(n, max ? max[k] ?? 0 : n); if (q) next[k] = q; else delete next[k]; }
+    const ordered = !!max && sizes.some((z) => key(c, z) in max);   // extra pieces of a colour the order does not have: every size
+    for (const z of sizes) { const k = key(c, z); const q = soft ? (ordered && !(k in max!) ? 0 : n) : Math.min(n, max ? max[k] ?? 0 : n); if (q) next[k] = q; else delete next[k]; }
     onChange?.(next);
   };
   if (!colors.length || !sizes.length) return <p className="text-sm text-muted">{empty || 'الموديل مالوش ألوان أو مقاسات.'}</p>;
@@ -115,10 +121,10 @@ export function GridTable({ colors, sizes, value, onChange, max, empty = '' }: {
                   <td key={z} className={cn(td, 'text-center')}>
                     {onChange ? (
                       <div className="grid justify-items-center gap-0.5">
-                        <input type="number" min={0} inputMode="numeric" value={v || ''} placeholder="0" aria-label={`${c} ${z}`} disabled={lim === 0}
-                          className={cn('w-16 text-center', lim !== undefined && v > lim && 'border-crit')}
+                        <input type="number" min={0} inputMode="numeric" value={v || ''} placeholder="0" aria-label={`${c} ${z}`} disabled={!soft && lim === 0}
+                          className={cn('w-16 text-center', lim !== undefined && v > lim && (soft ? '!border-warn' : 'border-crit'))}
                           onChange={(e) => { setEvery({ ...every, [c]: '' }); const n = Math.max(0, Math.floor(+e.target.value || 0)); const next = { ...value }; if (n) next[k] = n; else delete next[k]; onChange(next); }} />
-                        {lim !== undefined && <span className="num text-[11px] text-muted">من {lim}</span>}
+                        {soft && v > (lim ?? 0) ? <span className="num text-[11px] font-semibold text-warn">+{v - (lim ?? 0)} زيادة</span> : lim !== undefined && <span className="num text-[11px] text-muted">من {lim}</span>}
                       </div>
                     ) : <span className={cn('num', !v && 'text-muted')}>{v || '·'}</span>}
                   </td>

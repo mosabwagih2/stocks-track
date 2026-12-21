@@ -155,10 +155,14 @@ export function remainCells(j: FacJob): Record<string, number> {
   for (const [k, q] of Object.entries(j.grid)) { const r = q - (d[k] ?? 0); if (r > 0) o[k] = r; }
   return o;
 }
+/** pieces still to deliver (extra pieces of one size do not make up for another) */
+export const leftQty = (j: FacJob) => jobQty({ grid: remainCells(j) });
+/** pieces delivered over the order, per size: billed like the rest */
+export const extraQty = (j: FacJob) => Object.entries(dlvCells(j)).reduce((a, [k, q]) => a + Math.max(0, q - (j.grid[k] ?? 0)), 0);
 /** the colours and sizes to draw a job's table: the model's, then any other the job has */
 export function jobAxes(j: FacJob, m: FacModel | undefined): { colors: string[]; sizes: string[] } {
   const colors = [...(m?.colors ?? [])]; const sizes = [...(m?.sizes ?? [])];
-  for (const k of Object.keys(j.grid)) { const [c, z] = splitCell(k); if (!colors.includes(c)) colors.push(c); if (!sizes.includes(z)) sizes.push(z); }
+  for (const k of [...Object.keys(j.grid), ...Object.keys(dlvCells(j))]) { const [c, z] = splitCell(k); if (!colors.includes(c)) colors.push(c); if (!sizes.includes(z)) sizes.push(z); }
   return { colors, sizes };
 }
 
@@ -252,7 +256,7 @@ export function statement(f: FacState, cl: string) {
   rows.sort((a, b) => a.date.localeCompare(b.date) || a.t.localeCompare(b.t));
   let bal = 0; for (const r of rows) { bal = r2(bal + r.dr - r.cr); r.bal = bal; }
   const open = f.jobs.filter((j) => j.cl === cl && isOpen(j));
-  return { rows, dr: r2(rows.reduce((a, r) => a + r.dr, 0)), cr: r2(rows.reduce((a, r) => a + r.cr, 0)), bal, open, openValue: r2(open.reduce((a, j) => a + (jobQty(j) - dlvQty(j)) * j.price, 0)) };
+  return { rows, dr: r2(rows.reduce((a, r) => a + r.dr, 0)), cr: r2(rows.reduce((a, r) => a + r.cr, 0)), bal, open, openValue: r2(open.reduce((a, j) => a + leftQty(j) * j.price, 0)) };
 }
 
 // ------------------------------------------------------------------ commands
@@ -633,6 +637,8 @@ export type FacCmd =
   | { k: 'stage'; id: string; st: FacStage }
   | { k: 'prod'; id: string; f: 'cut' | 'sewn' | 'fin'; q: number }
   | { k: 'deliver'; id: string; grid: Record<string, number>; date?: string; note?: string }
+  /** a delivery corrected: its day, pieces, note */
+  | { k: 'dlvEdit'; id: string; dlv: string; date: string; grid: Record<string, number>; note?: string }
   /** a delivery entered by mistake: off the order and the client's account */
   | { k: 'dlvCancel'; id: string; dlv: string; reason: string }
   | { k: 'dlvLink'; id: string; dlv: string; fd: string }
@@ -693,6 +699,19 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
   const openJob = (id: string) => { const j = job(id); if (!isOpen(j)) fail(`${jobNo(j)} مقفول.`); return j; };
   /** the day something happened: today if not given, any past day, never a coming one */
   const pastDay = (d?: string) => { if (!d) return c.today; if (!isDay(d)) fail('التاريخ غلط.'); if (d > c.today) fail('التاريخ في المستقبل.'); return d; };
+  /** the order is done once every size of it was delivered, and open again when one is not */
+  const settle = (j: FacJob) => {
+    const all = j.dlv.length > 0 && !leftQty(j);
+    if (all && j.st !== 'done') { j.st = 'done'; log(j, 'اتسلّم الأمر بالكامل'); }
+    else if (!all && j.st === 'done') { j.st = 'ready'; log(j, 'الأمر اتفتح تاني: فيه كمية لسه ما اتسلمتش'); }
+  };
+  /** what a delivery took: whole pieces of the order's or the model's colours and sizes; may go over the order */
+  const dlvGrid = (j: FacJob, g: Record<string, number>) => {
+    const grid = cleanGrid(g); if (!jobQty({ grid })) fail('اكتب الكميات اللي اتسلّمت.');
+    const ax = jobAxes(j, f.models.find((m) => m.id === j.md));
+    for (const k of Object.keys(grid)) { const [cc, zz] = splitCell(k); if (!ax.colors.includes(cc) || !ax.sizes.includes(zz)) fail(`${cellAr(k)} مش في ألوان ومقاسات الموديل.`); }
+    return grid;
+  };
   const move = (mt: string, q: number, k: MoveKind, o: { jb?: string; note?: string; date?: string; cost?: number; lot?: string } = {}) => {
     const v: FacMove = { id: c.uid('v'), date: o.date && isDay(o.date) ? o.date : c.today, mt, q: r2(q), k, jb: o.jb ?? '', note: text(o.note, 200), by: c.actor, t: c.now };
     if (o.cost != null && o.cost > 0) v.cost = r2(o.cost);
@@ -909,13 +928,11 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
       if (cmd.note !== undefined && text(cmd.note) !== j.note) { j.note = text(cmd.note); log(j, 'اتعدلت الملاحظة'); }
       if (cmd.grid) {
         const g = cleanGrid(cmd.grid); if (!Object.keys(g).length) fail('الأمر لازم يبقى فيه قطع.');
-        // never under what the client already took, and a cell the floor worked on stays
-        const sent = dlvCells(j); const made = new Set((j.prod ?? []).flatMap((p) => Object.keys(p.grid)));
-        for (const [k, q] of Object.entries(sent)) if ((g[k] ?? 0) < q) fail(`${cellAr(k)}: اتورد منها ${q}، مينفعش الكمية تقل عنها.`);
+        // a cell the floor worked on stays (under what was delivered: the rest is extra pieces)
+        const made = new Set((j.prod ?? []).flatMap((p) => Object.keys(p.grid)));
         for (const k of made) if (!g[k]) fail(`${cellAr(k)}: اتسجل عليها إنتاج، مينفعش تتشال.`);
         const before = jobQty(j); j.grid = g; log(j, `اتعدلت الكميات: ${before} ← ${jobQty(j)} قطعة`);
-        const all = dlvQty(j) >= jobQty(j);
-        if (all && j.st !== 'done') { j.st = 'done'; log(j, 'اتسلّم الأمر بالكامل'); } else if (!all && j.st === 'done') { j.st = 'ready'; log(j, 'الأمر اتفتح تاني: فيه كمية لسه ما اتسلمتش'); }
+        settle(j);
       }
       return { state: f };
     }
@@ -958,13 +975,26 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
     }
     case 'deliver': {
       const j = job(cmd.id); if (j.arch || j.cx) fail(`${jobNo(j)} مقفول.`);
-      const rem = remainCells(j); const grid = cleanGrid(cmd.grid); const q = jobQty({ grid });
-      if (!q) fail('اكتب الكميات اللي اتسلّمت.');
-      for (const [k, v] of Object.entries(grid)) if (v > (rem[k] ?? 0)) fail(`الكمية في ${k.replace('|', ' · ')} أكبر من الباقي (${rem[k] ?? 0}).`);
+      const grid = dlvGrid(j, cmd.grid); const q = jobQty({ grid }); const over = extraQty(j);
       const d: FacDelivery = { id: c.uid('d'), date: pastDay(cmd.date), q, grid, by: c.actor, note: text(cmd.note, 200), t: c.now };
-      j.dlv.push(d); log(j, `تسليم للعميل: ${q} قطعة${d.date !== c.today ? ` بتاريخ ${d.date}` : ''}`);
-      if (dlvQty(j) >= jobQty(j)) { j.st = 'done'; log(j, 'اتسلّم الأمر بالكامل'); }
-      else if (stageIdx(j.st) < stageIdx('ready') && j.fin >= jobQty(j)) j.st = 'ready';
+      j.dlv.push(d); log(j, `تسليم للعميل: ${q} قطعة${d.date !== c.today ? ` بتاريخ ${d.date}` : ''}${extraQty(j) > over ? ` (منهم ${extraQty(j) - over} زيادة عن الأوردر)` : ''}`);
+      settle(j);
+      if (j.st !== 'done' && stageIdx(j.st) < stageIdx('ready') && j.fin >= jobQty(j)) j.st = 'ready';
+      return { state: f, id: d.id };
+    }
+    case 'dlvEdit': {
+      const j = job(cmd.id); if (j.arch || j.cx) fail(`${jobNo(j)} مقفول.`);
+      const d = j.dlv.find((x) => x.id === cmd.dlv) ?? fail('التسليم ده مش موجود.');
+      if (d.fd) fail('التسليم ده اتبعت للمخزن، مينفعش يتعدّل من هنا.');
+      if (!cmd.date) fail('اكتب تاريخ التوريد.');
+      const date = pastDay(cmd.date); const grid = dlvGrid(j, cmd.grid); const q = jobQty({ grid }); const note = text(cmd.note ?? d.note, 200);
+      const cells = (g: Record<string, number>) => Object.entries(g).map(([k, n]) => `${k.replace('|', ' ')}: ${n}`).sort().join('، ');
+      const was: string[] = [];
+      if (d.date !== date) was.push(`التاريخ ${d.date} ← ${date}`);
+      if (cells(d.grid) !== cells(grid)) was.push(`القطع ${d.q} (${cells(d.grid)}) ← ${q} (${cells(grid)})`);
+      if (d.note !== note) was.push('الملاحظة');
+      if (!was.length) return { state: f };
+      Object.assign(d, { date, grid, q, note }); log(j, `اتعدّل تسليم: ${was.join('، ')}`); settle(j);
       return { state: f, id: d.id };
     }
     case 'dlvCancel': {
@@ -973,7 +1003,7 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
       const cx = { date: c.today, by: c.actor, reason: text(cmd.reason, 200) };
       j.dlv = j.dlv.filter((x) => x !== d); j.dlvx = [...(j.dlvx ?? []), { ...d, cx }];
       log(j, `اتلغى تسليم ${d.q} قطعة بتاريخ ${d.date}${cx.reason ? `: ${cx.reason}` : ''}`);
-      if (j.st === 'done') { j.st = 'ready'; log(j, 'الأمر اتفتح تاني'); }
+      settle(j);
       return { state: f };
     }
     case 'dlvLink': {
