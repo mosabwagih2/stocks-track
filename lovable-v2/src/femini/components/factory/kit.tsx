@@ -2,7 +2,7 @@
  * Shared pieces of the factory pages (المصنع / MRP): the data, running a command, names, the stage pill, the colour × size
  * table. The rules themselves are in domain/factory.ts.
  */
-import { useCallback, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { BookOpen, ClipboardList, Gauge, Handshake, HardHat, Layers, Shirt, ShoppingCart, Users } from 'lucide-react';
 import { SNAP_KEY, useDerived, type Derived } from '@/femini/hooks/data';
 import { useQueryClient } from '@tanstack/react-query';
@@ -11,9 +11,15 @@ import { friendlyError } from '@/femini/data/errors';
 import { repo } from '@/femini/data';
 import { cn } from '@/femini/cn';
 import { Pill, th, td } from '@/femini/components/ui';
-import { emptyFac, facOf, FAC_STAGES, jobNo, stageIdx, type FacCmd, type FacJob, type FacModel, type FacStage, type FacState } from '@/femini/domain/factory';
+import { clientJobNo, dlvQty, emptyFac, facOf, FAC_STAGES, jobNo, stageIdx, type FacCmd, type FacJob, type FacModel, type FacStage, type FacState } from '@/femini/domain/factory';
 
-export const FAC_NAV = [
+/**
+ * Manufacturing is on hold («هوقف دلوقت التصنيع»): the factory shows only sales, materials, models and clients. The hidden pages
+ * and the order's production tabs, their code and their data all stay; false brings them back.
+ */
+export const MFG_PAUSED: boolean = true;
+const SHOWN = ['/factory/sales', '/factory/materials', '/factory/models', '/factory/clients'];
+const FAC_PAGES = [
   { to: '/factory', label: 'لوحة المصنع', icon: Gauge },
   { to: '/factory/jobs', label: 'أوامر الشغل', icon: ClipboardList },
   { to: '/factory/sales', label: 'المبيعات والمتابعة', icon: Handshake },
@@ -23,7 +29,9 @@ export const FAC_NAV = [
   { to: '/factory/materials', label: 'الخامات', icon: BookOpen },
   { to: '/factory/models', label: 'الموديلات', icon: Shirt },
   { to: '/factory/clients', label: 'العملاء والحسابات', icon: Users },
-] as const;
+];
+export const FAC_NAV = FAC_PAGES.filter((p) => !MFG_PAUSED || SHOWN.includes(p.to));
+export const FAC_HOME = MFG_PAUSED ? '/factory/sales' : '/factory';
 
 export function useFac(): { d: Derived | null; f: FacState; isLoading: boolean; error: unknown } {
   const { d, isLoading, error } = useDerived();
@@ -60,6 +68,13 @@ export function StagePill({ j }: { j: FacJob }) {
   return <Pill tone={STAGE_TONE[j.st]}>{FAC_STAGES[stageIdx(j.st)].label}</Pill>;
 }
 export const JobNo = ({ j }: { j: FacJob }) => <b className="num font-mono text-[13px]" dir="ltr">{jobNo(j)}</b>;
+/** «أوردر 3»: the order's number within its client's */
+export const ordLabel = (f: FacState, j: FacJob) => `${j.kind === 'sample' ? 'عينة' : 'أوردر'} ${clientJobNo(f, j)}`;
+/** where the order stands with the client: nothing delivered, part of it, all of it */
+export function DlvPill({ j }: { j: FacJob }) {
+  if (j.cx) return <Pill tone="crit">ملغي</Pill>;
+  return j.st === 'done' ? <Pill tone="good">اتورد كله</Pill> : dlvQty(j) ? <Pill tone="warn">اتورد جزء</Pill> : <Pill tone="info">لسه ما اتوردش</Pill>;
+}
 export const KIND_AR = { order: 'أوردر', sample: 'عينة' } as const;
 
 /** a progress bar: done of total */
@@ -71,13 +86,19 @@ export function Bar({ value, total, tone = 'accent', className }: { value: numbe
 
 /**
  * The colour × size table of a work order: editable (quantities typed per cell) or read-only, with the totals per colour, per
- * size and overall. `max` (read-only cells or limits) shows a «/ max» under each typed cell.
+ * size and overall. The marked cell of the grand total fills every cell with one number (up to its limit). `max` (read-only cells or limits) shows a «/ max» under each typed cell.
  */
 export function GridTable({ colors, sizes, value, onChange, max, empty = '' }: { colors: string[]; sizes: string[]; value: Record<string, number>; onChange?: (v: Record<string, number>) => void; max?: Record<string, number>; empty?: ReactNode }) {
+  const [every, setEvery] = useState('');
   const key = (c: string, z: string) => `${c}|${z}`;
   const rowSum = (c: string) => sizes.reduce((a, z) => a + (value[key(c, z)] ?? 0), 0);
   const colSum = (z: string) => colors.reduce((a, c) => a + (value[key(c, z)] ?? 0), 0);
   const all = colors.reduce((a, c) => a + rowSum(c), 0);
+  const fill = (raw: string) => {
+    setEvery(raw); const n = Math.max(0, Math.floor(+raw || 0)); const next: Record<string, number> = {};
+    for (const c of colors) for (const z of sizes) { const q = Math.min(n, max ? max[key(c, z)] ?? 0 : n); if (q) next[key(c, z)] = q; }
+    onChange?.(next);
+  };
   if (!colors.length || !sizes.length) return <p className="text-sm text-muted">{empty || 'الموديل مالوش ألوان أو مقاسات.'}</p>;
   return (
     <div className="overflow-x-auto rounded-xl border border-line">
@@ -95,7 +116,7 @@ export function GridTable({ colors, sizes, value, onChange, max, empty = '' }: {
                       <div className="grid justify-items-center gap-0.5">
                         <input type="number" min={0} inputMode="numeric" value={v || ''} placeholder="0" aria-label={`${c} ${z}`} disabled={lim === 0}
                           className={cn('w-16 text-center', lim !== undefined && v > lim && 'border-crit')}
-                          onChange={(e) => { const n = Math.max(0, Math.floor(+e.target.value || 0)); const next = { ...value }; if (n) next[k] = n; else delete next[k]; onChange(next); }} />
+                          onChange={(e) => { setEvery(''); const n = Math.max(0, Math.floor(+e.target.value || 0)); const next = { ...value }; if (n) next[k] = n; else delete next[k]; onChange(next); }} />
                         {lim !== undefined && <span className="num text-[11px] text-muted">من {lim}</span>}
                       </div>
                     ) : <span className={cn('num', !v && 'text-muted')}>{v || '·'}</span>}
@@ -108,7 +129,8 @@ export function GridTable({ colors, sizes, value, onChange, max, empty = '' }: {
           <tr className="bg-lav/60">
             <td className={cn(td, 'font-semibold')}>الإجمالي</td>
             {sizes.map((z) => <td key={z} className={cn(td, 'font-mono tabular-nums text-center font-semibold')}>{colSum(z)}</td>)}
-            <td className={cn(td, 'font-mono tabular-nums text-center font-bold text-accent')}>{all}</td>
+            <td className={cn(td, 'font-mono tabular-nums text-center font-bold text-accent')}>{all}
+              {onChange && <input type="number" min={0} inputMode="numeric" value={every} placeholder="للكل" title="الرقم ده يتكتب في كل الخانات" aria-label="رقم لكل الخانات" onChange={(e) => fill(e.target.value)} className="mx-auto mt-1 block w-20 !border-2 !border-accent !bg-accent-soft text-center font-bold" />}</td>
           </tr>
         </tbody>
       </table>
@@ -119,6 +141,7 @@ export function GridTable({ colors, sizes, value, onChange, max, empty = '' }: {
 /** a list typed as text, one per comma: «S, M, L» */
 export const splitList = (s: string) => [...new Set(s.split(/[,،\n]/).map((x) => x.trim()).filter(Boolean))];
 export const money = (n: number) => `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(n)} ج`;
-export const qtyFmt = (n: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(n);
+/** under 1 the small digits matter (0.0001 kg of thread a piece) */
+export const qtyFmt = (n: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: Math.abs(n) < 1 ? 6 : 2 }).format(n);
 /** minutes as «3 س 20 د» */
 export const minutesFmt = (m: number) => { const h = Math.floor(m / 60); const r = Math.round(m % 60); return h ? `${h} س${r ? ` ${r} د` : ''}` : `${r} د`; };

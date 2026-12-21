@@ -1,6 +1,6 @@
 import logo from '@/femini/assets/femini-logo.png';
 import { approvesReturns, canSwap, seesCollections, seesFactory, swapSide } from '@/femini/access';
-import { FAC_NAV } from '@/femini/components/factory/kit';
+import { FAC_HOME, FAC_NAV } from '@/femini/components/factory/kit';
 import { Notifications } from '@/femini/components/Notifications';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
@@ -152,7 +152,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         </div>
         {FAC_MENU.length > 0 && (
           <div role="tablist" aria-label="الجزء" className={`mb-3 grid grid-cols-2 gap-1 rounded-xl border border-line bg-surface p-1 ${mini ? 'md:grid-cols-1' : ''}`}>
-            {([[false, factoryOnly ? '/mfg' : '/', 'المخزن', Boxes], [true, '/factory', 'المصنع', Factory]] as const).map(([fac, to, label, Icon]) => (
+            {([[false, factoryOnly ? '/mfg' : '/', 'المخزن', Boxes], [true, FAC_HOME, 'المصنع', Factory]] as const).map(([fac, to, label, Icon]) => (
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               <Link key={label} to={to as any} role="tab" aria-selected={inFactory === fac} title={mini ? label : undefined}
                 className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[13px] font-semibold transition ${inFactory === fac ? 'bg-accent text-on-accent shadow-sm' : 'text-rail-mute hover:bg-lav hover:text-on-rail'}`}>

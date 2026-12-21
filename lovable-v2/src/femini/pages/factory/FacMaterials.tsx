@@ -11,6 +11,7 @@ import { Alert, Button, Empty, Field, Kpi, Pill, Seg, Sheet, TableWrap, td, th }
 import { cn, fmt } from '@/femini/cn';
 import { runsFactory, seesFactoryMoney } from '@/femini/access';
 import { issued, isOpen, jobLots, jobNo, leadOf, lotBalances, MAT_KIND_AR, matBalance, MOVE_KIND_AR, mrp, whereUsed, type FacMat, type FacState, type MatKind } from '@/femini/domain/factory';
+import { DecInput } from '@/femini/components/factory/fields';
 import { ImportSheet } from '@/femini/components/factory/facExcel';
 import type { Derived } from '@/femini/hooks/data';
 import { JobNo, modelLabel, money, qtyFmt, useFac, useFacRun } from '@/femini/components/factory/kit';
@@ -82,12 +83,12 @@ function MatSheet({ f, t, onClose }: { f: FacState; t: FacMat | null; onClose: (
       <fieldset disabled={ro} className="grid gap-3 sm:grid-cols-2">
         <Field label="الاسم" className="sm:col-span-2"><input value={name} onChange={(e) => setName(e.target.value)} placeholder="قطن ميلتون، ديربي، استك وسط، كبس…" /></Field>
         <Field label="النوع"><select value={kind} onChange={(e) => setKind(e.target.value as MatKind)}>{Object.entries(MAT_KIND_AR).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
-        <Field label="الوحدة"><input list="fac-units" value={unit} onChange={(e) => setUnit(e.target.value)} /><datalist id="fac-units">{['كيلو', 'متر', 'قطعة', 'لفة', 'كرتونة', 'كيس'].map((u) => <option key={u} value={u} />)}</datalist></Field>
-        {seesFactoryMoney() && <Field label="سعر الوحدة"><input type="number" min={0} step="any" value={cost} onChange={(e) => setCost(e.target.value)} /></Field>}
-        <Field label="حد التنبيه (أقل رصيد)"><input type="number" min={0} step="any" value={min} onChange={(e) => setMin(e.target.value)} /></Field>
-        <Field label="المورد">{f.sups.some((x) => !x.arch) ? <select value={supId} onChange={(e) => setSupId(e.target.value)}><option value="">{sup ? `${sup} (مكتوب باليد)` : 'من غير مورد'}</option>{f.sups.filter((x) => !x.arch || x.id === supId).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select> : <input value={sup} onChange={(e) => setSup(e.target.value)} placeholder="ضيف الموردين من صفحة المشتريات" />}</Field>
+        <Field label="الوحدة"><select value={unit} onChange={(e) => setUnit(e.target.value)}>{[...new Set(['كيلو', 'قطعة', ...(t?.unit ? [t.unit] : [])])].map((u) => <option key={u} value={u}>{u}</option>)}</select></Field>
+        {seesFactoryMoney() && <Field label="سعر الوحدة"><DecInput value={cost} onChange={setCost} /></Field>}
+        <Field label="حد التنبيه (أقل رصيد)"><DecInput value={min} onChange={setMin} /></Field>
+        <Field label="المورد">{f.sups.some((x) => !x.arch) ? <select value={supId} onChange={(e) => setSupId(e.target.value)}><option value="">{sup ? `${sup} (مكتوب باليد)` : 'من غير مورد'}</option>{f.sups.filter((x) => !x.arch || x.id === supId).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select> : <input value={sup} onChange={(e) => setSup(e.target.value)} placeholder="اسم المورد" />}</Field>
         <Field label={`مهلة التوريد بالأيام${supId && f.sups.find((x) => x.id === supId)?.lead ? ` (المورد ${f.sups.find((x) => x.id === supId)!.lead} يوم)` : ''}`}><input type="number" min={0} max={365} value={lead} onChange={(e) => setLead(e.target.value)} placeholder="من الطلب لحد ما توصل" /></Field>
-        {!t && <Field label="الرصيد الحالي (افتتاحي)"><input type="number" min={0} step="any" value={open} onChange={(e) => setOpen(e.target.value)} /></Field>}
+        {!t && <Field label="الرصيد الحالي (افتتاحي)"><DecInput value={open} onChange={setOpen} /></Field>}
         <Field label="ملاحظة" className="sm:col-span-2"><input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
       </fieldset>
       {t && used && (
@@ -119,8 +120,8 @@ function MoveSheet({ f, d, t, onClose }: { f: FacState; d: Derived; t: FacMat; o
           <div className="grid gap-3 rounded-xl border border-line p-3">
             <Seg value={k} onChange={setK} options={[['rcv', 'استلام من مورد'], ['ret', 'مرتجع من أمر'], ['adj', 'جرد']]} label="الحركة" />
             <div className="grid gap-3 sm:grid-cols-4">
-              <Field label={k === 'adj' ? `العدد الفعلي (${t.unit})` : `الكمية (${t.unit})`}><input type="number" min={0} step="any" value={q} onChange={(e) => setQ(e.target.value)} /></Field>
-              {k === 'rcv' && seesFactoryMoney() && <Field label="سعر الوحدة (لو اتغير)"><input type="number" min={0} step="any" value={cost} placeholder={String(t.cost)} onChange={(e) => setCost(e.target.value)} /></Field>}
+              <Field label={k === 'adj' ? `العدد الفعلي (${t.unit})` : `الكمية (${t.unit})`}><DecInput value={q} onChange={setQ} /></Field>
+              {k === 'rcv' && seesFactoryMoney() && <Field label="سعر الوحدة (لو اتغير)"><DecInput value={cost} placeholder={String(t.cost)} onChange={setCost} /></Field>}
               {k === 'ret' && <Field label="من أمر"><select value={jb} onChange={(e) => setJb(e.target.value)}>{jobs.map((j) => <option key={j.id} value={j.id}>{jobNo(j)} (اتصرف {qtyFmt(issued(f, j.id, t.id))})</option>)}</select></Field>}
               {k === 'rcv' && <Field label="رقم الدفعة / الصبغة"><input value={lot} onChange={(e) => setLot(e.target.value)} placeholder="اختياري" /></Field>}
               {k === 'ret' && jobLotList.length > 0 && <Field label="الدفعة"><select value={lot} onChange={(e) => setLot(e.target.value)}><option value="">من غير دفعة</option>{jobLotList.map((x) => <option key={x.lot} value={x.lot}>{x.lot} ({qtyFmt(x.q)})</option>)}</select></Field>}

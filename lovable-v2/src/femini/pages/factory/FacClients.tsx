@@ -10,11 +10,12 @@ import { ErrorBox } from '@/femini/components/shared';
 import { Alert, Button, Empty, Field, Kpi, Pill, Sheet, TableWrap, td, th } from '@/femini/components/ui';
 import { cn, fmt } from '@/femini/cn';
 import { runsFactory, seesFactoryMoney, takesPayments } from '@/femini/access';
-import { ACT_KIND_AR, aging, isOpen, jobQty, dlvQty, PAY_KIND_AR, qtNo, qtValue, QT_STATE_AR, statement, type FacClient, type FacState, type PayKind } from '@/femini/domain/factory';
+import { ACT_KIND_AR, aging, jobQty, dlvQty, PAY_KIND_AR, qtNo, qtValue, QT_STATE_AR, statement, type FacClient, type FacState, type PayKind } from '@/femini/domain/factory';
 import { ActForm, AgingBox, QT_TONE, QuoteForm, QuoteSheet } from '@/femini/components/factory/Sales';
+import { DecInput } from '@/femini/components/factory/fields';
 import type { Derived } from '@/femini/hooks/data';
 import { JobSheet } from '@/femini/components/factory/JobSheet';
-import { JobNo, modelLabel, modelOf, money, StagePill, useFac, useFacRun } from '@/femini/components/factory/kit';
+import { DlvPill, modelLabel, modelOf, money, ordLabel, useFac, useFacRun } from '@/femini/components/factory/kit';
 
 export default function FacClients() {
   const { d, f, isLoading, error } = useFac();
@@ -104,7 +105,7 @@ function ClientSheet({ f, d, c, onClose }: { f: FacState; d: Derived; c: FacClie
             {takesPayments() && (
               <div className="grid gap-3 rounded-xl border border-line p-3 sm:grid-cols-[1fr_1fr_1fr_2fr_auto]">
                 <Field label="النوع"><select value={kind} onChange={(e) => setKind(e.target.value as PayKind)}>{Object.entries(PAY_KIND_AR).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
-                <Field label="المبلغ"><input type="number" min={0} step="any" value={amt} onChange={(e) => setAmt(e.target.value)} /></Field>
+                <Field label="المبلغ"><DecInput value={amt} onChange={setAmt} /></Field>
                 <Field label="التاريخ"><input type="date" value={date} max={d.today} onChange={(e) => setDate(e.target.value)} /></Field>
                 <Field label="ملاحظة"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="كاش، تحويل، شيك…" /></Field>
                 <div className="flex items-end"><Button variant="primary" disabled={!(Number(amt) > 0)} onClick={() => void pay()}><Wallet className="size-4" /> سجّل</Button></div>
@@ -146,16 +147,16 @@ function ClientSheet({ f, d, c, onClose }: { f: FacState; d: Derived; c: FacClie
             </table>
           </TableWrap>
         </>}
-        <b className="text-sm">أوامر العميل</b>
-        {!jobs.length ? <Empty>مفيش أوامر.</Empty> : (
+        <b className="text-sm">أوردرات العميل</b>
+        {!jobs.length ? <Empty>مفيش أوردرات.</Empty> : (
           <TableWrap>
             <table className="w-full border-collapse text-sm">
-              <thead><tr><th className={th}>الأمر</th><th className={th}>الموديل</th><th className={th}>المرحلة</th><th className={th}>اتسلم</th><th className={th}>تسليم العميل</th></tr></thead>
+              <thead><tr><th className={th}>الأوردر</th><th className={th}>التاريخ</th><th className={th}>الموديل</th><th className={th}>الحالة</th><th className={th}>اتورد</th></tr></thead>
               <tbody>
                 {jobs.map((j) => (
                   <tr key={j.id} className="cursor-pointer hover:bg-lav/50" onClick={() => setJob(j.id)}>
-                    <td className={td}><JobNo j={j} /></td><td className={td}>{modelLabel(modelOf(f, j.md))}</td><td className={td}><StagePill j={j} /></td>
-                    <td className={cn(td, 'font-mono tabular-nums')}>{dlvQty(j)}/{jobQty(j)}</td><td className={cn(td, 'font-mono tabular-nums', isOpen(j) && j.due && j.due < d.today && 'text-crit')}>{j.due || '—'}</td>
+                    <td className={cn(td, 'font-semibold whitespace-nowrap')}>{ordLabel(f, j)}</td><td className={cn(td, 'font-mono tabular-nums')}>{j.date}</td><td className={td}>{modelLabel(modelOf(f, j.md))}</td><td className={td}><DlvPill j={j} /></td>
+                    <td className={cn(td, 'font-mono tabular-nums')}>{dlvQty(j)}/{jobQty(j)}</td>
                   </tr>
                 ))}
               </tbody>
