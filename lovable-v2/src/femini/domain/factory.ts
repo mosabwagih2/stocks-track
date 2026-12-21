@@ -52,6 +52,8 @@ export type MoveKind = 'rcv' | 'iss' | 'ret' | 'adj';
 export const MOVE_KIND_AR: Record<MoveKind, string> = { rcv: 'استلام', iss: 'صرف لأمر', ret: 'مرتجع من أمر', adj: 'جرد / تسوية' };
 export interface FacMove { id: string; date: string; mt: string; q: number; k: MoveKind; jb: string; note: string; by: string; t: string; cost?: number; /** a receipt against a purchase order (FacPo.id) */ po?: string; /** the fabric's lot (dye lot) it came in or was issued from */ lot?: string }
 export interface FacDelivery { id: string; date: string; q: number; grid: Record<string, number>; by: string; note: string; t: string; /** the warehouse's factory delivery made from it */ fd?: string }
+/** a delivery entered by mistake: taken off the order and the client's account, kept on the order with who and why */
+export interface FacDlvCx extends FacDelivery { cx: { date: string; by: string; reason: string } }
 export interface FacLog { t: string; by: string; m: string }
 export interface FacJob {
   id: string; no: number; cl: string; md: string; kind: 'order' | 'sample'; date: string; due: string; price: number;
@@ -71,6 +73,8 @@ export interface FacJob {
   appr?: { ok: boolean; date: string; by: string; note: string };
   /** quality checks on it */
   qc?: FacQc[];
+  /** its cancelled deliveries */
+  dlvx?: FacDlvCx[];
 }
 /** one production entry: what a step turned out on a day, per colour × size (negative = a correction) */
 export type ProdStep = 'cut' | 'sew' | 'fin';
@@ -129,10 +133,14 @@ export const facSettings = (f: FacState): FacSettings => ({ ...FAC_ST_DEFAULT, .
 // ------------------------------------------------------------------ small helpers
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
+/** a quantity of a material in one piece: may be tiny (0.0001 kg of thread) */
+const r6 = (n: number) => Math.round(n * 1e6) / 1e6;
 const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 export const cellKey = (color: string, size: string) => `${color}|${size}`;
 export const splitCell = (k: string): [string, string] => { const i = k.lastIndexOf('|'); return [k.slice(0, i), k.slice(i + 1)]; };
 export const jobNo = (j: Pick<FacJob, 'no'>) => `ش-${String(j.no).padStart(4, '0')}`;
+/** the order's number within its client's orders (1, 2, 3 … in the order they were entered; a cancelled one keeps its number) */
+export const clientJobNo = (f: Pick<FacState, 'jobs'>, j: Pick<FacJob, 'cl' | 'no'>) => f.jobs.reduce((a, x) => a + (x.cl === j.cl && x.no <= j.no ? 1 : 0), 0);
 export const jobQty = (j: Pick<FacJob, 'grid'>) => Object.values(j.grid).reduce((a, q) => a + q, 0);
 export const dlvQty = (j: Pick<FacJob, 'dlv'>) => j.dlv.reduce((a, d) => a + d.q, 0);
 export const isOpen = (j: FacJob) => !j.arch && !j.cx && j.st !== 'done';
@@ -239,7 +247,7 @@ export interface StatementRow { date: string; t: string; desc: string; dr: numbe
 export function statement(f: FacState, cl: string) {
   const modelName = (id: string) => { const m = f.models.find((x) => x.id === id); return m ? `${m.code ? `${m.code} · ` : ''}${m.name}` : ''; };
   const rows: StatementRow[] = [];
-  for (const j of f.jobs) if (j.cl === cl && !j.arch) for (const d of j.dlv) rows.push({ date: d.date, t: d.t, desc: `تسليم ${jobNo(j)} · ${modelName(j.md)} · ${d.q} قطعة × ${j.price}`, dr: r2(d.q * j.price), cr: 0, bal: 0, job: j.id });
+  for (const j of f.jobs) if (j.cl === cl && !j.arch) for (const d of j.dlv) rows.push({ date: d.date, t: d.t, desc: `تسليم أوردر ${clientJobNo(f, j)} (${jobNo(j)}) · ${modelName(j.md)} · ${d.q} قطعة × ${j.price}`, dr: r2(d.q * j.price), cr: 0, bal: 0, job: j.id });
   for (const p of f.pays) if (p.cl === cl && !p.arch) rows.push({ date: p.date, t: p.t, desc: PAY_KIND_AR[p.k] + (p.note ? ` · ${p.note}` : ''), dr: p.k === 'open' ? p.amt : 0, cr: p.k === 'open' ? 0 : p.amt, bal: 0, pay: p.id });
   rows.sort((a, b) => a.date.localeCompare(b.date) || a.t.localeCompare(b.t));
   let bal = 0; for (const r of rows) { bal = r2(bal + r.dr - r.cr); r.bal = bal; }
@@ -618,13 +626,15 @@ export type FacCmd =
   | { k: 'matImport'; rows: { name: string; kind?: string; unit: string; cost?: number; min?: number; lead?: number; open?: number }[] }
   /** models from a sheet (name, code, sizes, colours, price): new, or the one with that code updated */
   | { k: 'modelImport'; rows: { code: string; name: string; sizes: string[]; colors: string[]; price?: number }[] }
-  | { k: 'job'; row: Pick<FacJob, 'cl' | 'md' | 'kind' | 'due' | 'grid'> & { price?: number; note?: string; mfg?: string; from?: string } }
+  | { k: 'job'; row: Pick<FacJob, 'cl' | 'md' | 'kind' | 'due' | 'grid'> & { /** the order's day, today if not given: may be an old one */ date?: string; price?: number; note?: string; mfg?: string; from?: string } }
   /** what a step turned out on a day, colour × size (a negative cell corrects an earlier entry) */
   | { k: 'output'; id: string; s: ProdStep; grid: Record<string, number>; date?: string; note?: string }
-  | { k: 'jobEdit'; id: string; due?: string; price?: number; note?: string; grid?: Record<string, number> }
+  | { k: 'jobEdit'; id: string; date?: string; due?: string; price?: number; note?: string; grid?: Record<string, number> }
   | { k: 'stage'; id: string; st: FacStage }
   | { k: 'prod'; id: string; f: 'cut' | 'sewn' | 'fin'; q: number }
   | { k: 'deliver'; id: string; grid: Record<string, number>; date?: string; note?: string }
+  /** a delivery entered by mistake: off the order and the client's account */
+  | { k: 'dlvCancel'; id: string; dlv: string; reason: string }
   | { k: 'dlvLink'; id: string; dlv: string; fd: string }
   | { k: 'cancel'; id: string; reason: string }
   | { k: 'pay'; cl: string; amt: number; kind: PayKind; date?: string; note?: string }
@@ -641,7 +651,7 @@ export type FacCmd =
   | { k: 'quote'; row: { id?: string; cl: string; valid?: string; note?: string; lines: { md: string; q: number; price: number; note?: string }[] } }
   | { k: 'quoteState'; id: string; st: 'sent' | 'lost'; why?: string }
   /** the client took it: a work order for each line given its colours × sizes */
-  | { k: 'quoteWin'; id: string; due?: string; grids: Record<number, Record<string, number>> }
+  | { k: 'quoteWin'; id: string; date?: string; due?: string; grids: Record<number, Record<string, number>> }
   /** what the client said of a sample */
   | { k: 'sample'; id: string; ok: boolean; note?: string }
   | { k: 'act'; row: { cl: string; k: ActKind; note: string; date?: string; next?: string } }
@@ -681,6 +691,8 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
   const log = (j: FacJob, m: string) => j.log.push({ t: c.now, by: c.actor, m });
   const job = (id: string) => f.jobs.find((x) => x.id === id) ?? fail('أمر الشغل ده مش موجود.');
   const openJob = (id: string) => { const j = job(id); if (!isOpen(j)) fail(`${jobNo(j)} مقفول.`); return j; };
+  /** the day something happened: today if not given, any past day, never a coming one */
+  const pastDay = (d?: string) => { if (!d) return c.today; if (!isDay(d)) fail('التاريخ غلط.'); if (d > c.today) fail('التاريخ في المستقبل.'); return d; };
   const move = (mt: string, q: number, k: MoveKind, o: { jb?: string; note?: string; date?: string; cost?: number; lot?: string } = {}) => {
     const v: FacMove = { id: c.uid('v'), date: o.date && isDay(o.date) ? o.date : c.today, mt, q: r2(q), k, jb: o.jb ?? '', note: text(o.note, 200), by: c.actor, t: c.now };
     if (o.cost != null && o.cost > 0) v.cost = r2(o.cost);
@@ -692,9 +704,10 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
     const m = f.models.find((x) => x.id === r.md && !x.arch) ?? fail('اختار الموديل.');
     const grid = cleanGrid(r.grid); if (!Object.keys(grid).length) fail('اكتب الكميات.');
     if (r.due && !isDay(r.due)) fail('تاريخ التسليم غلط.');
+    const date = pastDay(r.date);
     const no = Math.max(0, ...f.jobs.map((x) => x.no)) + 1;
     for (const k of Object.keys(grid)) { const [cc, zz] = splitCell(k); if (!m.colors.includes(cc) || !m.sizes.includes(zz)) fail(`${cellAr(k)} مش في ألوان ومقاسات الموديل.`); }
-    const j: FacJob = { id: c.uid('j'), no, cl: cl.id, md: m.id, kind: r.kind === 'sample' ? 'sample' : 'order', date: c.today, due: r.due ?? '', price: r2(Math.max(0, num(r.price ?? m.price))), grid, st: m.pat ? 'pattern' : 'new', cut: 0, sewn: 0, fin: 0, dlv: [], log: [], note: text(r.note), cx: null, arch: false, prod: [] };
+    const j: FacJob = { id: c.uid('j'), no, cl: cl.id, md: m.id, kind: r.kind === 'sample' ? 'sample' : 'order', date, due: r.due ?? '', price: r2(Math.max(0, num(r.price ?? m.price))), grid, st: m.pat ? 'pattern' : 'new', cut: 0, sewn: 0, fin: 0, dlv: [], log: [], note: text(r.note), cx: null, arch: false, prod: [] };
     if (r.mfg) { if (!/^MFG-\d{4}-\d{2}-\d{2}$/.test(r.mfg)) fail('أوردر التصنيع غلط.'); if (!cl.own) fail('أوردر المخزن بيتعمل على عميل المخزن.'); j.mfg = r.mfg; }
     if (qt) j.qt = qt;
     if (r.from) {
@@ -703,7 +716,7 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
       if (sm.appr && !sm.appr.ok) fail('العميل رفض العينة دي.');
       j.from = sm.id; log(sm, `اتفتح منها أمر إنتاج ${jobNo(j)}`);
     }
-    log(j, `اتفتح الأمر: ${jobQty(j)} قطعة${j.due ? `، التسليم ${j.due}` : ''}${j.mfg ? ` (من ${j.mfg})` : ''}${j.from ? ` (من العينة ${jobNo(f.jobs.find((x) => x.id === j.from)!)})` : ''}`);
+    log(j, `اتفتح الأمر: ${jobQty(j)} قطعة${j.date !== c.today ? `، بتاريخ ${j.date}` : ''}${j.due ? `، التسليم ${j.due}` : ''}${j.mfg ? ` (من ${j.mfg})` : ''}${j.from ? ` (من العينة ${jobNo(f.jobs.find((x) => x.id === j.from)!)})` : ''}`);
     f.jobs.push(j); return { state: f, id: j.id };
   };
   switch (cmd.k) {
@@ -728,7 +741,7 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
       if (code && f.models.some((m) => !m.arch && m.id !== r.id && m.code.toLowerCase() === code.toLowerCase())) fail('الكود ده مستخدم لموديل تاني.');
       const sizes = [...new Set((r.sizes ?? []).map((s) => text(s, 20)).filter(Boolean))]; const colors = [...new Set((r.colors ?? []).map((s) => text(s, 40)).filter(Boolean))];
       if (!sizes.length || !colors.length) fail('اكتب المقاسات والألوان.');
-      const bom = (r.bom ?? []).filter((b) => b.mt && num(b.q) > 0).map((b) => ({ mt: b.mt, q: r2(num(b.q)), w: r2(Math.max(0, num(b.w))) }));
+      const bom = (r.bom ?? []).filter((b) => b.mt && num(b.q) > 0).map((b) => ({ mt: b.mt, q: r6(num(b.q)), w: r2(Math.max(0, num(b.w))) }));
       if (bom.some((b) => !f.mats.some((t) => t.id === b.mt))) fail('في خامة مش موجودة.');
       const ops = (r.ops ?? []).filter((o) => text(o.n) || num(o.sec) > 0).map((o) => ({ n: text(o.n, 80), sec: r2(Math.max(0, num(o.sec))), rate: r2(Math.max(0, num(o.rate))) }));
       const x = r.id ? f.models.find((m) => m.id === r.id) ?? fail('الموديل ده مش موجود.') : null;
@@ -862,7 +875,7 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
       const ids: string[] = [];
       q.lines.forEach((l, i) => {
         const g = cmd.grids?.[i]; if (!g || !Object.values(g).some((n) => num(n) > 0)) return;
-        ids.push(mkJob({ cl: q.cl, md: l.md, kind: 'order', due: cmd.due ?? '', grid: g, price: l.price, note: [`من عرض السعر ${qtNo(q)}`, l.note].filter(Boolean).join(' · ') }, q.id).id!);
+        ids.push(mkJob({ cl: q.cl, md: l.md, kind: 'order', date: cmd.date, due: cmd.due ?? '', grid: g, price: l.price, note: [`من عرض السعر ${qtNo(q)}`, l.note].filter(Boolean).join(' · ') }, q.id).id!);
       });
       if (!ids.length) fail('اكتب كميات لون × مقاس لموديل واحد على الأقل.');
       q.st = 'won'; q.jobs = ids; q.log.push({ t: c.now, by: c.actor, m: `العميل وافق: اتفتح ${ids.length} أمر شغل (${ids.map((id) => jobNo(f.jobs.find((j) => j.id === id)!)).join('، ')})` });
@@ -888,14 +901,21 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
       const a = f.acts.find((x) => x.id === cmd.id) ?? fail('المتابعة دي مش موجودة.'); a.done = true; return { state: f };
     }
     case 'jobEdit': {
-      const j = openJob(cmd.id);
+      // a delivered order can still be corrected (its price, date, quantities); a cancelled one cannot
+      const j = job(cmd.id); if (j.cx || j.arch) fail(`${jobNo(j)} مقفول.`);
+      if (cmd.date !== undefined && cmd.date !== j.date) { if (!cmd.date) fail('اكتب تاريخ الأوردر.'); const d = pastDay(cmd.date); log(j, `تاريخ الأوردر: ${j.date} ← ${d}`); j.date = d; }
       if (cmd.due !== undefined && cmd.due !== j.due) { if (cmd.due && !isDay(cmd.due)) fail('تاريخ التسليم غلط.'); log(j, `تاريخ التسليم: ${cmd.due || '—'}`); j.due = cmd.due; }
       if (cmd.price !== undefined && r2(num(cmd.price)) !== j.price) { if (num(cmd.price) < 0) fail('السعر غلط.'); j.price = r2(num(cmd.price)); log(j, `سعر القطعة: ${j.price}`); }
       if (cmd.note !== undefined && text(cmd.note) !== j.note) { j.note = text(cmd.note); log(j, 'اتعدلت الملاحظة'); }
       if (cmd.grid) {
-        if (stageIdx(j.st) >= stageIdx('cut') || j.dlv.length) fail('الكميات بتتعدّل قبل القص بس.');
         const g = cleanGrid(cmd.grid); if (!Object.keys(g).length) fail('الأمر لازم يبقى فيه قطع.');
-        j.grid = g; log(j, `اتعدلت الكميات: ${jobQty(j)} قطعة`);
+        // never under what the client already took, and a cell the floor worked on stays
+        const sent = dlvCells(j); const made = new Set((j.prod ?? []).flatMap((p) => Object.keys(p.grid)));
+        for (const [k, q] of Object.entries(sent)) if ((g[k] ?? 0) < q) fail(`${cellAr(k)}: اتورد منها ${q}، مينفعش الكمية تقل عنها.`);
+        for (const k of made) if (!g[k]) fail(`${cellAr(k)}: اتسجل عليها إنتاج، مينفعش تتشال.`);
+        const before = jobQty(j); j.grid = g; log(j, `اتعدلت الكميات: ${before} ← ${jobQty(j)} قطعة`);
+        const all = dlvQty(j) >= jobQty(j);
+        if (all && j.st !== 'done') { j.st = 'done'; log(j, 'اتسلّم الأمر بالكامل'); } else if (!all && j.st === 'done') { j.st = 'ready'; log(j, 'الأمر اتفتح تاني: فيه كمية لسه ما اتسلمتش'); }
       }
       return { state: f };
     }
@@ -941,11 +961,20 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
       const rem = remainCells(j); const grid = cleanGrid(cmd.grid); const q = jobQty({ grid });
       if (!q) fail('اكتب الكميات اللي اتسلّمت.');
       for (const [k, v] of Object.entries(grid)) if (v > (rem[k] ?? 0)) fail(`الكمية في ${k.replace('|', ' · ')} أكبر من الباقي (${rem[k] ?? 0}).`);
-      const d: FacDelivery = { id: c.uid('d'), date: cmd.date && isDay(cmd.date) ? cmd.date : c.today, q, grid, by: c.actor, note: text(cmd.note, 200), t: c.now };
-      j.dlv.push(d); log(j, `تسليم للعميل: ${q} قطعة`);
+      const d: FacDelivery = { id: c.uid('d'), date: pastDay(cmd.date), q, grid, by: c.actor, note: text(cmd.note, 200), t: c.now };
+      j.dlv.push(d); log(j, `تسليم للعميل: ${q} قطعة${d.date !== c.today ? ` بتاريخ ${d.date}` : ''}`);
       if (dlvQty(j) >= jobQty(j)) { j.st = 'done'; log(j, 'اتسلّم الأمر بالكامل'); }
       else if (stageIdx(j.st) < stageIdx('ready') && j.fin >= jobQty(j)) j.st = 'ready';
       return { state: f, id: d.id };
+    }
+    case 'dlvCancel': {
+      const j = job(cmd.id); const d = j.dlv.find((x) => x.id === cmd.dlv) ?? fail('التسليم ده مش موجود.');
+      if (d.fd) fail('التسليم ده اتبعت للمخزن، مينفعش يتلغي من هنا.');
+      const cx = { date: c.today, by: c.actor, reason: text(cmd.reason, 200) };
+      j.dlv = j.dlv.filter((x) => x !== d); j.dlvx = [...(j.dlvx ?? []), { ...d, cx }];
+      log(j, `اتلغى تسليم ${d.q} قطعة بتاريخ ${d.date}${cx.reason ? `: ${cx.reason}` : ''}`);
+      if (j.st === 'done') { j.st = 'ready'; log(j, 'الأمر اتفتح تاني'); }
+      return { state: f };
     }
     case 'dlvLink': {
       const j = job(cmd.id); const d = j.dlv.find((x) => x.id === cmd.dlv) ?? fail('التسليم ده مش موجود.');
@@ -953,7 +982,7 @@ export function applyFac(state: FacState, cmd: FacCmd, c: FacCtx): FacResult {
       d.fd = cmd.fd; log(j, `اتبعت للمخزن كتوريد مصنع (${cmd.fd})`); return { state: f };
     }
     case 'cancel': {
-      const j = openJob(cmd.id); if (j.dlv.length) fail('الأمر ده اتسلّم منه قطع، مينفعش يتلغي.');
+      const j = job(cmd.id); if (j.cx || j.arch) fail(`${jobNo(j)} مقفول.`); if (j.dlv.length) fail('الأوردر ده اتورد منه قطع، مينفعش يتلغي. الغي التوريدات اللي عليه الأول.');
       j.cx = { date: c.today, by: c.actor, reason: text(cmd.reason, 200) }; log(j, `اتلغى الأمر${j.cx.reason ? `: ${j.cx.reason}` : ''}`);
       return { state: f };
     }

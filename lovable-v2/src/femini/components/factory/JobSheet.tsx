@@ -13,40 +13,41 @@ import { seesFactoryMoney, runsFactory } from '@/femini/access';
 import { can } from '@/femini/data/cpanel/ops';
 import { serverEdition } from '@/femini/data';
 import { jobLots, lotBalances, readiness, READY_AR, DEFECTS, opDone, qcOpen, aging, credit, qtNo, dlvCells, dlvQty, FAC_STAGES, jobAxes, jobCost, jobNeeds, jobNo, jobQty, matBalance, PROD_STEPS, remainCells, splitCell, stageIdx, stepCells, stepRoom, type FacJob, type FacStage, type FacState, type ProdStep } from '@/femini/domain/factory';
+import { DecInput } from './fields';
 import { printJob } from './print';
 import type { Derived } from '@/femini/hooks/data';
-import { Bar, clientName, GridTable, JobNo, KIND_AR, matOf, modelLabel, modelOf, money, qtyFmt, StagePill, useFacRun } from './kit';
+import { Bar, clientName, DlvPill, GridTable, JobNo, KIND_AR, MFG_PAUSED, ordLabel, matOf, modelLabel, modelOf, money, qtyFmt, StagePill, useFacRun } from './kit';
 
 type Tab = 'work' | 'prod' | 'qc' | 'mats' | 'cost' | 'dlv' | 'log';
 
-export function JobSheet({ f, d, id, onClose }: { f: FacState; d: Derived; id: string; onClose: () => void }) {
+export function JobSheet({ f, d, id, tab: tab0, onClose }: { f: FacState; d: Derived; id: string; /** the tab to open on */ tab?: Tab; onClose: () => void }) {
   const j = f.jobs.find((x) => x.id === id);
-  const [tab, setTab] = useState<Tab>('prod');
+  const [tab, setTab] = useState<Tab>(tab0 ?? (MFG_PAUSED ? 'dlv' : 'prod'));
   if (!j) return null;
-  const m = modelOf(f, j.md); const total = jobQty(j); const open = !j.cx && !j.arch && j.st !== 'done'; const edit = open && runsFactory();
+  const m = modelOf(f, j.md); const total = jobQty(j); const open = !j.cx && !j.arch && j.st !== 'done'; const edit = open && runsFactory(); const fix = !j.cx && !j.arch && runsFactory();
   return (
-    <Sheet wide onClose={onClose} title={<span className="flex flex-wrap items-center gap-2"><JobNo j={j} /> {modelLabel(m)} <StagePill j={j} /></span>}>
+    <Sheet wide onClose={onClose} title={<span className="flex flex-wrap items-center gap-2">{ordLabel(f, j)} · {clientName(f, j.cl)} {MFG_PAUSED ? <DlvPill j={j} /> : <StagePill j={j} />}</span>}>
       <div className="grid gap-4">
         <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-          <Info label="العميل" value={clientName(f, j.cl)} />
-          <Info label="النوع" value={KIND_AR[j.kind]} />
+          <Info label="الموديل" value={modelLabel(m)} />
+          <Info label="النوع" value={<>{KIND_AR[j.kind]} <JobNo j={j} /></>} />
           <Info label="الكمية" value={<span className="num">{total} قطعة</span>} />
-          <Info label="تسليم العميل" value={<span className={cn('num', j.due && j.due < d.today && open && 'text-crit')}>{j.due || '—'}</span>} />
+          <Info label="تاريخ الأوردر" value={<span className="num">{j.date}</span>} />
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" onClick={() => printJob(f, j, 'card')}><Printer className="size-4" /> كارت الشغل</Button>
-          <Button size="sm" onClick={() => printJob(f, j, 'cut')}><Printer className="size-4" /> تذكرة القص</Button>
+          {!MFG_PAUSED && <><Button size="sm" onClick={() => printJob(f, j, 'card')}><Printer className="size-4" /> كارت الشغل</Button>
+          <Button size="sm" onClick={() => printJob(f, j, 'cut')}><Printer className="size-4" /> تذكرة القص</Button></>}
           {j.mfg && <Pill tone="info">من أوردر المخزن {j.mfg.slice(4)}</Pill>}
           {j.qt && (() => { const q = f.qts.find((x) => x.id === j.qt); return q ? <Pill tone="info">من عرض السعر {qtNo(q)}</Pill> : null; })()}
           {j.from && (() => { const sm = f.jobs.find((x) => x.id === j.from); return sm ? <Pill tone="info">من العينة {jobNo(sm)}</Pill> : null; })()}
         </div>
         {j.kind === 'sample' && !j.cx && <SampleBox f={f} d={d} j={j} />}
         {j.cx && <Alert tone="crit">اتلغى يوم {j.cx.date} ({j.cx.by}){j.cx.reason ? `: ${j.cx.reason}` : ''}</Alert>}
-        <Stepper j={j} edit={edit} />
-        <Tabs value={tab} onChange={setTab} tabs={[['prod', 'الإنتاج'], ['qc', `الجودة والعمليات${qcOpen(j) ? ` (${qcOpen(j)})` : ''}`], ['work', 'الأمر'], ['mats', 'الخامات'], ...(seesFactoryMoney() ? [['cost', 'التكلفة الفعلية'] as [Tab, string]] : []), ['dlv', `التسليم (${dlvQty(j)}/${total})`], ['log', 'السجل']]} />
+        {!MFG_PAUSED && <Stepper j={j} edit={edit} />}
+        <Tabs value={tab} onChange={setTab} tabs={MFG_PAUSED ? [['dlv', `التوريدات (${dlvQty(j)}/${total})`], ['work', 'تفاصيل الأوردر'], ['mats', 'الخامات'], ['log', 'السجل']] : [['prod', 'الإنتاج'], ['qc', `الجودة والعمليات${qcOpen(j) ? ` (${qcOpen(j)})` : ''}`], ['work', 'الأمر'], ['mats', 'الخامات'], ...(seesFactoryMoney() ? [['cost', 'التكلفة الفعلية'] as [Tab, string]] : []), ['dlv', `التسليم (${dlvQty(j)}/${total})`], ['log', 'السجل']]} />
         {tab === 'prod' && <ProdTab f={f} d={d} j={j} edit={edit} />}
         {tab === 'qc' && <QcTab f={f} d={d} j={j} />}
-        {tab === 'work' && <WorkTab f={f} j={j} edit={edit} />}
+        {tab === 'work' && <WorkTab f={f} d={d} j={j} edit={fix} />}
         {tab === 'mats' && <MatsTab f={f} d={d} j={j} edit={edit} />}
         {tab === 'cost' && seesFactoryMoney() && <CostTab f={f} j={j} />}
         {tab === 'dlv' && <DlvTab f={f} d={d} j={j} />}
@@ -85,26 +86,34 @@ function Stepper({ j, edit }: { j: FacJob; edit: boolean }) {
   );
 }
 
-function WorkTab({ f, j, edit }: { f: FacState; j: FacJob; edit: boolean }) {
+/** cancels an order after asking why; one with deliveries says to cancel them first */
+export function cancelJob(f: FacState, j: FacJob, run: ReturnType<typeof useFacRun>) {
+  const name = `${ordLabel(f, j)} (${clientName(f, j.cl)})`;
+  if (j.dlv.length) { alert(`${name} اتورد منه ${dlvQty(j)} قطعة. افتح الأوردر والغي التوريدات اللي عليه الأول.`); return; }
+  const r = prompt(`سبب إلغاء ${name}؟`); if (r !== null) void run({ k: 'cancel', id: j.id, reason: r }, `اتلغى ${name}`);
+}
+
+function WorkTab({ f, d, j, edit }: { f: FacState; d: Derived; j: FacJob; edit: boolean }) {
   const run = useFacRun(); const m = modelOf(f, j.md);
   const { colors, sizes } = jobAxes(j, m);
-  const [due, setDue] = useState(j.due); const [price, setPrice] = useState(String(j.price)); const [note, setNote] = useState(j.note);
+  const [date, setDate] = useState(j.date); const [price, setPrice] = useState(String(j.price)); const [note, setNote] = useState(j.note);
   const [grid, setGrid] = useState<Record<string, number> | null>(null);
-  const changed = due !== j.due || note !== j.note || (seesFactoryMoney() && Number(price) !== j.price);
+  const changed = date !== j.date || note !== j.note || (seesFactoryMoney() && Number(price) !== j.price);
   return (
     <div className="grid gap-4">
       <div className="grid gap-2">
-        <div className="flex items-center gap-2"><b className="text-sm">الكميات (لون × مقاس)</b>{edit && stageIdx(j.st) < stageIdx('cut') && !j.dlv.length && (grid ? <><Button size="sm" variant="primary" className="ms-auto" onClick={async () => { if (await run({ k: 'jobEdit', id: j.id, grid }, 'اتعدلت الكميات')) setGrid(null); }}>احفظ الكميات</Button><Button size="sm" variant="ghost" onClick={() => setGrid(null)}>إلغاء</Button></> : <Button size="sm" variant="ghost" className="ms-auto" onClick={() => setGrid({ ...j.grid })}>عدّل الكميات</Button>)}</div>
+        <div className="flex items-center gap-2"><b className="text-sm">الكميات (لون × مقاس)</b>{edit && (grid ? <><Button size="sm" variant="primary" className="ms-auto" onClick={async () => { if (await run({ k: 'jobEdit', id: j.id, grid }, 'اتعدلت الكميات')) setGrid(null); }}>احفظ الكميات</Button><Button size="sm" variant="ghost" onClick={() => setGrid(null)}>إلغاء</Button></> : <Button size="sm" variant="ghost" className="ms-auto" onClick={() => setGrid({ ...j.grid })}>عدّل الكميات</Button>)}</div>
         <GridTable colors={colors} sizes={sizes} value={grid ?? j.grid} onChange={grid ? setGrid : undefined} />
+        {grid && j.dlv.length > 0 && <p className="text-xs text-muted">الكمية مينفعش تقل عن اللي اتورد منها.</p>}
       </div>
       {edit && (
         <div className="grid gap-3 rounded-xl border border-line p-3 sm:grid-cols-3">
-          <Field label="تاريخ تسليم العميل"><input type="date" value={due} onChange={(e) => setDue(e.target.value)} /></Field>
-          {seesFactoryMoney() && <Field label="سعر القطعة للعميل"><input type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} /></Field>}
+          <Field label="تاريخ الأوردر"><input type="date" value={date} max={d.today} onChange={(e) => setDate(e.target.value)} /></Field>
+          {seesFactoryMoney() && <Field label="سعر القطعة للعميل"><DecInput value={price} onChange={setPrice} /></Field>}
           <Field label="ملاحظة" className={seesFactoryMoney() ? '' : 'sm:col-span-2'}><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="ملاحظات للصالة…" /></Field>
           <div className="flex flex-wrap gap-2 sm:col-span-3">
-            <Button variant="primary" disabled={!changed} onClick={() => void run({ k: 'jobEdit', id: j.id, due, note, ...(seesFactoryMoney() ? { price: Number(price) } : {}) }, 'اتحفظ الأمر')}>احفظ</Button>
-            {!j.dlv.length && <Button variant="danger" className="ms-auto" onClick={() => { const r = prompt(`سبب إلغاء ${jobNo(j)}؟`); if (r !== null) void run({ k: 'cancel', id: j.id, reason: r }, `اتلغى ${jobNo(j)}`); }}><Ban className="size-4" /> إلغاء الأمر</Button>}
+            <Button variant="primary" disabled={!changed} onClick={() => void run({ k: 'jobEdit', id: j.id, date, note, ...(seesFactoryMoney() ? { price: Number(price) } : {}) }, 'اتحفظ الأمر')}>احفظ</Button>
+            <Button variant="danger" className="ms-auto" onClick={() => cancelJob(f, j, run)}><Ban className="size-4" /> إلغاء الأوردر</Button>
           </div>
         </div>
       )}
@@ -241,7 +250,7 @@ function MatsTab({ f, d, j, edit }: { f: FacState; d: Derived; j: FacJob; edit: 
   if (!needs.length) return <Alert>الموديل مالوش خامات متسجلة. اكتب خامات القطعة الواحدة في صفحة الموديلات وهي تتحسب هنا لوحدها.</Alert>;
   return (
     <div className="grid gap-3">
-      {rd && rd.st !== 'none' && (
+      {!MFG_PAUSED && rd && rd.st !== 'none' && (
         <Alert tone={rd.st === 'ready' ? 'good' : rd.st === 'part' ? 'warn' : 'crit'}>
           <b>{READY_AR[rd.st]}</b> · الصالة هتوصله يوم <span className="num">{rd.need}</span>.
           {rd.lines.filter((l) => l.short > 0).map((l) => { const t = matOf(f, l.mt); return <span key={l.mt} className="block text-xs">{t?.name}: ناقص {qtyFmt(l.short)} {t?.unit}{l.coming > 0 ? ` (جاي منها ${qtyFmt(l.coming)} في أوامر شراء)` : ''}</span>; })}
@@ -262,7 +271,7 @@ function MatsTab({ f, d, j, edit }: { f: FacState; d: Derived; j: FacJob; edit: 
                   <td className={cn(td, 'font-mono tabular-nums')}>{qtyFmt(n.got)}<Bar value={n.got} total={n.need} tone={n.left ? 'accent' : 'good'} className="mt-1 w-20" /></td>
                   <td className={cn(td, 'font-mono tabular-nums font-semibold', n.left > 0 && 'text-warn')}>{qtyFmt(n.left)}</td>
                   <td className={cn(td, 'font-mono tabular-nums', bal < n.left && 'text-crit')}>{qtyFmt(bal)}{bal < n.left && <span className="ms-1 text-xs">(ناقص {qtyFmt(n.left - bal)})</span>}</td>
-                  {edit && <td className={td}><input type="number" min={0} step="any" value={q[n.mt] ?? ''} onChange={(e) => setQ({ ...q, [n.mt]: e.target.value })} className="w-24 text-center" aria-label={`صرف ${t.name}`} />
+                  {edit && <td className={td}><DecInput value={q[n.mt] ?? ''} onChange={(v) => setQ({ ...q, [n.mt]: v })} className="w-24" aria-label={`صرف ${t.name}`} />
                     {lotBalances(f, n.mt).some((x) => x.lot && x.q > 0) && <select value={lots[n.mt] ?? ''} onChange={(e) => setLots({ ...lots, [n.mt]: e.target.value })} className="mt-1 block w-32 text-xs" aria-label={`دفعة ${t.name}`}><option value="">من غير دفعة</option>{lotBalances(f, n.mt).filter((x) => x.lot && x.q > 0).map((x) => <option key={x.lot} value={x.lot}>{x.lot} ({qtyFmt(x.q)})</option>)}</select>}
                     {jl.rows.find((x) => x.mt === n.mt) && <span className="block text-xs text-muted">اتصرف من: {jl.rows.find((x) => x.mt === n.mt)!.lots.map((x) => x.lot).join('، ')}</span>}</td>}
                 </tr>
@@ -312,7 +321,7 @@ function DlvTab({ f, d, j }: { f: FacState; d: Derived; j: FacJob }) {
       {j.dlv.length > 0 && (
         <TableWrap>
           <table className="w-full border-collapse text-sm">
-            <thead><tr><th className={th}>التاريخ</th><th className={th}>القطع</th><th className={th}>التفاصيل</th>{seesFactoryMoney() && <th className={th}>القيمة</th>}<th className={th}>سجّله</th>{own && <th className={th}>المخزن</th>}</tr></thead>
+            <thead><tr><th className={th}>التاريخ</th><th className={th}>القطع</th><th className={th}>التفاصيل</th>{seesFactoryMoney() && <th className={th}>القيمة</th>}<th className={th}>سجّله</th>{own && <th className={th}>المخزن</th>}<th className={th} /></tr></thead>
             <tbody>
               {j.dlv.map((x) => (
                 <tr key={x.id}>
@@ -322,6 +331,7 @@ function DlvTab({ f, d, j }: { f: FacState; d: Derived; j: FacJob }) {
                   {seesFactoryMoney() && <td className={cn(td, 'font-mono tabular-nums')}>{money(x.q * j.price)}</td>}
                   <td className={cn(td, 'text-xs')}>{x.by}</td>
                   {own && <td className={td}>{x.fd ? <Pill tone="good">اتبعت للمخزن</Pill> : canSendWh ? <Button size="sm" onClick={() => void sendWh(x)}><Send className="size-3.5" /> ابعته للمخزن</Button> : <Pill tone="warn">{wh ? 'مش متبعت' : 'الموديل مش مربوط بصنف'}</Pill>}</td>}
+                  <td className={td}>{!x.fd && !j.arch && runsFactory() && <Button size="sm" variant="ghost" onClick={() => { const r = prompt(`سبب إلغاء توريد ${x.q} قطعة بتاريخ ${x.date}؟ هيتشال من حساب العميل.`); if (r !== null) void run({ k: 'dlvCancel', id: j.id, dlv: x.id, reason: r }, 'اتلغى التوريد'); }}><Ban className="size-3.5" /> إلغاء</Button>}</td>
                 </tr>
               ))}
             </tbody>
@@ -331,14 +341,14 @@ function DlvTab({ f, d, j }: { f: FacState; d: Derived; j: FacJob }) {
       {own && !wh && <Alert tone="warn">ده أوردر للمخزن، بس الموديل مش مربوط بموديل في المخزن. اربطه من صفحة الموديلات علشان التسليم يتبعت للمخزن كتوريد.</Alert>}
       {left > 0 && !j.cx && runsFactory() ? (
         <div className="grid gap-3 rounded-xl border border-line p-3">
-          <b className="text-sm">تسليم جديد للعميل <span className="num font-normal text-muted">(باقي {left} قطعة)</span></b>
+          <b className="text-sm">توريد جديد للعميل <span className="num font-normal text-muted">(باقي {left} قطعة)</span></b>
           <GridTable colors={colors} sizes={sizes} value={grid} onChange={setGrid} max={Object.fromEntries(Object.keys(j.grid).map((k) => [k, rem[k] ?? 0]))} />
           <div className="grid gap-3 sm:grid-cols-[auto_1fr_auto]">
             <Field label="التاريخ"><input type="date" value={date} max={d.today} onChange={(e) => setDate(e.target.value)} /></Field>
             <Field label="ملاحظة"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="رقم الإذن، اسم المستلم…" /></Field>
             <div className="flex items-end gap-2">
               <Button variant="ghost" onClick={() => setGrid({ ...rem })}>كل الباقي</Button>
-              <Button variant="primary" disabled={!Object.keys(grid).length} onClick={async () => { const r = await run({ k: 'deliver', id: j.id, grid, date, note }, `اتسجل تسليم ${jobNo(j)}`); if (r) { setGrid({}); setNote(''); } }}><Check className="size-4" /> سجّل التسليم</Button>
+              <Button variant="primary" disabled={!Object.keys(grid).length || !date} onClick={async () => { const r = await run({ k: 'deliver', id: j.id, grid, date, note }, `اتسجل تسليم ${jobNo(j)}`); if (r) { setGrid({}); setNote(''); } }}><Check className="size-4" /> سجّل التوريد</Button>
             </div>
           </div>
           {own && <p className="text-xs text-muted">أوردر المخزن: بعد التسليم اضغط «ابعته للمخزن» يتعمل توريد مصنع (مسودة) والمخزن يستلمه من صفحة توريدات المصنع.</p>}
@@ -349,40 +359,40 @@ function DlvTab({ f, d, j }: { f: FacState; d: Derived; j: FacJob }) {
 }
 
 /** a new work order: client, model, order or sample, due date, the piece price, quantities by colour and size */
-export function NewJobSheet({ f, d, init, onClose, onMade }: { f: FacState; d: Derived; /** a bulk order from an approved sample */ init?: { cl: string; md: string; from: string }; onClose: () => void; onMade: (id: string) => void }) {
+export function NewJobSheet({ f, d, init, cl: cl0, onClose, onMade }: { f: FacState; d: Derived; /** the client to start with */ cl?: string; /** a bulk order from an approved sample */ init?: { cl: string; md: string; from: string }; onClose: () => void; onMade: (id: string) => void }) {
   const run = useFacRun();
   const clients = f.clients.filter((c) => !c.arch); const models = f.models.filter((m) => !m.arch);
-  const [cl, setCl] = useState(init?.cl ?? clients[0]?.id ?? ''); const [md, setMd] = useState(init?.md ?? '');
+  const [cl, setCl] = useState(init?.cl ?? cl0 ?? clients[0]?.id ?? ''); const [md, setMd] = useState(init?.md ?? '');
   const sample = init ? f.jobs.find((x) => x.id === init.from) : undefined;
-  const [kind, setKind] = useState<'order' | 'sample'>('order'); const [due, setDue] = useState(''); const [price, setPrice] = useState('');
+  const [kind, setKind] = useState<'order' | 'sample'>('order'); const [date, setDate] = useState(d.today); const [price, setPrice] = useState('');
   const [grid, setGrid] = useState<Record<string, number>>({}); const [note, setNote] = useState('');
   const shown = useMemo(() => models.filter((m) => !m.cl || m.cl === cl), [models, cl]);
   const m = models.find((x) => x.id === md);
   const save = async () => {
-    const r = await run({ k: 'job', row: { cl, md, kind, due, grid, note, ...(price !== '' ? { price: Number(price) } : {}), ...(init ? { from: init.from } : {}) } }, 'اتفتح أمر شغل جديد');
+    const r = await run({ k: 'job', row: { cl, md, kind, date, due: '', grid, note, ...(price !== '' ? { price: Number(price) } : {}), ...(init ? { from: init.from } : {}) } }, 'اتسجل الأوردر');
     if (r?.id) onMade(r.id);
   };
   return (
-    <Sheet wide title={sample ? `أمر إنتاج من العينة ${jobNo(sample)}` : 'أمر شغل جديد'} onClose={onClose} footer={<div className="flex gap-2"><Button variant="primary" disabled={!cl || !md || !Object.keys(grid).length} onClick={() => void save()}>افتح الأمر</Button><Button variant="ghost" onClick={onClose}>إلغاء</Button></div>}>
+    <Sheet wide title={sample ? `أمر إنتاج من العينة ${jobNo(sample)}` : 'أوردر جديد'} onClose={onClose} footer={<div className="flex gap-2"><Button variant="primary" disabled={!cl || !md || !date || !Object.keys(grid).length} onClick={() => void save()}>سجّل الأوردر</Button><Button variant="ghost" onClick={onClose}>إلغاء</Button></div>}>
       {!clients.length || !models.length ? <Alert tone="warn">{!clients.length ? 'ضيف عميل الأول من صفحة العملاء.' : 'ضيف موديل الأول من صفحة الموديلات.'}</Alert> : (
         <div className="grid gap-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="العميل"><select value={cl} disabled={!!init} onChange={(e) => { setCl(e.target.value); setMd(''); setGrid({}); }}>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}{c.own ? ' (المخزن)' : ''}</option>)}</select></Field>
             <Field label="الموديل"><select value={md} disabled={!!init} onChange={(e) => { setMd(e.target.value); setGrid({}); setPrice(''); }}><option value="">اختار…</option>{shown.map((x) => <option key={x.id} value={x.id}>{modelLabel(x)}</option>)}</select></Field>
             <Field label="النوع"><select value={kind} onChange={(e) => setKind(e.target.value as 'order' | 'sample')}><option value="order">أوردر</option><option value="sample">عينة</option></select></Field>
-            <Field label="تاريخ تسليم العميل"><input type="date" min={d.today} value={due} onChange={(e) => setDue(e.target.value)} /></Field>
-            {seesFactoryMoney() && <Field label={`سعر القطعة${m ? ` (سعر الموديل ${m.price})` : ''}`}><input type="number" min={0} value={price} placeholder={m ? String(m.price) : ''} onChange={(e) => setPrice(e.target.value)} /></Field>}
+            <Field label="تاريخ الأوردر"><input type="date" max={d.today} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+            {seesFactoryMoney() && <Field label={`سعر القطعة${m ? ` (سعر الموديل ${m.price})` : ''}`}><DecInput value={price} placeholder={m ? String(m.price) : ''} onChange={setPrice} /></Field>}
             <Field label="ملاحظة"><input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
           </div>
           {sample?.appr?.note && <Alert>ملاحظات العميل على العينة: {sample.appr.note}</Alert>}
           {seesFactoryMoney() && cl && <CreditWarn f={f} d={d} cl={cl} more={jobQty({ grid }) * (price !== '' ? Number(price) : m?.price ?? 0)} />}
           {m && (
             <>
-              <div className="flex flex-wrap gap-2 text-xs">
+              {!MFG_PAUSED && <div className="flex flex-wrap gap-2 text-xs">
                 <Pill tone={m.pat ? 'good' : 'warn'}>الباترون {m.pat ? 'جاهز' : 'مش جاهز'}</Pill>
                 <Pill tone={m.mk ? 'good' : 'warn'}>الماركر {m.mk ? 'جاهز' : 'مش جاهز'}</Pill>
-              </div>
-              <GridTable colors={m.colors} sizes={m.sizes} value={grid} onChange={setGrid} />
+              </div>}
+              <GridTable key={m.id} colors={m.colors} sizes={m.sizes} value={grid} onChange={setGrid} />
             </>
           )}
         </div>

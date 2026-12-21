@@ -9,6 +9,7 @@ import { setActor } from '../repo';
 import { createServerBackend } from './backend';
 import { createFakeServer, type FakeUser } from './fake-server';
 import type { Boot } from './v3';
+import { cairoToday } from '@/femini/domain/dates';
 import { jobLots, lotBalances, supPerf, workerStatement, aging, dueActs, matBalance, statement, supStatement } from '@/femini/domain/factory';
 
 const ADMIN: FakeUser = { id: 'u1', name: 'Mosab', role: 'admin', perms: [] };
@@ -141,7 +142,7 @@ describe('the factory on the server: «صفحة التصنيع»', () => {
     await a.repo.factory({ k: 'matImport', rows: [{ name: 'كبس', kind: 'إكسسوار', unit: 'قطعة', open: 500 }] });
 
     const f = (await as(a.srv.bootNow(), ADMIN).repo.snapshot()).fac;
-    expect([f.sups[0].lead, f.mats[0].lead, f.pos[0].sent, f.models[0].log!.length, f.models[0].log![1].m]).toEqual([10, 6, '2026-12-20', 2, 'السعر 300 ← 320']);
+    expect([f.sups[0].lead, f.mats[0].lead, f.pos[0].sent, f.models[0].log!.length, f.models[0].log![1].m]).toEqual([10, 6, cairoToday(), 2, 'السعر 300 ← 320']);
     expect(lotBalances(f, mt)).toEqual([{ lot: 'A12', q: 70 }]);
     expect(jobLots(f, jb).rows).toEqual([{ mt, lots: [{ lot: 'A12', q: 30 }] }]);
     expect([supPerf(f, sup, '2026-12-20').pct, f.mats.find((x) => x.name === 'كبس')!.kind]).toEqual([100, 'acc']);

@@ -36,6 +36,7 @@ import FacWorkers from '@/femini/pages/factory/FacWorkers';
 import { serverEdition } from '@/femini/data';
 import { seesFactory } from '@/femini/access';
 import { initInstall } from '@/femini/components/InstallApp';
+import { FAC_HOME, FAC_NAV } from '@/femini/components/factory/kit';
 import { installLatinDigits } from '@/femini/digits';
 
 installLatinDigits();   // digits typed in Arabic go in as English (0-9), in every field
@@ -59,6 +60,9 @@ const page = (path: string, C: ComponentType, title: string) => createRoute({
   getParentRoute: () => root, path,
   component: function Page() { useEffect(() => { document.title = `${title} · Fémini Stock`; }, []); return <C />; },
 });
+/** a factory page; one that is hidden (MFG_PAUSED) sends an old link to the factory's first page */
+const facPage = (path: string, C: ComponentType, title: string) => (FAC_NAV.some((n) => n.to === path) ? page(path, C, title)
+  : createRoute({ getParentRoute: () => root, path, beforeLoad: () => { throw redirect({ href: FAC_HOME }); } }) as unknown as ReturnType<typeof page>);
 const routeTree = root.addChildren([
   page('/', Today, 'اليوم'), page('/stock', Stock, 'المخزون'), page('/orders', Orders, 'الأوردرات'), page('/operations', Operations, 'العمليات'),
   page('/ledger', Ledger, 'السجل'),
@@ -67,8 +71,8 @@ const routeTree = root.addChildren([
   page('/team', Team, 'الحضور والفريق'), page('/late', Late, 'أوردرات متأخرة'), page('/mfg', Mfg, 'التصنيع'), page('/deliveries', Deliveries, 'توريدات المصنع'), page('/market', MarketPage, 'أمازون ونون'), page('/activity', Activity, 'سجل النشاط'), page('/tickets', TicketsPage, 'التذاكر'),
   // the factory (المصنع / MRP): the admin's alone; for anyone else these addresses do not exist
   ...(seesFactory() ? [
-    page('/factory', FacHome, 'المصنع'), page('/factory/jobs', FacJobs, 'أوامر الشغل'), page('/factory/sales', FacSales, 'المبيعات والمتابعة'), page('/factory/workers', FacWorkers, 'العمال والجودة'), page('/factory/plan', FacPlan, 'التخطيط والاحتياجات'), page('/factory/purchasing', FacPurchasing, 'المشتريات والموردين'),
-    page('/factory/materials', FacMaterials, 'الخامات'), page('/factory/models', FacModels, 'الموديلات'), page('/factory/clients', FacClients, 'العملاء والحسابات'),
+    facPage('/factory', FacHome, 'المصنع'), facPage('/factory/jobs', FacJobs, 'أوامر الشغل'), facPage('/factory/sales', FacSales, 'المبيعات والمتابعة'), facPage('/factory/workers', FacWorkers, 'العمال والجودة'), facPage('/factory/plan', FacPlan, 'التخطيط والاحتياجات'), facPage('/factory/purchasing', FacPurchasing, 'المشتريات والموردين'),
+    facPage('/factory/materials', FacMaterials, 'الخامات'), facPage('/factory/models', FacModels, 'الموديلات'), facPage('/factory/clients', FacClients, 'العملاء والحسابات'),
   ] : []),
   // old addresses (and links already sent in notifications): the decisions are on Insights, the ledger in Files (tickets: their own page, and still a tab of Orders)
   createRoute({ getParentRoute: () => root, path: '/desk', beforeLoad: () => { throw redirect({ href: '/insights' }); } }),

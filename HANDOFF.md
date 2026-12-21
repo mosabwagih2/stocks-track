@@ -174,6 +174,11 @@ there. `php-app/tests/` has the PHP test scripts (run on a server with PHP).
 
 ## 8. The factory (المصنع / MRP): «صفحة التصنيع»
 The side menu has a switch at the top: **المخزن** (everything above) and **المصنع**. The factory part:
+- **Manufacturing is on hold (Dec 2026):** `MFG_PAUSED` in `components/factory/kit.tsx` shows only sales, materials, models and
+  clients; the other pages redirect to `/factory/sales`, and the order sheet drops its production tabs. Code and data stay; set it
+  to false to bring them back. While on hold: orders and deliveries are entered in المبيعات والمتابعة on any past day, orders are
+  numbered per client (`clientJobNo`), an order can be edited after deliveries (never under what was delivered), a wrong delivery
+  is cancelled with `dlvCancel` (kept in `FacJob.dlvx`), and an order with deliveries cannot be cancelled before them.
 - Pages `/factory` (board by stage), `/factory/jobs` (work orders), `/factory/plan` (hall capacity + material needs),
   `/factory/sales` (المبيعات والمتابعة), `/factory/workers` (العمال والجودة), `/factory/purchasing` (المشتريات والموردين), `/factory/materials`, `/factory/models`, `/factory/clients` (account statements). Code: `lovable-v2/src/femini/pages/factory/`,
   `components/factory/` (the order sheet, shared kit).

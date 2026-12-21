@@ -8,10 +8,11 @@ import { Check, Plus, Printer, Send, X } from 'lucide-react';
 import { Alert, Button, Field, Pill, Sheet, TableWrap, td, th } from '@/femini/components/ui';
 import { cn } from '@/femini/cn';
 import { runsFactory, seesFactoryMoney } from '@/femini/access';
-import { ACT_KIND_AR, AGE_BUCKETS, aging, credit, jobNo, qtNo, qtOpen, qtValue, QT_STATE_AR, type ActKind, type FacQuote, type FacState, type QtState } from '@/femini/domain/factory';
+import { ACT_KIND_AR, AGE_BUCKETS, aging, credit, qtNo, qtOpen, qtValue, QT_STATE_AR, type ActKind, type FacQuote, type FacState, type QtState } from '@/femini/domain/factory';
 import type { Derived } from '@/femini/hooks/data';
+import { DecInput } from './fields';
 import { printQuote } from './print';
-import { clientName, GridTable, modelLabel, modelOf, money, useFacRun } from './kit';
+import { clientName, GridTable, modelLabel, modelOf, money, ordLabel, useFacRun } from './kit';
 
 export const QT_TONE: Record<QtState, 'neutral' | 'info' | 'good' | 'crit'> = { draft: 'neutral', sent: 'info', won: 'good', lost: 'crit' };
 
@@ -41,7 +42,7 @@ export function QuoteForm({ f, d, q, cl: cl0, onClose, onMade }: { f: FacState; 
                   <tr key={i}>
                     <td className={td}><select value={l.md} onChange={(e) => set(i, 'md', e.target.value)} aria-label="الموديل"><option value="">اختار…</option>{models.map((m) => <option key={m.id} value={m.id}>{modelLabel(m)}</option>)}</select></td>
                     <td className={td}><input type="number" min={0} value={l.q} onChange={(e) => set(i, 'q', e.target.value)} className="w-24 text-center" aria-label="الكمية" /></td>
-                    <td className={td}><input type="number" min={0} step="any" value={l.price} onChange={(e) => set(i, 'price', e.target.value)} className="w-24 text-center" aria-label="سعر القطعة" /></td>
+                    <td className={td}><DecInput value={l.price} onChange={(v) => set(i, 'price', v)} className="w-24" aria-label="سعر القطعة" /></td>
                     <td className={td}><input value={l.note} onChange={(e) => set(i, 'note', e.target.value)} aria-label="ملاحظة" className="w-40" /></td>
                     <td className={cn(td, 'font-mono tabular-nums')}>{money((Number(l.q) || 0) * (Number(l.price) || 0))}</td>
                     <td className={td}><Button size="sm" variant="ghost" onClick={() => setLines(lines.filter((_, j) => j !== i))} aria-label="شيل السطر">×</Button></td>
@@ -62,11 +63,11 @@ export function QuoteForm({ f, d, q, cl: cl0, onClose, onMade }: { f: FacState; 
 export function QuoteSheet({ f, d, id, onClose, onJob }: { f: FacState; d: Derived; id: string; onClose: () => void; onJob?: (id: string) => void }) {
   const run = useFacRun(); const q = f.qts.find((x) => x.id === id);
   const [edit, setEdit] = useState(false); const [win, setWin] = useState(false);
-  const [grids, setGrids] = useState<Record<number, Record<string, number>>>({}); const [due, setDue] = useState('');
+  const [grids, setGrids] = useState<Record<number, Record<string, number>>>({}); const [date, setDate] = useState(d.today);
   if (!q) return null;
   if (edit) return <QuoteForm f={f} d={d} q={q} onClose={() => setEdit(false)} onMade={() => setEdit(false)} />;
   const can = runsFactory() && qtOpen(q); const money$ = seesFactoryMoney(); const expired = qtOpen(q) && !!q.valid && q.valid < d.today;
-  const take = async () => { const r = await run({ k: 'quoteWin', id: q.id, due, grids }, `${qtNo(q)}: اتفتحت أوامر الشغل`); if (r) setWin(false); };
+  const take = async () => { const r = await run({ k: 'quoteWin', id: q.id, date, grids }, `${qtNo(q)}: اتفتحت الأوردرات`); if (r) setWin(false); };
   return (
     <Sheet wide onClose={onClose} title={<span className="flex flex-wrap items-center gap-2"><b className="font-mono" dir="ltr">{qtNo(q)}</b> {clientName(f, q.cl)} <Pill tone={QT_TONE[q.st]}>{QT_STATE_AR[q.st]}</Pill></span>}>
       <div className="grid gap-4">
@@ -92,7 +93,7 @@ export function QuoteSheet({ f, d, id, onClose, onJob }: { f: FacState; d: Deriv
         </TableWrap>
         {win && can && (
           <div className="grid gap-3 rounded-xl border border-accent/40 bg-lav/30 p-3">
-            <b className="text-sm">العميل وافق: اكتب الكميات لون × مقاس لكل موديل، ويتفتح أمر شغل لكل واحد بسعر العرض</b>
+            <b className="text-sm">العميل وافق: اكتب الكميات لون × مقاس لكل موديل، ويتفتح أوردر لكل واحد بسعر العرض</b>
             {q.lines.map((l, i) => { const m = modelOf(f, l.md); const sum = Object.values(grids[i] ?? {}).reduce((a, n) => a + n, 0); return (
               <div key={i} className="grid gap-2">
                 <span className="text-sm">{modelLabel(m)} <span className={cn('num text-xs', sum && sum !== l.q ? 'text-warn' : 'text-muted')}>({sum} من {l.q} في العرض)</span></span>
@@ -100,14 +101,14 @@ export function QuoteSheet({ f, d, id, onClose, onJob }: { f: FacState; d: Deriv
               </div>
             ); })}
             <div className="flex flex-wrap items-end gap-3">
-              <Field label="تاريخ تسليم العميل"><input type="date" min={d.today} value={due} onChange={(e) => setDue(e.target.value)} /></Field>
-              <Button variant="primary" disabled={!Object.values(grids).some((g) => Object.values(g).some((n) => n > 0))} onClick={() => void take()}>افتح أوامر الشغل</Button>
+              <Field label="تاريخ الأوردر"><input type="date" max={d.today} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+              <Button variant="primary" disabled={!Object.values(grids).some((g) => Object.values(g).some((n) => n > 0))} onClick={() => void take()}>افتح الأوردرات</Button>
             </div>
           </div>
         )}
         {q.jobs.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 text-sm">أوامر الشغل اللي اتفتحت منه:
-            {q.jobs.map((jid) => { const j = f.jobs.find((x) => x.id === jid); return j ? <Button key={jid} size="sm" variant="ghost" onClick={() => onJob?.(jid)}><span className="font-mono" dir="ltr">{jobNo(j)}</span></Button> : null; })}
+          <div className="flex flex-wrap items-center gap-2 text-sm">الأوردرات اللي اتفتحت منه:
+            {q.jobs.map((jid) => { const j = f.jobs.find((x) => x.id === jid); return j ? <Button key={jid} size="sm" variant="ghost" onClick={() => onJob?.(jid)}>{ordLabel(f, j)}</Button> : null; })}
           </div>
         )}
         <ul className="grid gap-2 text-sm">{[...q.log].reverse().map((l, i) => <li key={i} className="flex gap-3 border-b border-grid pb-2"><span className="num shrink-0 text-xs text-muted" dir="ltr">{l.t.slice(0, 16).replace('T', ' ')}</span><span className="flex-1">{l.m}</span><span className="text-xs text-muted">{l.by}</span></li>)}</ul>
