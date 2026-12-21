@@ -12,12 +12,11 @@ import { cn, fmt } from '@/femini/cn';
 import { runsFactory, seesFactoryMoney } from '@/femini/access';
 import { buyPlan, dayMinutes, facSettings, hallPlan, mrp, readiness, READY_AR, type FacSettings } from '@/femini/domain/factory';
 import { JobSheet } from '@/femini/components/factory/JobSheet';
-import { WarehouseOrders } from '@/femini/components/factory/WarehouseOrders';
 import { clientName, JobNo, minutesFmt, modelLabel, money, qtyFmt, StagePill, useFac, useFacRun } from '@/femini/components/factory/kit';
 
 const FIELDS: [keyof FacSettings, string, string][] = [
   ['workers', 'عدد العمال على الخط', ''], ['hours', 'ساعات الشغل في اليوم', ''], ['eff', 'الكفاءة %', 'الوقت الفعلي من وقت الوردية'],
-  ['days', 'أيام الشغل في الأسبوع', '6: الجمعة إجازة، 5: الجمعة والسبت'], ['minCost', 'تكلفة دقيقة الخياطة (ج)', 'للعمليات اللي مالهاش أجر قطعة'], ['overhead', 'مصاريف عامة %', 'كهربا، إيجار، إدارة'],
+  ['days', 'أيام الشغل في الأسبوع', '6: الجمعة إجازة، 5: الجمعة والسبت'], ['minCost', 'تكلفة دقيقة الخياطة (ج)', 'للعمليات اللي مالهاش أجر قطعة'],
 ];
 
 export default function FacPlan() {
@@ -40,7 +39,6 @@ export default function FacPlan() {
         <Kpi label="هتتأخر" value={fmt(lateN)} tone={lateN ? 'crit' : 'good'} />
         <Kpi label="خامات لازم تتشرى" value={fmt(buy.length)} tone={buy.length ? 'crit' : 'good'} sub={seesFactoryMoney() ? money(buy.reduce((a, r) => a + r.short * r.mat.cost, 0)) : undefined} />
       </div>
-      <WarehouseOrders f={f} d={d} onOpen={setOpen} />
       <Card title="جدول الصالة" hint="كل أمر بيبدأ بعد اللي قبله، والتاريخ آخر يوم شغل فيه">
         {!plan.rows.length ? <Empty>مفيش أوامر مفتوحة.</Empty> : (
           <TableWrap>
@@ -90,7 +88,7 @@ export default function FacPlan() {
       </Card>
       <Card title="إعدادات الصالة" hint="بتتحسب منها الطاقة ومواعيد الخلوص وتكلفة القطعة">
         <fieldset disabled={!runsFactory()} className="grid gap-3 sm:grid-cols-3">
-          {FIELDS.filter(([k]) => seesFactoryMoney() || (k !== 'minCost' && k !== 'overhead')).map(([k, label, hint]) => (
+          {FIELDS.filter(([k]) => seesFactoryMoney() || k !== 'minCost').map(([k, label, hint]) => (
             <Field key={k} label={label}><input type="number" min={0} step="any" value={form[k]} title={hint} onChange={(e) => setSt({ ...form, [k]: e.target.value })} />{hint && <span className="mt-1 block text-xs text-muted">{hint}</span>}</Field>
           ))}
           {runsFactory() && <div className="flex gap-2 sm:col-span-3"><Button variant="primary" disabled={!st} onClick={async () => { if (await run({ k: 'settings', st: Object.fromEntries(Object.entries(form).map(([k, v]) => [k, Number(v)])) }, 'اتحفظت إعدادات الصالة')) setSt(null); }}>احفظ</Button>{st && <Button variant="ghost" onClick={() => setSt(null)}>إلغاء</Button>}</div>}

@@ -130,6 +130,7 @@ there. `php-app/tests/` has the PHP test scripts (run on a server with PHP).
 | Model order in pickers | `hooks/data.tsx` `orderModels` / `d.modelOrder` |
 | Hold settle | `components/Holds.tsx`, `domain/holds.ts` |
 | Users / new account | `components/ServerAccount.tsx` `UsersCard` → `/api/users` |
+| «افتكرني على الجهاز ده» at sign-in (30 days unused, 90 at most; a token per browser, replaced at each use, only its hash in `login_remember`; the password is never stored) | `php-app/app/src/Auth/Auth.php` `remember` / `resume`, `views/login.php`, `sql/012_login_remember.sql` |
 | «تقفيل يوم المخزن» (orders by the day they left, money from any settlement day) | `domain/warehouseDay.ts`, `components/WarehouseDay.tsx`, Insights tab `whday` |
 | Linking unlinked pickup lines (order card and scan upload) | `components/OrderSheets.tsx` `LinkLines` |
 | Scan upload blocked when stock would go negative: every user sees the short variants; the size-swap button is the manager's | `components/OrderSheets.tsx` `UploadSheet` (`neg`) |
@@ -185,7 +186,7 @@ The side menu has a switch at the top: **المخزن** (everything above) and *
   `components/factory/` (the order sheet, shared kit).
 - Rules: `domain/factory.ts` (pure; `applyFac(state, cmd, ctx)` runs one command) with `factory.test.ts`; the repo command is
   `repo.factory(cmd)` (memory.ts). Stages: جديد → الباترون → الماركر → القص → صالة الإنتاج → التشطيب والتغليف → جاهز → اتسلّم.
-- Cost of a piece: materials × (1 + waste %) × price + work (piece rate, or seconds ÷ 60 × minute cost) + overhead %.
+- Cost of a piece: materials × (1 + waste %) × price + work (piece rate, or seconds ÷ 60 × minute cost). No overhead.
   Hall capacity a day = workers × hours × 60 × efficiency %; orders are planned one after another by due date (Friday off).
 - Server: collections `f_clients`, `f_models`, `f_mats`, `f_mmoves`, `f_jobs`, `f_pay`, `f_sup`, `f_po`, `f_spay`, `f_qt`, `f_act`,
   `f_wk`, `f_wt`, `f_wpay` and meta `f_st` (Collections.php), boot keys `fcl fmd fmt fmv fjb fpy fsu fpo fsp fqt fat fwk fwt fwp fst` (Snapshot.php, Restore.php, v3.ts).
@@ -197,18 +198,17 @@ The side menu has a switch at the top: **المخزن** (everything above) and *
   No database change is needed (rows live in coll_rows and meta). Material moves, client and supplier payments, work tickets and worker pay are
   written once (409 immutable; a payment may only be archived); no factory row is ever removed (archived instead).
   Mirrored in `fake-server.ts`; tests in `data/cpanel/factory.test.ts` and `php-app/tests/run.php`.
-- Link to the warehouse, both ways: a client marked «المخزن» + a model linked to a warehouse model (FacModel.wh).
-  - In: the warehouse's daily production orders (أوردرات التصنيع, `domain/mfg.ts`) still owed show on التخطيط as «طلبات
-    المخزن»; one button turns one into work orders for the warehouse client (`fromWarehouse`: one per linked model, colour ×
-    size from its lines; FacJob.mfg keeps the order's id) and marks the warehouse order «المصنع شغال عليه».
-  - Out: each delivery of those orders can be sent with «ابعته للمخزن», which makes a factory-delivery draft (توريدات المصنع);
-    the warehouse's receipt then takes it off what the factory owes (mfgProgress).
+- The factory is separate from the warehouse (Dec 2026): no linked models, no warehouse orders turned into work orders, no
+  delivery sent to the warehouse from here. Rows from before keep their fields (FacModel.wh, FacClient.own, FacJob.mfg,
+  FacDelivery.fd: such a delivery still can't be edited). The warehouse's own أوردرات التصنيع and توريدات المصنع are untouched.
+- The bell (`components/Notifications.tsx`) shows the alerts of the part that is open: in the factory `facAlerts`, elsewhere the
+  warehouse's (`riskAlerts` and the server's notices).
 - Production on the floor: each step (القص، الخياطة، التشطيب) is entered per day, colour × size (FacJob.prod, command
   `output`; a negative cell corrects). Sewing comes out of what was cut, finishing out of what was sewn, per cell (cutting may
   go over the order). `cut`/`sewn`/`fin` are their totals. Per day: `outputByDay`, and the line's efficiency = sewing minutes
   earned (pieces × the model's seconds) ÷ (workers × hours × 60).
 - Actual cost of an order (`jobCost`): the materials it took (issued − returned) at their average purchase price, the labour of
-  the pieces made, overhead; against the model's standard, with the waste per material. Before any cutting it is an estimate.
+  the pieces made; against the model's standard, with the waste per material. Before any cutting it is an estimate.
 - Purchasing (`/factory/purchasing`): the buy list (`buyList`: short for the open orders or under the minimum, less what is
   already on order in sent / part-received purchase orders, grouped by each material's supplier `FacMat.supId`); purchase
   orders (`f_po`, «أش-0001»: draft → sent → part → received, or cancelled while nothing came; commands `po`, `poState`,
@@ -216,15 +216,15 @@ The side menu has a switch at the top: **المخزن** (everything above) and *
   cost; suppliers (`f_sup`) with their account (`supStatement`: received at the order price + opening, less payments and
   discounts, `f_spay`, command `spay`). Older states without these lists are filled in by `facOf`.
 - Sales (`/factory/sales`, `components/factory/Sales.tsx`):
-  - Quotations (`f_qt`, «ع-0001»: draft → sent → won / lost with the reason; commands `quote`, `quoteState`, `quoteWin`). A won
-    one opens a work order per model from the colour × size typed in, at the quotation's price (FacJob.qt); printable.
+  - The cards on top (all clients, or the one picked): value ordered, value delivered, collected and what is left (`clientMoney`:
+    collected = payments only; left = the clients' account balances, with how much of it is overdue; an advance is kept apart).
+  - Quotations and follow-ups were taken out of the app (Dec 2026). Their rows (`f_qt`, `f_act`) are still carried by sync and backups, so
+    an older backup restores whole; nothing shows or makes them.
   - Samples: a sample job gets the client's answer (FacJob.appr, command `sample`); a bulk order opens from an approved one
     (FacJob.from; a refused one cannot).
   - Clients have payment days (`terms`) and a credit limit (`limit`): `aging` spreads what is owed by how late it is (the
     payments pay the oldest first), `credit` = balance + orders not delivered against the limit. A new order warns when the
     client is late paying or would go over (a warning, not a block).
-  - Follow-ups (`f_act`, command `act`): what was done with a client and the day to follow up; `dueActs` lists the due ones;
-    a new follow-up with the client closes the ones that were due.
 - Workers and quality (`/factory/workers`):
   - Workers (`f_wk`): section, paid by the piece or by the day (`day` = the day's wage).
   - Work tickets (`f_wt`, commands `work`, `attend`, `tkArch`): pieces of a model operation on an order at its piece rate
@@ -253,7 +253,7 @@ The side menu has a switch at the top: **المخزن** (everything above) and *
   lead times, work orders with readiness, the buy plan, suppliers, workers' 30 days, client aging; prices and money only with
   `money`). Materials (`matImport`, by name) and models (`modelImport`, by code; sizes and colours added) come in from a sheet,
   read by the header names, with a template to download.
-- Printouts (`components/factory/print.ts`): كارت الشغل (job card), تذكرة القص (cut ticket) and عرض سعر (quotation), A4.
+- Printouts (`components/factory/print.ts`): كارت الشغل (job card), تذكرة القص (cut ticket), A4.
 - Backups and restore: the downloaded backup carries the factory under its boot keys; `Restore::run` (restore from a backup
   and «بداية جديدة») puts it back. Server safety copies are table dumps and always hold it.
 - Built in the separate project `mosabwagih2/femini-mrp` and brought here without its name or deploy settings.

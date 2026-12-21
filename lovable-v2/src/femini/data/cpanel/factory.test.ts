@@ -10,7 +10,7 @@ import { createServerBackend } from './backend';
 import { createFakeServer, type FakeUser } from './fake-server';
 import type { Boot } from './v3';
 import { cairoToday } from '@/femini/domain/dates';
-import { jobLots, lotBalances, supPerf, workerStatement, aging, dueActs, matBalance, statement, supStatement } from '@/femini/domain/factory';
+import { jobLots, lotBalances, supPerf, workerStatement, aging, matBalance, statement, supStatement } from '@/femini/domain/factory';
 
 const ADMIN: FakeUser = { id: 'u1', name: 'Mosab', role: 'admin', perms: [] };
 const MANAGER: FakeUser = { id: 'u2', name: 'المدير', role: 'manager', perms: ['money', 'scan', 'returns', 'receive', 'internal', 'ship', 'count', 'pickup', 'cancel', 'catalog', 'supplies', 'close', 'settings', 'users', 'team', 'mfg', 'retok', 'fdsend'] };
@@ -72,24 +72,20 @@ describe('the factory on the server: «صفحة التصنيع»', () => {
     }
   });
 
-  it('sales go up and come back: quotations won into orders, samples, follow-ups, payment terms', async () => {
+  it('sales go up and come back: orders, payment terms', async () => {
     const a = as({ rev: 0, state: {} } as Boot, ADMIN);
     const cl = (await a.repo.factory({ k: 'client', row: { name: 'كرو سبورت', terms: 30, limit: 100000 } }))!;
     const md = (await a.repo.factory({ k: 'model', row: { code: 'TR1', name: 'ترينج', sizes: ['M'], colors: ['كحلي'], price: 300 } }))!;
-    const q = (await a.repo.factory({ k: 'quote', row: { cl, valid: '2026-12-31', lines: [{ md, q: 200, price: 280 }] } }))!;
-    await a.repo.factory({ k: 'quoteState', id: q, st: 'sent' });
-    const jb = (await a.repo.factory({ k: 'quoteWin', id: q, grids: { 0: { 'كحلي|M': 200 } } }))!;
-    await a.repo.factory({ k: 'act', row: { cl, k: 'call', note: 'أكد الأوردر', date: '2026-11-25', next: '2026-12-01' } });
+    await a.repo.factory({ k: 'job', row: { cl, md, kind: 'order', due: '', price: 280, grid: { 'كحلي|M': 200 } } });
 
     const a2 = as(a.srv.bootNow(), ADMIN);
     const f = (await a2.repo.snapshot()).fac;
-    expect([f.qts[0].st, f.qts[0].jobs, f.jobs[0].qt, f.jobs[0].price, f.clients[0].terms, f.clients[0].limit, f.acts.length]).toEqual(['won', [jb], q, 280, 30, 100000, 1]);
-    expect(dueActs(f, '2026-12-20').length).toBe(1);
+    expect([f.jobs[0].price, f.clients[0].terms, f.clients[0].limit]).toEqual([280, 30, 100000]);
     expect(aging(f, cl, '2026-12-20').terms).toBe(30);
 
     for (const u of [MANAGER, FACTORY]) {
       const o = as(a2.srv.bootNow(), u);
-      expect(JSON.stringify(o.srv.bootNow().state)).not.toMatch(/"fqt"|"fat"|أكد الأوردر/);
+      expect(JSON.stringify(o.srv.bootNow().state)).not.toMatch(/"fqt"|"fat"/);
       const fac = (await o.repo.snapshot()).fac;
       expect([fac.qts.length, fac.acts.length]).toEqual([0, 0]);
       const boot = o.srv.bootNow();

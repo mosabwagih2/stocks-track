@@ -13,7 +13,7 @@ final class AuthController
     public static function login(Request $req): never
     {
         $b = $req->json();
-        $user = Auth::login($req, (string)($b['username'] ?? ''), (string)($b['password'] ?? ''));
+        $user = Auth::login($req, (string)($b['username'] ?? ''), (string)($b['password'] ?? ''), ($b['remember'] ?? false) === true);
         Response::json(['ok' => true, 'user' => self::publicUser($user), 'csrf' => Auth::csrfToken()]);
     }
 

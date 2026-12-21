@@ -5,7 +5,7 @@
  */
 import { useState } from 'react';
 import { Archive, FileUp, Plus, Trash2 } from 'lucide-react';
-import { DecInput, SizePicker } from '@/femini/components/factory/fields';
+import { ColorList, DecInput, SizePicker } from '@/femini/components/factory/fields';
 import { ImportSheet } from '@/femini/components/factory/facExcel';
 import { PageHead } from '@/femini/components/PageHead';
 import { Spinner } from '@/femini/components/Spinner';
@@ -14,7 +14,6 @@ import { Alert, Button, Empty, Field, Pill, Sheet, TableWrap, td, th } from '@/f
 import { cn } from '@/femini/cn';
 import { runsFactory, seesFactoryMoney } from '@/femini/access';
 import { facSettings, isOpen, modelCost, type FacBom, type FacModel, type FacOp, type FacState } from '@/femini/domain/factory';
-import type { Derived } from '@/femini/hooks/data';
 import { clientName, modelLabel, money, splitList, useFac, useFacRun } from '@/femini/components/factory/kit';
 
 export default function FacModels() {
@@ -39,7 +38,7 @@ export default function FacModels() {
                 const c = modelCost(m, f.mats, s);
                 return (
                   <tr key={m.id} className="cursor-pointer transition hover:bg-lav/50" onClick={() => setEdit(m)}>
-                    <td className={td}><b>{modelLabel(m)}</b>{m.wh && <span className="ms-2 text-xs text-info" title="مربوط بموديل في المخزن">↔ {m.wh}</span>}</td>
+                    <td className={td}><b>{modelLabel(m)}</b></td>
                     <td className={td}>{m.cl ? clientName(f, m.cl) : <span className="text-muted">أي عميل</span>}</td>
                     <td className={td}><Pill tone={m.pat ? 'good' : 'warn'}>{m.pat ? 'جاهز' : 'مش جاهز'}</Pill></td>
                     <td className={td}><Pill tone={m.mk ? 'good' : 'warn'}>{m.mk ? 'جاهز' : 'مش جاهز'}</Pill></td>
@@ -51,7 +50,7 @@ export default function FacModels() {
           </table>
         </TableWrap>
       )}
-      {edit && <ModelSheet f={f} d={d} m={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
+      {edit && <ModelSheet f={f} m={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
       {imp && <ImportSheet f={f} what="models" onClose={() => setImp(false)} />}
     </div>
   );
@@ -59,10 +58,10 @@ export default function FacModels() {
 
 const blankOp = (): FacOp => ({ n: '', sec: 0, rate: 0 });
 
-function ModelSheet({ f, d, m, onClose }: { f: FacState; d: Derived; m: FacModel | null; onClose: () => void }) {
+function ModelSheet({ f, m, onClose }: { f: FacState; m: FacModel | null; onClose: () => void }) {
   const run = useFacRun(); const ro = !runsFactory(); const s = facSettings(f);
   const [code, setCode] = useState(m?.code ?? ''); const [name, setName] = useState(m?.name ?? ''); const [cl, setCl] = useState(m?.cl ?? '');
-  const [wh, setWh] = useState(m?.wh ?? ''); const [sizes, setSizes] = useState<string[]>(m?.sizes ?? []); const [colors, setColors] = useState((m?.colors ?? []).join('، '));
+  const [sizes, setSizes] = useState<string[]>(m?.sizes ?? []); const [colors, setColors] = useState<string[]>(m?.colors.length ? m.colors : ['']);
   const [pat, setPat] = useState(m?.pat ?? false); const [mk, setMk] = useState(m?.mk ?? false); const [mkNote, setMkNote] = useState(m?.mkNote ?? '');
   const [price, setPrice] = useState(String(m?.price ?? '')); const [note, setNote] = useState(m?.note ?? '');
   const [bom, setBom] = useState<FacBom[]>(m?.bom.length ? m.bom : []);
@@ -70,16 +69,8 @@ function ModelSheet({ f, d, m, onClose }: { f: FacState; d: Derived; m: FacModel
   const mats = f.mats.filter((t) => !t.arch);
   const draft = { bom, ops, price: Number(price) || 0 };
   const c = modelCost(draft, f.mats, s);
-  // a warehouse model fills sizes and colours from the warehouse's items
-  const pickWh = (w: string) => {
-    setWh(w); if (!w) return;
-    const items = d.snap.skus.filter((k) => k.model === w); const ar = (x: string) => d.snap.colors.find((y) => y.code === x)?.ar ?? x;
-    if (items.length) { setSizes([...new Set(items.map((k) => k.size))]); setColors([...new Set(items.map((k) => ar(k.color)))].join('، ')); }
-    if (!name) setName(d.modelMap.get(w)?.name ?? '');
-    if (!code) setCode(w);
-  };
   const save = async () => {
-    const r = await run({ k: 'model', row: { id: m?.id, code, name, cl, wh, sizes, colors: splitList(colors), pat, mk, mkNote, price: Number(price) || 0, note, bom, ops } }, m ? 'اتحفظ الموديل' : 'اتضاف الموديل');
+    const r = await run({ k: 'model', row: { id: m?.id, code, name, cl, wh: m?.wh, sizes, colors: [...new Set(colors.flatMap(splitList))], pat, mk, mkNote, price: Number(price) || 0, note, bom, ops } }, m ? 'اتحفظ الموديل' : 'اتضاف الموديل');
     if (r) onClose();
   };
   const busy = m ? f.jobs.some((j) => j.md === m.id && isOpen(j)) : false;
@@ -91,10 +82,9 @@ function ModelSheet({ f, d, m, onClose }: { f: FacState; d: Derived; m: FacModel
           <Field label="الكود"><input value={code} onChange={(e) => setCode(e.target.value)} placeholder="TR-01" dir="ltr" /></Field>
           <Field label="الاسم" className="sm:col-span-2"><input value={name} onChange={(e) => setName(e.target.value)} placeholder="ترينج ميلتون" /></Field>
           <Field label="العميل (اختياري)"><select value={cl} onChange={(e) => setCl(e.target.value)}><option value="">أي عميل</option>{f.clients.filter((x) => !x.arch).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
-          <Field label="موديل المخزن (لأوردرات المخزن)"><select value={wh} onChange={(e) => pickWh(e.target.value)}><option value="">مش مربوط</option>{d.snap.models.map((x) => <option key={x.code} value={x.code}>{x.code} · {x.name}</option>)}</select></Field>
           {seesFactoryMoney() && <Field label="سعر القطعة للعميل"><DecInput value={price} onChange={setPrice} /></Field>}
-          <SizePicker value={sizes} onChange={setSizes} more={[...d.snap.skus.map((k) => k.size), ...f.models.flatMap((x) => x.sizes)]} />
-          <Field label="الألوان (افصل بفاصلة)" className="sm:col-span-2"><input value={colors} onChange={(e) => setColors(e.target.value)} placeholder="أسود، كحلي، رمادي" /></Field>
+          <SizePicker value={sizes} onChange={setSizes} more={f.models.flatMap((x) => x.sizes)} />
+          <ColorList value={colors} onChange={setColors} />
         </div>
         <div className="grid gap-3 rounded-xl border border-line p-3 sm:grid-cols-3">
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={pat} onChange={(e) => setPat(e.target.checked)} /> الباترون جاهز</label>
@@ -147,8 +137,8 @@ function ModelSheet({ f, d, m, onClose }: { f: FacState; d: Derived; m: FacModel
           </TableWrap>
         </section>
         {seesFactoryMoney() && (
-          <div className="grid grid-cols-2 gap-3 rounded-xl border border-line bg-lav/40 p-3 text-sm sm:grid-cols-5">
-            <Cost label="الخامات" v={c.mat} /><Cost label="المصنعية" v={c.lab} /><Cost label={`مصاريف عامة ${s.overhead}%`} v={c.ovh} /><Cost label="تكلفة القطعة" v={c.tot} strong />
+          <div className="grid grid-cols-2 gap-3 rounded-xl border border-line bg-lav/40 p-3 text-sm sm:grid-cols-4">
+            <Cost label="الخامات" v={c.mat} /><Cost label="المصنعية" v={c.lab} /><Cost label="تكلفة القطعة" v={c.tot} strong />
             <div><div className="text-xs text-muted">الهامش</div><b className={cn('num', c.margin < 0 ? 'text-crit' : 'text-good')}>{money(c.margin)} ({c.pct}%)</b></div>
           </div>
         )}

@@ -9,7 +9,7 @@ use Femini\Http\HttpError;
 use Femini\Http\Request;
 
 /**
- * Session login, CSRF token and brute-force protection.
+ * Session login, «افتكرني على الجهاز ده», CSRF token and brute-force protection.
  * The session only stores the user id; the user and the role's permissions are re-read from the
  * database on every request, so disabling a user or changing a role takes effect immediately.
  */
@@ -21,6 +21,11 @@ final class Auth
     private const DUMMY_HASH = '$2y$12$R4dLSBVXmkqMeuSyAvUohumOWjaQhTuFcOEncYBuGaBAMpniQ3ccG';
     private const IDLE_SECONDS = 12 * 3600;        // signed out after 12 hours without a request
     private const ABSOLUTE_SECONDS = 7 * 86400;    // and always after 7 days
+    // «افتكرني على الجهاز ده»: past the two limits above, such a browser gets a new session from its token instead of the login form
+    private const KEEP_COOKIE = 'femini_keep';
+    private const KEEP_SECONDS = 30 * 86400;       // 30 days without opening the app
+    private const KEEP_MAX_SECONDS = 90 * 86400;   // and always the password again after 90 days
+    private const KEEP_GRACE = 60;                 // the token before the current one is still taken for a minute
 
     public static function startSession(Request $req): void
     {
@@ -51,12 +56,15 @@ final class Auth
     {
         $id = $_SESSION['uid'] ?? null;
         if (!is_string($id)) {
-            return null;
+            return self::resume();
         }
         $now = time();
         if ($now - (int)($_SESSION['seen'] ?? 0) > self::IDLE_SECONDS || $now - (int)($_SESSION['born'] ?? 0) > self::ABSOLUTE_SECONDS) {
-            self::logout();
-            return null;
+            $back = self::resume();
+            if ($back === null) {
+                self::logout();
+            }
+            return $back;
         }
         $row = Database::one(
             'SELECT u.id, u.username, u.name, u.role_id, u.active, u.arch, u.pw_version, r.perms
@@ -77,6 +85,107 @@ final class Auth
             'id' => $row['id'], 'username' => $row['username'], 'name' => $row['name'],
             'role' => $row['role_id'], 'perms' => json_decode($row['perms'], true) ?: [],
         ];
+    }
+
+    /** After a sign-in with «افتكرني»: gives this browser its token. Only the token's hash is stored, never the password. */
+    private static function remember(Request $req, string $userId, int $pwVersion): void
+    {
+        $did = self::deviceId();
+        if ($did === null) {
+            return;
+        }
+        $secret = bin2hex(random_bytes(32));
+        $now = time();
+        try {
+            Database::run('DELETE FROM login_remember WHERE expires_at < UTC_TIMESTAMP()');   // keep the table small
+            Database::run('INSERT INTO login_remember (device_id, user_id, hash, prev_hash, rotated_at, pw_version, csrf, expires_at, until_at) VALUES (?,?,?,NULL,?,?,?,?,?)',
+                [$did, $userId, hash('sha256', $secret), self::utc($now), $pwVersion, self::csrfToken(), self::utc($now + self::KEEP_SECONDS), self::utc($now + self::KEEP_MAX_SECONDS)]);
+            self::keepCookie($did . '.' . $secret, $now + self::KEEP_SECONDS, $req->isHttps());
+        } catch (\PDOException) {
+            // the table is not there yet (before the migration ran): an ordinary sign-in
+        }
+    }
+
+    /** No live session: a browser that asked to be remembered gets a new one from its token. */
+    private static function resume(): ?array
+    {
+        $raw = $_COOKIE[self::KEEP_COOKIE] ?? null;
+        if (!is_string($raw)) {
+            return null;
+        }
+        $https = Request::fromGlobals()->isHttps();
+        if (!preg_match('/^([0-9a-f]{32})\.([0-9a-f]{64})$/', $raw, $m)) {
+            self::keepCookie(null, 0, $https);
+            return null;
+        }
+        [, $did, $secret] = $m;
+        $hash = hash('sha256', $secret);
+        $now = time();
+        try {
+            $row = Database::one(
+                'SELECT r.*, u.pw_version AS user_pwv FROM login_remember r
+                   JOIN login_devices d ON d.id = r.device_id AND d.user_id = r.user_id AND d.ended_at IS NULL
+                   JOIN users u ON u.id = r.user_id AND u.active = 1 AND u.arch = 0
+                  WHERE r.device_id = ?',
+                [$did]
+            );
+            if ($row === null || (int)$row['pw_version'] !== (int)$row['user_pwv'] || (string)$row['expires_at'] <= self::utc($now)) {
+                self::keepCookie(null, 0, $https);
+                return null;
+            }
+            $current = hash_equals((string)$row['hash'], $hash);
+            if ($current) {
+                // a new token for the next time. "AND hash = ?": of two tabs at once only one replaces it, the other goes on with
+                // the session it gets here and the cookie the first one set
+                $next = bin2hex(random_bytes(32));
+                $exp = min($now + self::KEEP_SECONDS, (int)strtotime($row['until_at'] . ' UTC'));
+                $won = Database::run('UPDATE login_remember SET hash = ?, prev_hash = ?, rotated_at = ?, expires_at = ? WHERE device_id = ? AND hash = ?',
+                    [hash('sha256', $next), $hash, self::utc($now), self::utc($exp), $did, $hash])->rowCount() === 1;
+                if ($won) {
+                    self::keepCookie($did . '.' . $next, $exp, $https);
+                }
+            } elseif (!hash_equals((string)($row['prev_hash'] ?? ''), $hash) || (string)$row['rotated_at'] < self::utc($now - self::KEEP_GRACE)) {
+                // a token that was already replaced: somebody else holds a copy. This browser's sign-in ends for both.
+                self::endDevices((string)$row['user_id'], $did, null, 'توكن دخول قديم اتستخدم تاني');
+                self::keepCookie(null, 0, $https);
+                return null;
+            }
+        } catch (\PDOException) {
+            return null;   // the table is not there yet
+        }
+        session_regenerate_id(true);
+        $_SESSION['uid'] = (string)$row['user_id'];
+        $_SESSION['pwv'] = (int)$row['pw_version'];
+        $_SESSION['born'] = $_SESSION['seen'] = $now;
+        $_SESSION['did'] = $did;
+        $_SESSION['dseen'] = 0;
+        $_SESSION['csrf'] = (string)$row['csrf'];   // the same for every tab of this browser, also those still open from before
+        return self::user();
+    }
+
+    private static function utc(int $t): string
+    {
+        return gmdate('Y-m-d H:i:s', $t);
+    }
+
+    private static function keepCookie(?string $value, int $expires, bool $https): void
+    {
+        setcookie(self::KEEP_COOKIE, $value ?? '', ['expires' => $value === null ? 1 : $expires, 'path' => '/', 'secure' => $https, 'httponly' => true, 'samesite' => 'Lax']);
+        if ($value === null) {
+            unset($_COOKIE[self::KEEP_COOKIE]);
+        } else {
+            $_COOKIE[self::KEEP_COOKIE] = $value;
+        }
+    }
+
+    /** The signed-in user changed their own password: this browser stays signed in (and remembered, if it was). */
+    public static function passwordChanged(int $version): void
+    {
+        $_SESSION['pwv'] = $version;
+        try {
+            Database::run('UPDATE login_remember SET pw_version = ? WHERE device_id = ?', [$version, self::deviceId() ?? '']);
+        } catch (\PDOException) {
+        }
     }
 
     public static function requireUser(): array
@@ -125,6 +234,9 @@ final class Auth
         if (in_array($req->method, ['GET', 'HEAD', 'OPTIONS'], true)) {
             return;
         }
+        if (!isset($_SESSION['uid'])) {
+            self::user();   // a remembered browser whose session is gone: its session (and CSRF token) comes back first
+        }
         $sent = $req->header('X-CSRF-Token') ?? '';
         $have = $_SESSION['csrf'] ?? '';
         if ($have === '' || !hash_equals($have, $sent)) {
@@ -132,7 +244,7 @@ final class Auth
         }
     }
 
-    public static function login(Request $req, string $username, string $password): array
+    public static function login(Request $req, string $username, string $password, bool $remember = false): array
     {
         $username = trim($username);
         $ip = $req->ip();
@@ -144,13 +256,13 @@ final class Auth
             throw new HttpError(429, 'too_many_attempts', 'محاولات كتير في نفس الوقت. جرّب بعد شوية.');
         }
         try {
-            return self::loginLocked($req, $username, $password, $ip);
+            return self::loginLocked($req, $username, $password, $ip, $remember);
         } finally {
             Database::value('SELECT RELEASE_LOCK(?)', [$lock]);
         }
     }
 
-    private static function loginLocked(Request $req, string $username, string $password, string $ip): array
+    private static function loginLocked(Request $req, string $username, string $password, string $ip, bool $remember): array
     {
         self::assertNotLocked($username, $ip);
 
@@ -167,10 +279,33 @@ final class Auth
         if (Passwords::needsRehash($hash)) {
             Database::run('UPDATE users SET pass_hash = ? WHERE id = ?', [Passwords::hash($password), $row['id']]);
         }
+        self::forgetBrowser($req);   // whoever was remembered on this browser before
         session_regenerate_id(true);
         self::bindSession($row['id'], (int)$row['pw_version']);
         unset($_SESSION['csrf']);
+        if ($remember) {
+            self::remember($req, $row['id'], (int)$row['pw_version']);
+        }
         return self::user() ?? throw new HttpError(401, 'bad_credentials', 'اسم المستخدم أو كلمة السر غلط.');
+    }
+
+    /** Ends the remembered sign-in this browser holds, if any. */
+    private static function forgetBrowser(Request $req): void
+    {
+        $raw = $_COOKIE[self::KEEP_COOKIE] ?? null;
+        if (!is_string($raw)) {
+            return;
+        }
+        if (preg_match('/^([0-9a-f]{32})\.([0-9a-f]{64})$/', $raw, $m)) {
+            try {
+                $owner = Database::value('SELECT user_id FROM login_remember WHERE device_id = ? AND hash = ?', [$m[1], hash('sha256', $m[2])]);
+                if (is_string($owner)) {
+                    self::endDevices($owner, $m[1], null, 'دخول جديد من نفس المتصفح');
+                }
+            } catch (\PDOException) {
+            }
+        }
+        self::keepCookie(null, 0, $req->isHttps());
     }
 
     /** Marks the session as belonging to a user at a given password version. */
@@ -236,10 +371,16 @@ final class Auth
             $args = [mb_substr($by, 0, 80), $userId];
             if ($only !== null) { $sql .= ' AND id = ?'; $args[] = $only; }
             if ($keep !== null) { $sql .= ' AND id <> ?'; $args[] = $keep; }
-            return Database::run($sql, $args)->rowCount();
+            $n = Database::run($sql, $args)->rowCount();
         } catch (\PDOException $e) {
             return 0;
         }
+        try {
+            Database::run('DELETE r FROM login_remember r JOIN login_devices d ON d.id = r.device_id WHERE d.user_id = ? AND d.ended_at IS NOT NULL', [$userId]);
+        } catch (\PDOException $e) {
+            // not there yet; resume() refuses an ended browser anyway
+        }
+        return $n;
     }
 
     public static function logout(): void
@@ -247,6 +388,9 @@ final class Auth
         $uid = $_SESSION['uid'] ?? null; $did = $_SESSION['did'] ?? null;
         if (is_string($uid) && is_string($did)) {
             self::endDevices($uid, $did, null, 'تسجيل خروج');
+        }
+        if (isset($_COOKIE[self::KEEP_COOKIE])) {
+            self::keepCookie(null, 0, Request::fromGlobals()->isHttps());
         }
         $_SESSION = [];
         if (session_status() === PHP_SESSION_ACTIVE) {

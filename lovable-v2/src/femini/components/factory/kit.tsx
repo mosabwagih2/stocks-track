@@ -22,7 +22,7 @@ const SHOWN = ['/factory/sales', '/factory/materials', '/factory/models', '/fact
 const FAC_PAGES = [
   { to: '/factory', label: 'لوحة المصنع', icon: Gauge },
   { to: '/factory/jobs', label: 'أوامر الشغل', icon: ClipboardList },
-  { to: '/factory/sales', label: 'المبيعات والمتابعة', icon: Handshake },
+  { to: '/factory/sales', label: 'المبيعات', icon: Handshake },
   { to: '/factory/plan', label: 'التخطيط والاحتياجات', icon: Layers },
   { to: '/factory/workers', label: 'العمال والجودة', icon: HardHat },
   { to: '/factory/purchasing', label: 'المشتريات والموردين', icon: ShoppingCart },

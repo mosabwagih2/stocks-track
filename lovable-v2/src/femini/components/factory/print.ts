@@ -6,7 +6,7 @@
  *    boxes to write the layers, the marker's length, the fabric taken and what was cut.
  */
 import { FEMINI_LOGO } from '../logo';
-import { FAC_STAGES, issued, jobAxes, jobNo, jobQty, qtNo, qtValue, sam, type FacJob, type FacQuote, type FacState } from '@/femini/domain/factory';
+import { FAC_STAGES, issued, jobAxes, jobNo, jobQty, sam, type FacJob, type FacState } from '@/femini/domain/factory';
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const n2 = (n: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(n);
@@ -67,18 +67,6 @@ function cutHtml(f: FacState, j: FacJob) {
 
 /** the printout's page */
 export const jobPrintHtml = (f: FacState, j: FacJob, what: 'card' | 'cut') => (what === 'card' ? cardHtml(f, j) : cutHtml(f, j));
-
-/** عرض السعر: for the client: the models, quantities, piece prices, the total, how long it holds */
-export function quotePrintHtml(f: FacState, q: FacQuote) {
-  const cl = f.clients.find((x) => x.id === q.cl);
-  const rows = q.lines.map((l, i) => { const m = f.models.find((x) => x.id === l.md);
-    return `<tr><td class="n">${i + 1}</td><td><b>${esc(m ? `${m.code ? `${m.code} · ` : ''}${m.name}` : '—')}</b>${l.note ? `<div class="mu">${esc(l.note)}</div>` : ''}${m ? `<div class="mu">المقاسات: ${esc(m.sizes.join('، '))} · الألوان: ${esc(m.colors.join('، '))}</div>` : ''}</td><td class="n">${n2(l.q)}</td><td class="n">${n2(l.price)}</td><td class="n"><b>${n2(l.q * l.price)}</b></td></tr>`; }).join('');
-  const meta: [string, string][] = [['العميل', cl?.name ?? '—'], ['التليفون', cl?.phone || '—'], ['صالح لحد', q.valid || '—'], ['الإجمالي', `${n2(qtValue(q))} ج`]];
-  return doc('عرض سعر', qtNo(q), q.date, meta, `<h2>الموديلات</h2><table><tr><th class="n">م</th><th>الموديل</th><th class="n">الكمية</th><th class="n">سعر القطعة</th><th class="n">القيمة</th></tr>${rows}
-<tr class="ft"><td colspan="4">الإجمالي (جنيه)</td><td class="n">${n2(qtValue(q))}</td></tr></table>
-<div class="nt"><small class="mu">ملاحظات وشروط</small><div>${esc(q.note) || 'الأسعار للقطعة شاملة الخامات والتشغيل. ميعاد التسليم بيتحدد مع تأكيد الأمر والعينة.'}</div></div>`);
-}
-export function printQuote(f: FacState, q: FacQuote) { return openPrint(quotePrintHtml(f, q)); }
 
 function openPrint(html: string) {
   const w = window.open('', '_blank'); if (!w) return false;

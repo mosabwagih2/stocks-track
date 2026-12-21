@@ -71,7 +71,7 @@ const routeTree = root.addChildren([
   page('/team', Team, 'الحضور والفريق'), page('/late', Late, 'أوردرات متأخرة'), page('/mfg', Mfg, 'التصنيع'), page('/deliveries', Deliveries, 'توريدات المصنع'), page('/market', MarketPage, 'أمازون ونون'), page('/activity', Activity, 'سجل النشاط'), page('/tickets', TicketsPage, 'التذاكر'),
   // the factory (المصنع / MRP): the admin's alone; for anyone else these addresses do not exist
   ...(seesFactory() ? [
-    facPage('/factory', FacHome, 'المصنع'), facPage('/factory/jobs', FacJobs, 'أوامر الشغل'), facPage('/factory/sales', FacSales, 'المبيعات والمتابعة'), facPage('/factory/workers', FacWorkers, 'العمال والجودة'), facPage('/factory/plan', FacPlan, 'التخطيط والاحتياجات'), facPage('/factory/purchasing', FacPurchasing, 'المشتريات والموردين'),
+    facPage('/factory', FacHome, 'المصنع'), facPage('/factory/jobs', FacJobs, 'أوامر الشغل'), facPage('/factory/sales', FacSales, 'المبيعات'), facPage('/factory/workers', FacWorkers, 'العمال والجودة'), facPage('/factory/plan', FacPlan, 'التخطيط والاحتياجات'), facPage('/factory/purchasing', FacPurchasing, 'المشتريات والموردين'),
     facPage('/factory/materials', FacMaterials, 'الخامات'), facPage('/factory/models', FacModels, 'الموديلات'), facPage('/factory/clients', FacClients, 'العملاء والحسابات'),
   ] : []),
   // old addresses (and links already sent in notifications): the decisions are on Insights, the ledger in Files (tickets: their own page, and still a tab of Orders)

@@ -77,7 +77,7 @@ final class UsersController
         }
         $version = UserRepository::setPassword($p['id'], (string)($b['password'] ?? ''));
         if ($self) {
-            $_SESSION['pwv'] = $version;     // keep this browser signed in; all others are signed out
+            Auth::passwordChanged($version);     // keep this browser signed in; all others are signed out
         }
         Auth::endDevices($p['id'], null, $self ? Auth::deviceId() : null, 'تغيير كلمة السر');
         Response::json(['ok' => true]);
@@ -95,9 +95,10 @@ final class UsersController
             self::guardAdminTarget($me, $p['id'], null);
         }
         $rows = Database::all(
-            'SELECT id, device, ip, created_at, last_seen FROM login_devices
-              WHERE user_id = ? AND ended_at IS NULL AND last_seen > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 7 DAY)
-              ORDER BY last_seen DESC',
+            'SELECT d.id, d.device, d.ip, d.created_at, d.last_seen, r.expires_at AS kept
+               FROM login_devices d LEFT JOIN login_remember r ON r.device_id = d.id AND r.expires_at > UTC_TIMESTAMP()
+              WHERE d.user_id = ? AND d.ended_at IS NULL AND (d.last_seen > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 7 DAY) OR r.device_id IS NOT NULL)
+              ORDER BY d.last_seen DESC',
             [$p['id']]
         );
         $mine = Auth::deviceId();
@@ -105,6 +106,7 @@ final class UsersController
             'id' => $r['id'], 'device' => $r['device'], 'ip' => $r['ip'],
             'since' => str_replace(' ', 'T', (string)$r['created_at']) . 'Z', 'seen' => str_replace(' ', 'T', (string)$r['last_seen']) . 'Z',
             'current' => $r['id'] === $mine,
+            'kept' => $r['kept'] === null ? null : str_replace(' ', 'T', (string)$r['kept']) . 'Z',   // «افتكرني»: until when
         ], $rows);
         Response::json(['ok' => true, 'devices' => $out]);
     }

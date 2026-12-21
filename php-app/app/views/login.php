@@ -18,6 +18,8 @@
   label{display:block;font-size:13px;margin:14px 0 6px;opacity:.85}
   input{width:100%;padding:13px 14px;border:1px solid var(--line);border-radius:12px;font-size:16px;background:transparent;color:inherit}
   input:focus{outline:2px solid var(--accent);outline-offset:1px}
+  .keep{display:flex;gap:10px;align-items:center;margin:18px 0 0;font-size:14px;opacity:1;cursor:pointer}
+  .keep input{width:18px;height:18px;margin:0;padding:0;flex:none;accent-color:var(--accent)}
   button{margin-top:20px;width:100%;padding:14px;border:0;border-radius:12px;background:var(--accent);color:#fff;font-size:16px;font-weight:600;cursor:pointer}
   button:disabled{opacity:.6}
   #err{min-height:22px;margin-top:14px;color:var(--crit);font-size:14px}
@@ -32,6 +34,7 @@
     <input id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus style="direction:ltr;text-align:start">
     <label for="p">كلمة السر</label>
     <input id="p" name="password" type="password" autocomplete="current-password" required>
+    <label class="keep" for="k"><input id="k" type="checkbox"><span>افتكرني على الجهاز ده</span></label>
     <button id="b" type="submit">دخول</button>
     <div id="err" role="alert"></div>
   </form>
@@ -44,7 +47,7 @@ document.getElementById('f').addEventListener('submit', async function (e) {
   try {
     var res = await fetch('api/auth/login', {
       method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({username: document.getElementById('u').value, password: document.getElementById('p').value})
+      body: JSON.stringify({username: document.getElementById('u').value, password: document.getElementById('p').value, remember: document.getElementById('k').checked})
     });
     var data = await res.json();
     if (res.ok) { location.reload(); return; }

@@ -68,9 +68,9 @@ export function AccountCard() {
   );
 }
 
-interface LoginDevice { id: string; device: string; ip: string; since: string; seen: string; current: boolean }
+interface LoginDevice { id: string; device: string; ip: string; since: string; seen: string; current: boolean; /** «افتكرني على الجهاز ده»: remembered until then */ kept?: string | null }
 
-/** The browsers an account is signed in on right now (last 7 days), each with «تسجيل خروج»; or all of them at once. */
+/** The browsers an account is signed in on right now (last 7 days, or remembered), each with «تسجيل خروج»; or all of them at once. */
 function DevicesSheet({ user, onClose }: { user: User; onClose: () => void }) {
   const toast = useToast();
   const [list, setList] = useState<LoginDevice[] | null>(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
@@ -91,7 +91,7 @@ function DevicesSheet({ user, onClose }: { user: User; onClose: () => void }) {
         <ul className="grid gap-2">{list.map((x) => (
           <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line p-3">
             <div className="grid gap-0.5 text-sm">
-              <b className="flex items-center gap-2">{x.device || 'جهاز'}{x.current && <Pill tone="good">الجهاز ده</Pill>}</b>
+              <b className="flex items-center gap-2">{x.device || 'جهاز'}{x.current && <Pill tone="good">الجهاز ده</Pill>}{x.kept && <Pill tone="info">متفتكر لحد {fmtDateTime(x.kept).split(/[،,]/)[0]}</Pill>}</b>
               <span className="num text-xs text-muted">دخل {fmtDateTime(x.since)} · آخر استخدام {fmtDateTime(x.seen)} · <span dir="ltr">{x.ip}</span></span>
             </div>
             {!x.current && <Button size="sm" variant="danger" disabled={busy} onClick={() => out(x.id)}><LogOut className="size-4" /> تسجيل خروج</Button>}

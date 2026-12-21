@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyFac, emptyFac, type FacCmd, type FacState } from '@/femini/domain/factory';
-import { jobPrintHtml, quotePrintHtml } from './print';
+import { jobPrintHtml } from './print';
 
 let n = 0;
 const run = (f: FacState, cmd: FacCmd) => applyFac(f, cmd, { actor: 'مصعب', today: '2026-12-20', now: '2026-12-20T10:00:00.000Z', uid: (p) => `${p}${++n}` });
@@ -18,14 +18,5 @@ describe('factory printouts', () => {
     expect(card).not.toContain('<سبورت>');   // escaped
     const cut = jobPrintHtml(f, j, 'cut');
     for (const x of ['تذكرة القص', 'ماركر 2 متر', 'عدد الطبقات', '141.75', 'اتقص']) expect(cut).toContain(x);
-  });
-
-  it('the quotation carries the client, each model with its quantity and price, and the total', () => {
-    let f = emptyFac(); let r;
-    r = run(f, { k: 'client', row: { name: 'كرو سبورت', phone: '01000000000' } }); f = r.state; const cl = r.id!;
-    r = run(f, { k: 'model', row: { code: 'TR1', name: 'ترينج', sizes: ['M', 'L'], colors: ['كحلي'], price: 320 } }); f = r.state; const md = r.id!;
-    f = run(f, { k: 'quote', row: { cl, valid: '2026-12-31', note: 'الدفع 50% مقدم', lines: [{ md, q: 500, price: 300, note: 'استك <عريض>' }] } }).state;
-    const h = quotePrintHtml(f, f.qts[0]);
-    for (const x of ['عرض سعر', 'ع-0001', 'كرو سبورت', '01000000000', '2026-12-31', 'TR1 · ترينج', '500', '150,000', 'الدفع 50% مقدم', 'استك &lt;عريض&gt;']) expect(h).toContain(x);
   });
 });

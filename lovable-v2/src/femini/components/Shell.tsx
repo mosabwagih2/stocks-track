@@ -195,7 +195,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             <button type="button" onClick={openPalette} className="flex h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3 text-sm text-muted transition hover:bg-lav" aria-label="بحث سريع (Ctrl+K)" title="بحث سريع (Ctrl+K)">
               <Search className="size-4" /><span className="hidden lg:inline">بحث</span><kbd className="hidden rounded border border-line px-1 font-mono text-[10px] lg:inline" dir="ltr">Ctrl K</kbd>
             </button>
-            <Notifications />
+            <Notifications key={String(inFactory)} factory={inFactory} />
           </div>
           <CommandPalette items={ALL_MENU.map((n) => ({ to: n.to, label: n.to.startsWith('/factory') ? `المصنع › ${n.label}` : n.label }))} />
         </header>

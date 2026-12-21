@@ -3,15 +3,15 @@
  * payments and discounts (paid), the balance after each line, and the open orders not delivered yet.
  */
 import { useState } from 'react';
-import { Archive, PhoneCall, Plus, Printer, Wallet } from 'lucide-react';
+import { Archive, Plus, Printer, Wallet } from 'lucide-react';
 import { PageHead } from '@/femini/components/PageHead';
 import { Spinner } from '@/femini/components/Spinner';
 import { ErrorBox } from '@/femini/components/shared';
 import { Alert, Button, Empty, Field, Kpi, Pill, Sheet, TableWrap, td, th } from '@/femini/components/ui';
 import { cn, fmt } from '@/femini/cn';
 import { runsFactory, seesFactoryMoney, takesPayments } from '@/femini/access';
-import { ACT_KIND_AR, aging, jobQty, dlvQty, PAY_KIND_AR, qtNo, qtValue, QT_STATE_AR, statement, type FacClient, type FacState, type PayKind } from '@/femini/domain/factory';
-import { ActForm, AgingBox, QT_TONE, QuoteForm, QuoteSheet } from '@/femini/components/factory/Sales';
+import { aging, jobQty, dlvQty, PAY_KIND_AR, statement, type FacClient, type FacState, type PayKind } from '@/femini/domain/factory';
+import { AgingBox } from '@/femini/components/factory/Sales';
 import { DecInput } from '@/femini/components/factory/fields';
 import type { Derived } from '@/femini/hooks/data';
 import { JobSheet } from '@/femini/components/factory/JobSheet';
@@ -44,7 +44,7 @@ export default function FacClients() {
             <tbody>
               {rows.map(({ c, s }) => (
                 <tr key={c.id} className="cursor-pointer transition hover:bg-lav/50" onClick={() => setOpen(c)}>
-                  <td className={td}><b>{c.name}</b>{c.own && <span className="ms-2"><Pill tone="info">المخزن</Pill></span>}</td>
+                  <td className={td}><b>{c.name}</b></td>
                   <td className={cn(td, 'font-mono tabular-nums')} dir="ltr">{c.phone || '—'}</td>
                   <td className={cn(td, 'font-mono tabular-nums')}>{s.open.length}</td>
                   {money$ && <><td className={cn(td, 'font-mono tabular-nums')}>{money(s.dr)}</td><td className={cn(td, 'font-mono tabular-nums')}>{money(s.cr)}</td><td className={cn(td, 'font-mono tabular-nums font-semibold', s.bal > 0 ? 'text-warn' : s.bal < 0 ? 'text-info' : '')}>{money(s.bal)}</td><td className={cn(td, 'font-mono tabular-nums text-crit')}>{(() => { const o = aging(f, c.id, d.today).overdue; return o ? money(o) : ''; })()}</td></>}
@@ -62,10 +62,9 @@ export default function FacClients() {
 
 function ClientForm({ f, c, onClose }: { f: FacState; c: FacClient | null; onClose: () => void }) {
   const run = useFacRun();
-  const [name, setName] = useState(c?.name ?? ''); const [phone, setPhone] = useState(c?.phone ?? ''); const [note, setNote] = useState(c?.note ?? ''); const [own, setOwn] = useState(c?.own ?? false);
+  const [name, setName] = useState(c?.name ?? ''); const [phone, setPhone] = useState(c?.phone ?? ''); const [note, setNote] = useState(c?.note ?? '');
   const [terms, setTerms] = useState(String(c?.terms ?? 0)); const [limit, setLimit] = useState(String(c?.limit ?? 0));
-  const ownTaken = f.clients.some((x) => x.own && !x.arch && x.id !== c?.id);
-  const save = async () => { const r = await run({ k: 'client', row: { id: c?.id, name, phone, note, own, terms: Number(terms) || 0, limit: Number(limit) || 0 } }, c ? 'اتحفظ العميل' : 'اتضاف العميل'); if (r) onClose(); };
+  const save = async () => { const r = await run({ k: 'client', row: { id: c?.id, name, phone, note, own: c?.own, terms: Number(terms) || 0, limit: Number(limit) || 0 } }, c ? 'اتحفظ العميل' : 'اتضاف العميل'); if (r) onClose(); };
   return (
     <Sheet title={c ? `تعديل ${c.name}` : 'عميل جديد'} onClose={onClose} footer={<div className="flex gap-2"><Button variant="primary" onClick={() => void save()}>احفظ</Button><Button variant="ghost" onClick={onClose}>إلغاء</Button></div>}>
       <div className="grid gap-3">
@@ -76,7 +75,6 @@ function ClientForm({ f, c, onClose }: { f: FacState; c: FacClient | null; onClo
           <Field label="مدة السداد (يوم من التسليم، 0 = عند التسليم)"><input type="number" min={0} max={365} value={terms} onChange={(e) => setTerms(e.target.value)} /></Field>
           <Field label="حد الائتمان (ج، 0 = من غير حد)"><input type="number" min={0} value={limit} onChange={(e) => setLimit(e.target.value)} /></Field>
         </div>}
-        <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={own} disabled={ownTaken && !own} onChange={(e) => setOwn(e.target.checked)} className="mt-1" /><span>ده المخزن بتاعنا (Fémini)<span className="block text-xs text-muted">تسليمات أوامره بتتبعت للمخزن كتوريد مصنع، والمخزن يستلمها.{ownTaken && !own ? ' (فيه عميل تاني متعلم كالمخزن)' : ''}</span></span></label>
       </div>
     </Sheet>
   );
@@ -85,14 +83,12 @@ function ClientForm({ f, c, onClose }: { f: FacState; c: FacClient | null; onClo
 function ClientSheet({ f, d, c, onClose }: { f: FacState; d: Derived; c: FacClient; onClose: () => void }) {
   const run = useFacRun(); const s = statement(f, c.id); const money$ = seesFactoryMoney();
   const [edit, setEdit] = useState(false); const [job, setJob] = useState<string | null>(null);
-  const [act, setAct] = useState(false); const [qt, setQt] = useState<string | null>(null); const [newQt, setNewQt] = useState(false);
-  const acts = f.acts.filter((a) => a.cl === c.id).sort((a, b) => b.t.localeCompare(a.t)); const qts = f.qts.filter((q) => q.cl === c.id && !q.arch).sort((a, b) => b.no - a.no);
-  const [amt, setAmt] = useState(''); const [kind, setKind] = useState<PayKind>('pay'); const [note, setNote] = useState(''); const [date, setDate] = useState(d.today);
+const [amt, setAmt] = useState(''); const [kind, setKind] = useState<PayKind>('pay'); const [note, setNote] = useState(''); const [date, setDate] = useState(d.today);
   const pay = async () => { const r = await run({ k: 'pay', cl: c.id, amt: Number(amt), kind, note, date }, `اتسجلت ${PAY_KIND_AR[kind]} لـ ${c.name}`); if (r) { setAmt(''); setNote(''); } };
   const jobs = f.jobs.filter((j) => j.cl === c.id && !j.arch).sort((a, b) => b.no - a.no);
   return (
-    <Sheet wide title={<span className="flex items-center gap-2">{c.name}{c.own && <Pill tone="info">المخزن</Pill>}</span>} onClose={onClose}
-      footer={<div className="flex flex-wrap gap-2">{runsFactory() && <Button onClick={() => setEdit(true)}>تعديل البيانات</Button>}{runsFactory() && <Button onClick={() => setAct(true)}><PhoneCall className="size-4" /> متابعة</Button>}{runsFactory() && <Button onClick={() => setNewQt(true)}><Plus className="size-4" /> عرض سعر</Button>}<Button variant="ghost" onClick={() => window.print()}><Printer className="size-4" /> اطبع الكشف</Button>{runsFactory() && <Button variant="ghost" className="ms-auto" disabled={s.open.length > 0} onClick={() => { if (confirm(`تأرشف ${c.name}؟`)) void run({ k: 'clientArch', id: c.id }, 'اتأرشف العميل').then((r) => r && onClose()); }}><Archive className="size-4" /> أرشفة</Button>}</div>}>
+    <Sheet wide title={c.name} onClose={onClose}
+      footer={<div className="flex flex-wrap gap-2">{runsFactory() && <Button onClick={() => setEdit(true)}>تعديل البيانات</Button>}<Button variant="ghost" onClick={() => window.print()}><Printer className="size-4" /> اطبع الكشف</Button>{runsFactory() && <Button variant="ghost" className="ms-auto" disabled={s.open.length > 0} onClick={() => { if (confirm(`تأرشف ${c.name}؟`)) void run({ k: 'clientArch', id: c.id }, 'اتأرشف العميل').then((r) => r && onClose()); }}><Archive className="size-4" /> أرشفة</Button>}</div>}>
       <div className="grid gap-4">
         {money$ ? (
           <>
@@ -132,21 +128,6 @@ function ClientSheet({ f, d, c, onClose }: { f: FacState; d: Derived; c: FacClie
             )}
           </>
         ) : <Alert>الحسابات والأسعار بتظهر لصلاحية «المصنع: دفعات وحسابات العملاء» أو «يشوف الفلوس».</Alert>}
-        <b className="text-sm">المتابعات</b>
-        {!acts.length ? <Empty>لسه مفيش متابعات مع العميل.</Empty> : (
-          <ul className="grid gap-2 text-sm">{acts.slice(0, 15).map((a) => (
-            <li key={a.id} className="flex flex-wrap gap-x-3 border-b border-grid pb-2"><span className="num text-xs text-muted">{a.date}</span><span className="text-xs text-muted">{ACT_KIND_AR[a.k]}</span><span className="flex-1">{a.note}</span>{a.next && <span className={cn('num text-xs', a.done ? 'text-muted line-through' : a.next <= d.today ? 'font-semibold text-crit' : 'text-info')}>متابعة {a.next}</span>}<span className="text-xs text-muted">{a.by}</span></li>
-          ))}</ul>
-        )}
-        {qts.length > 0 && <>
-          <b className="text-sm">عروض الأسعار</b>
-          <TableWrap>
-            <table className="w-full border-collapse text-sm">
-              <thead><tr><th className={th}>العرض</th><th className={th}>التاريخ</th><th className={th}>الحالة</th>{money$ && <th className={th}>القيمة</th>}</tr></thead>
-              <tbody>{qts.map((q) => <tr key={q.id} className="cursor-pointer hover:bg-lav/50" onClick={() => setQt(q.id)}><td className={cn(td, 'font-mono font-semibold')} dir="ltr">{qtNo(q)}</td><td className={cn(td, 'font-mono tabular-nums')}>{q.date}</td><td className={td}><Pill tone={QT_TONE[q.st]}>{QT_STATE_AR[q.st]}</Pill></td>{money$ && <td className={cn(td, 'font-mono tabular-nums')}>{money(qtValue(q))}</td>}</tr>)}</tbody>
-            </table>
-          </TableWrap>
-        </>}
         <b className="text-sm">أوردرات العميل</b>
         {!jobs.length ? <Empty>مفيش أوردرات.</Empty> : (
           <TableWrap>
@@ -166,9 +147,6 @@ function ClientSheet({ f, d, c, onClose }: { f: FacState; d: Derived; c: FacClie
       </div>
       {edit && <ClientForm f={f} c={c} onClose={() => setEdit(false)} />}
       {job && <JobSheet f={f} d={d} id={job} onClose={() => setJob(null)} />}
-      {act && <ActForm f={f} d={d} cl={c.id} onClose={() => setAct(false)} />}
-      {qt && <QuoteSheet f={f} d={d} id={qt} onClose={() => setQt(null)} onJob={(id) => { setQt(null); setJob(id); }} />}
-      {newQt && <QuoteForm f={f} d={d} cl={c.id} onClose={() => setNewQt(false)} onMade={(id) => { setNewQt(false); setQt(id); }} />}
     </Sheet>
   );
 }

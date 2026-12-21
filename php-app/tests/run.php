@@ -117,6 +117,11 @@ final class Client
         return $out;
     }
 
+    public function jarFile(): string
+    {
+        return $this->jar;
+    }
+
     /** The session id from the cookie jar (to age a session on disk). */
     public function sessionId(): string
     {
@@ -456,6 +461,55 @@ ok('the session file exists for the ageing test', $data !== '' && str_contains($
 file_put_contents($sf, preg_replace('/seen\|i:\d+;/', 'seen|i:' . (time() - 13 * 3600) . ';', $data));
 [$s] = $aged->call('GET', '/api/auth/me');
 ok('a session idle for more than 12 hours is signed out', $s === 401, $s);
+
+// ================= «افتكرني على الجهاز ده»: a token for the browser; never the password
+$admin->call('POST', '/api/users', ['username' => 'keep1', 'name' => 'متفتكر', 'role' => 'pack', 'password' => 'Keep-Lagoon-26']);
+$keepId = (string)Database::value("SELECT id FROM users WHERE username = 'keep1'");
+$jarGet = static function (Client $c, string $name): string { foreach (file($c->jarFile()) as $l) { if (preg_match('/\t' . $name . '\t(\S+)\s*$/', $l, $m)) { return $m[1]; } } return ''; };
+$jarSet = static function (Client $c, string $name, string $value): void { file_put_contents($c->jarFile(), preg_replace('/(\t' . $name . '\t)\S+/', '${1}' . $value, (string)file_get_contents($c->jarFile()))); };
+$lose = static function (Client $c) use ($tmp): void { @unlink($tmp . '/storage/sessions/sess_' . $c->sessionId()); };   // the server forgot the session
+$rows = static fn(): int => (int)Database::value('SELECT COUNT(*) FROM login_remember WHERE user_id = ?', [$keepId]);
+$in = static function (bool $keep) use ($port): Client { $c = new Client($port); [, $j] = $c->call('POST', '/api/auth/login', ['username' => 'keep1', 'password' => 'Keep-Lagoon-26', 'remember' => $keep]); $c->csrf = (string)($j['csrf'] ?? ''); return $c; };
+
+$plain = $in(false);
+ok('without the box: no token, and a lost session means the login form', $jarGet($plain, 'femini_keep') === '' && $rows() === 0);
+$lose($plain); [$s] = $plain->call('GET', '/api/auth/me'); ok('  (401)', $s === 401, $s);
+
+$k = $in(true); $t1 = $jarGet($k, 'femini_keep');
+ok('with the box: the browser gets a token, HttpOnly', $t1 !== '' && str_contains((string)file_get_contents($k->jarFile()), '#HttpOnly_') && $rows() === 1);
+$dbRow = json_encode(Database::one('SELECT * FROM login_remember WHERE user_id = ?', [$keepId]));
+ok('the database has neither the token nor the password', !str_contains($dbRow, explode('.', $t1)[1] ?? '?') && !str_contains($dbRow, 'Lagoon'));
+$lose($k); [$s, $j] = $k->call('GET', '/api/auth/me'); $t2 = $jarGet($k, 'femini_keep');
+ok('a lost session comes back from the token, which is replaced', $s === 200 && $t2 !== '' && $t2 !== $t1 && ($j['csrf'] ?? '') === $k->csrf, [$s, $j]);
+$lose($k); [$s] = $k->call('POST', '/api/auth/nothing', []);
+ok('a tab still open can go on writing: same CSRF token (404 here, not 403)', $s === 404, $s);
+$sf = $tmp . '/storage/sessions/sess_' . $k->sessionId();
+file_put_contents($sf, preg_replace('/seen\|i:\d+;/', 'seen|i:' . (time() - 13 * 3600) . ';', (string)file_get_contents($sf)));
+[$s] = $k->call('GET', '/api/auth/me'); ok('after 12 idle hours it is still signed in', $s === 200, $s);
+[$s, $j] = $admin->call('GET', "/api/users/$keepId/devices");
+ok('the devices list marks it as remembered', count(array_filter($j['devices'] ?? [], static fn($x) => $x['kept'] !== null)) === 1, $j);
+
+$tab = $in(true); $old = $jarGet($tab, 'femini_keep'); $lose($tab); $tab->call('GET', '/api/auth/me');
+$new = $jarGet($tab, 'femini_keep'); $jarSet($tab, 'femini_keep', $old); $lose($tab); [$s] = $tab->call('GET', '/api/auth/me');
+ok('two tabs opening together both get in (the token before, within a minute)', $s === 200, $s);
+Database::run('UPDATE login_remember SET rotated_at = DATE_SUB(rotated_at, INTERVAL 5 MINUTE) WHERE user_id = ?', [$keepId]);
+$thief = $in(false); file_put_contents($thief->jarFile(), file_get_contents($tab->jarFile())); $lose($thief); $jarSet($thief, 'femini_keep', $old);
+[$s] = $thief->call('GET', '/api/auth/me');
+$jarSet($tab, 'femini_keep', $new); $lose($tab); [$s2] = $tab->call('GET', '/api/auth/me');
+ok('a replaced token used later is refused, and ends that sign-in for whoever holds the new one', $s === 401 && $s2 === 401, [$s, $s2]);
+[$s] = $k->call('GET', '/api/auth/me'); ok('  the account\'s other browsers are not touched', $s === 200, $s);
+
+$x = $in(true); Database::run('UPDATE login_remember SET expires_at = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 MINUTE) WHERE device_id = ?', [explode('.', $jarGet($x, 'femini_keep'))[0]]);
+$lose($x); [$s] = $x->call('GET', '/api/auth/me'); ok('an expired token is refused', $s === 401, $s);
+$x = $in(true); $t = $jarGet($x, 'femini_keep'); $x->call('POST', '/api/auth/logout');
+ok('signing out removes the cookie and the row', $jarGet($x, 'femini_keep') === '' && Database::value('SELECT COUNT(*) FROM login_remember WHERE device_id = ?', [explode('.', $t)[0]]) == 0);
+$x = $in(true); $admin->call('POST', "/api/users/$keepId/devices/logout", ['device' => explode('.', $jarGet($x, 'femini_keep'))[0]]);
+$lose($x); [$s] = $x->call('GET', '/api/auth/me'); ok('a manager signing the device out kills its token', $s === 401, $s);
+$x = $in(true); [$s] = $x->call('POST', "/api/users/$keepId/password", ['password' => 'Keep-Harvest-90', 'current' => 'Keep-Lagoon-26']);
+$lose($x); [$s1] = $x->call('GET', '/api/auth/me'); $lose($k); [$s2] = $k->call('GET', '/api/auth/me');
+ok('changing the password: this browser stays remembered, the others do not', $s === 200 && $s1 === 200 && $s2 === 401, [$s, $s1, $s2]);
+$admin->call('PATCH', "/api/users/$keepId", ['active' => false]); $lose($x); [$s] = $x->call('GET', '/api/auth/me');
+ok('a disabled account cannot come back by its token', $s === 401, $s);
 
 // ================= browser protections
 [$s, $j] = $admin->call('POST', '/api/sync/push', ['since' => 0], null, ['Origin: http://evil.example']);

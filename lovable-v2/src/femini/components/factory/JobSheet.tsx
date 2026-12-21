@@ -1,18 +1,13 @@
 /**
  * One work order (أمر شغل): its stage (click a step), production counts (cut, sewn, finished), the materials it needs and
- * what was issued to it, deliveries to the client (and, for the warehouse's own orders, a factory delivery draft to the
- * warehouse), its log. And the form of a new order.
+ * what was issued to it, deliveries to the client, its log. And the form of a new order.
  */
 import { useMemo, useRef, useState } from 'react';
-import { Ban, Check, PackageCheck, Pencil, Printer, Send } from 'lucide-react';
+import { Ban, Check, PackageCheck, Pencil, Printer } from 'lucide-react';
 import { Alert, Button, Field, Pill, Seg, Sheet, Tabs, TableWrap, td, th } from '@/femini/components/ui';
 import { cn } from '@/femini/cn';
-import { repo } from '@/femini/data';
-import { useAct } from '@/femini/hooks/data';
 import { seesFactoryMoney, runsFactory } from '@/femini/access';
-import { can } from '@/femini/data/cpanel/ops';
-import { serverEdition } from '@/femini/data';
-import { jobLots, lotBalances, readiness, READY_AR, DEFECTS, opDone, qcOpen, aging, credit, qtNo, dlvCells, dlvQty, extraQty, FAC_STAGES, jobAxes, jobCost, jobNeeds, jobNo, jobQty, matBalance, PROD_STEPS, remainCells, splitCell, stageIdx, stepCells, stepRoom, type FacJob, type FacStage, type FacState, type ProdStep } from '@/femini/domain/factory';
+import { jobLots, lotBalances, readiness, READY_AR, DEFECTS, opDone, qcOpen, aging, credit, dlvCells, dlvQty, extraQty, FAC_STAGES, jobAxes, jobCost, jobNeeds, jobNo, jobQty, matBalance, PROD_STEPS, remainCells, splitCell, stageIdx, stepCells, stepRoom, type FacJob, type FacStage, type FacState, type ProdStep } from '@/femini/domain/factory';
 import { DecInput } from './fields';
 import { printJob } from './print';
 import type { Derived } from '@/femini/hooks/data';
@@ -37,8 +32,6 @@ export function JobSheet({ f, d, id, tab: tab0, dlv, onClose }: { f: FacState; d
         <div className="flex flex-wrap gap-2">
           {!MFG_PAUSED && <><Button size="sm" onClick={() => printJob(f, j, 'card')}><Printer className="size-4" /> كارت الشغل</Button>
           <Button size="sm" onClick={() => printJob(f, j, 'cut')}><Printer className="size-4" /> تذكرة القص</Button></>}
-          {j.mfg && <Pill tone="info">من أوردر المخزن {j.mfg.slice(4)}</Pill>}
-          {j.qt && (() => { const q = f.qts.find((x) => x.id === j.qt); return q ? <Pill tone="info">من عرض السعر {qtNo(q)}</Pill> : null; })()}
           {j.from && (() => { const sm = f.jobs.find((x) => x.id === j.from); return sm ? <Pill tone="info">من العينة {jobNo(sm)}</Pill> : null; })()}
         </div>
         {j.kind === 'sample' && !j.cx && <SampleBox f={f} d={d} j={j} />}
@@ -200,7 +193,7 @@ function ProdTab({ f, d, j, edit }: { f: FacState; d: Derived; j: FacJob; edit: 
   );
 }
 
-/** التكلفة الفعلية: what the order took of each material (against what the pieces should take), labour, overhead, per piece */
+/** التكلفة الفعلية: what the order took of each material (against what the pieces should take), labour, per piece */
 function CostTab({ f, j }: { f: FacState; j: FacJob }) {
   const c = jobCost(f, j);
   return (
@@ -228,7 +221,6 @@ function CostTab({ f, j }: { f: FacState; j: FacJob }) {
             ); })}
             <tr className="bg-lav/60"><td className={cn(td, 'font-semibold')} colSpan={4}>الخامات</td><td className={cn(td, 'font-mono tabular-nums font-semibold')}>{money(c.mat)}</td></tr>
             <tr><td className={td} colSpan={4}>شغل الخياطة ({c.basis} قطعة){c.labPaid > 0 && <span className="block text-xs text-muted">اتسجل للعمال بالقطعة عليه لحد دلوقتي: {money(c.labPaid)}</span>}</td><td className={cn(td, 'font-mono tabular-nums')}>{money(c.lab)}</td></tr>
-            <tr><td className={td} colSpan={4}>مصاريف عامة</td><td className={cn(td, 'font-mono tabular-nums')}>{money(c.ovh)}</td></tr>
             <tr className="bg-lav/60"><td className={cn(td, 'font-bold')} colSpan={4}>الإجمالي</td><td className={cn(td, 'font-mono tabular-nums font-bold text-accent')}>{money(c.tot)}</td></tr>
           </tbody>
         </table>
@@ -260,7 +252,7 @@ function MatsTab({ f, d, j, edit }: { f: FacState; d: Derived; j: FacJob; edit: 
       {jl.mixed.length > 0 && <Alert tone="warn">انتبه: {jl.mixed.map((x) => `${matOf(f, x.mt)?.name} اتصرف من ${x.lots.length} دفعات (${x.lots.map((l) => `${l.lot}: ${qtyFmt(l.q)}`).join('، ')})`).join(' · ')}. ممكن يبقى فيه فرق لون بين القطع.</Alert>}
       <TableWrap>
         <table className="w-full border-collapse text-sm">
-          <thead><tr><th className={th}>الخامة</th><th className={th}>المطلوب</th><th className={th}>اتصرف</th><th className={th}>الباقي</th><th className={th}>الرصيد في المخزن</th>{edit && <th className={th}>اصرف دلوقتي</th>}</tr></thead>
+          <thead><tr><th className={th}>الخامة</th><th className={th}>المطلوب</th><th className={th}>اتصرف</th><th className={th}>الباقي</th><th className={th}>الرصيد</th>{edit && <th className={th}>اصرف دلوقتي</th>}</tr></thead>
           <tbody>
             {needs.map((n) => {
               const t = matOf(f, n.mt)!; const bal = matBalance(f, n.mt);
@@ -291,20 +283,8 @@ function MatsTab({ f, d, j, edit }: { f: FacState; d: Derived; j: FacJob; edit: 
   );
 }
 
-/** the warehouse items a delivery maps to: the factory model's warehouse code + colour (Arabic name) + size */
-function warehouseLines(d: Derived, wh: string, grid: Record<string, number>) {
-  const ar = (code: string) => d.snap.colors.find((c) => c.code === code)?.ar ?? code;
-  const lines: { sku: string; q: number }[] = []; const missing: string[] = [];
-  for (const [k, q] of Object.entries(grid)) {
-    const [c, z] = splitCell(k);
-    const s = d.snap.skus.find((x) => x.model === wh && (ar(x.color) === c || x.color === c) && x.size === z);
-    if (s) lines.push({ sku: s.id, q }); else missing.push(`${c} ${z}`);
-  }
-  return { lines, missing };
-}
-
 function DlvTab({ f, d, j, edit }: { f: FacState; d: Derived; j: FacJob; /** the delivery to start editing */ edit?: string }) {
-  const run = useFacRun(); const act = useAct();
+  const run = useFacRun();
   const m = modelOf(f, j.md); const { colors, sizes } = jobAxes(j, m);
   // the form below adds a delivery, or changes the one picked (what is left is then counted without it)
   const e0 = j.dlv.find((x) => x.id === edit && !x.fd); const [edId, setEdId] = useState(e0?.id ?? ''); const ed = j.dlv.find((x) => x.id === edId);
@@ -312,21 +292,13 @@ function DlvTab({ f, d, j, edit }: { f: FacState; d: Derived; j: FacJob; /** the
   const [grid, setGrid] = useState<Record<string, number>>(e0?.grid ?? {}); const [note, setNote] = useState(e0?.note ?? ''); const [date, setDate] = useState(e0?.date ?? d.today);
   const open = (x: FacJob['dlv'][number] | null) => { setEdId(x?.id ?? ''); setGrid(x ? { ...x.grid } : {}); setNote(x?.note ?? ''); setDate(x?.date ?? d.today); if (x) form.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   const save = async () => { if (await run(ed ? { k: 'dlvEdit', id: j.id, dlv: ed.id, grid, date, note } : { k: 'deliver', id: j.id, grid, date, note }, ed ? 'اتعدّل التوريد' : 'اتسجل التوريد')) open(null); };
-  const own = !!f.clients.find((c) => c.id === j.cl)?.own; const wh = m?.wh ?? '';
-  const canSendWh = own && !!wh && (!serverEdition || can('fdsend'));
   const left = Object.values(rem).reduce((a, q) => a + q, 0);
-  const sendWh = async (dl: FacJob['dlv'][number]) => {
-    const { lines, missing } = warehouseLines(d, wh, dl.grid);
-    if (missing.length) { alert(`الأصناف دي مش موجودة في المخزن تحت الموديل ${wh}: ${missing.join('، ')}. ضيفها في المخزن الأول أو صحّح ألوان الموديل.`); return; }
-    const id = await act(() => repo.saveDeliveryDraft({ lines, note: modelLabel(m) }), 'اتعملت مسودة توريد للمخزن');
-    if (id) await run({ k: 'dlvLink', id: j.id, dlv: dl.id, fd: id }, 'التسليم اتربط بتوريد المخزن');
-  };
   return (
     <div className="grid gap-4">
       {j.dlv.length > 0 && (
         <TableWrap>
           <table className="w-full border-collapse text-sm">
-            <thead><tr><th className={th}>التاريخ</th><th className={th}>القطع</th>{seesFactoryMoney() && <th className={th}>القيمة</th>}<th className={th} /><th className={th}>التفاصيل</th><th className={th}>سجّله</th>{own && <th className={th}>المخزن</th>}</tr></thead>
+            <thead><tr><th className={th}>التاريخ</th><th className={th}>القطع</th>{seesFactoryMoney() && <th className={th}>القيمة</th>}<th className={th} /><th className={th}>التفاصيل</th><th className={th}>سجّله</th></tr></thead>
             <tbody>
               {j.dlv.map((x) => (
                 <tr key={x.id} className={cn(x.id === edId && 'bg-accent-soft')}>
@@ -336,14 +308,12 @@ function DlvTab({ f, d, j, edit }: { f: FacState; d: Derived; j: FacJob; /** the
                   <td className={td}>{!x.fd && !j.arch && runsFactory() && <span className="flex gap-1"><Button size="sm" variant="ghost" onClick={() => open(x)}><Pencil className="size-3.5" /> تعديل</Button><Button size="sm" variant="ghost" onClick={() => { const r = prompt(`سبب إلغاء توريد ${x.q} قطعة بتاريخ ${x.date}؟ هيتشال من حساب العميل.`); if (r !== null) void run({ k: 'dlvCancel', id: j.id, dlv: x.id, reason: r }, 'اتلغى التوريد').then((ok) => { if (ok && x.id === edId) open(null); }); }}><Ban className="size-3.5" /> إلغاء</Button></span>}</td>
                   <td className={cn(td, 'min-w-56 max-w-72 text-xs text-muted')}>{Object.entries(x.grid).map(([k, q]) => `${k.replace('|', ' ')}: ${q}`).join('، ')}{x.note ? ` · ${x.note}` : ''}</td>
                   <td className={cn(td, 'text-xs')}>{x.by}</td>
-                  {own && <td className={td}>{x.fd ? <Pill tone="good">اتبعت للمخزن</Pill> : canSendWh ? <Button size="sm" onClick={() => void sendWh(x)}><Send className="size-3.5" /> ابعته للمخزن</Button> : <Pill tone="warn">{wh ? 'مش متبعت' : 'الموديل مش مربوط بصنف'}</Pill>}</td>}
                 </tr>
               ))}
             </tbody>
           </table>
         </TableWrap>
       )}
-      {own && !wh && <Alert tone="warn">ده أوردر للمخزن، بس الموديل مش مربوط بموديل في المخزن. اربطه من صفحة الموديلات علشان التسليم يتبعت للمخزن كتوريد.</Alert>}
       {!left && !ed && !j.cx && <Alert tone="good">الأوردر اتورد كله{extraQty(j) ? <>، ومعاه <span className="num">{extraQty(j)}</span> قطعة زيادة</> : ''}. لو سلّمت قطع زيادة سجّلها تحت.</Alert>}
       {!j.cx && !j.arch && runsFactory() && (
         <div ref={form} className={cn('grid gap-3 rounded-xl border p-3', ed ? 'border-accent' : 'border-line')}>
@@ -358,7 +328,6 @@ function DlvTab({ f, d, j, edit }: { f: FacState; d: Derived; j: FacJob; /** the
               <Button variant="primary" disabled={!Object.keys(grid).length || !date} onClick={() => void save()}><Check className="size-4" /> {ed ? 'احفظ التعديل' : 'سجّل التوريد'}</Button>
             </div>
           </div>
-          {own && <p className="text-xs text-muted">أوردر المخزن: بعد التسليم اضغط «ابعته للمخزن» يتعمل توريد مصنع (مسودة) والمخزن يستلمه من صفحة توريدات المصنع.</p>}
         </div>
       )}
     </div>
@@ -384,7 +353,7 @@ export function NewJobSheet({ f, d, init, cl: cl0, onClose, onMade }: { f: FacSt
       {!clients.length || !models.length ? <Alert tone="warn">{!clients.length ? 'ضيف عميل الأول من صفحة العملاء.' : 'ضيف موديل الأول من صفحة الموديلات.'}</Alert> : (
         <div className="grid gap-4">
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="العميل"><select value={cl} disabled={!!init} onChange={(e) => { setCl(e.target.value); setMd(''); setGrid({}); }}>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}{c.own ? ' (المخزن)' : ''}</option>)}</select></Field>
+            <Field label="العميل"><select value={cl} disabled={!!init} onChange={(e) => { setCl(e.target.value); setMd(''); setGrid({}); }}>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
             <Field label="الموديل"><select value={md} disabled={!!init} onChange={(e) => { setMd(e.target.value); setGrid({}); setPrice(''); }}><option value="">اختار…</option>{shown.map((x) => <option key={x.id} value={x.id}>{modelLabel(x)}</option>)}</select></Field>
             <Field label="النوع"><select value={kind} onChange={(e) => setKind(e.target.value as 'order' | 'sample')}><option value="order">أوردر</option><option value="sample">عينة</option></select></Field>
             <Field label="تاريخ الأوردر"><input type="date" max={d.today} value={date} onChange={(e) => setDate(e.target.value)} /></Field>

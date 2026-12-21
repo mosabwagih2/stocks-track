@@ -1,6 +1,6 @@
 /* eslint prefer-const: ["error", { "destructuring": "all" }] -- each test reassigns the state it takes from setup(), not the ids beside it */
 import { describe, expect, it } from 'vitest';
-import { clientJobNo, extraQty, leftQty, buyPlan, jobLots, leadOf, lotBalances, readiness, supPerf, whereUsed, opRate, qcOpen, qcStats, workerStatement, workerStats, aging, credit, dueActs, salesFunnel, addWorkDays, applyFac, avgCost, buyList, onOrder, supStatement, emptyFac, facSettings, fromWarehouse, hallPlan, jobCost, jobNeeds, lineEfficiency, matBalance, modelCost, mrp, outputByDay, remainCells, sam, statement, stepCells, stepRoom, type FacCmd, type FacState } from './factory';
+import { clientJobNo, extraQty, leftQty, buyPlan, jobLots, leadOf, lotBalances, readiness, supPerf, whereUsed, opRate, qcOpen, qcStats, workerStatement, workerStats, aging, credit, facAlerts, clientMoney, samplesWaiting, addWorkDays, applyFac, avgCost, buyList, onOrder, supStatement, emptyFac, facSettings, hallPlan, jobCost, jobNeeds, lineEfficiency, matBalance, modelCost, mrp, outputByDay, remainCells, sam, statement, stepCells, stepRoom, type FacCmd, type FacState } from './factory';
 
 let n = 0;
 const ctx = (actor = 'مصعب') => ({ actor, today: '2026-12-20', now: `2026-12-20T10:00:${String(n % 60).padStart(2, '0')}.000Z`, uid: (p: string) => `${p}${++n}` });
@@ -26,8 +26,8 @@ describe('factory (MRP)', () => {
     const c = modelCost(m, f.mats, facSettings(f));
     expect(c.mat).toBe(88.65);                 // 0.45 × 1.05 × 180 + 0.9 × 4
     expect(c.lab).toBe(4.18);                  // 167 s = 2.78 min × 1.5
-    expect(c.tot).toBe(106.75);                // + 15 % overhead
-    expect(c.margin).toBe(213.25);
+    expect(c.tot).toBe(92.83);                 // materials + sewing, nothing else
+    expect(c.margin).toBe(227.18);
   });
 
   it('material needs, issue and the buy list', () => {
@@ -148,23 +148,8 @@ describe('factory: production on the floor, actual cost, the warehouse', () => {
     expect(c.mats.find((x) => x.mt === milton)).toMatchObject({ std: 45, used: 48, waste: 7, cost: 9600 });
     expect(c.mat).toBe(9960);                                             // 48 × 200 + 90 × 4
     expect(c.lab).toBe(418);                                              // 4.18 a piece
-    expect(c.per).toBe(Math.round(((9960 + 418) * 1.15 / 100) * 100) / 100);
+    expect(c.per).toBe(Math.round(((9960 + 418) / 100) * 100) / 100);
     expect(c.margin).toBe(Math.round((320 - c.per) * 100) / 100);
-  });
-
-  it("the warehouse's production order becomes work orders of the linked models", () => {
-    let { f } = setup();
-    let r = run(f, { k: 'client', row: { name: 'مخزن Fémini', own: true } }); f = r.state; const own = r.id!;
-    r = run(f, { k: 'model', row: { code: 'SH2', name: 'شورت', wh: 'SH2', sizes: ['M', 'L'], colors: ['اسود'], price: 0 } }); f = r.state;
-    const skus = [{ id: 'SH2-BLK-M', model: 'SH2', color: 'BLK', colorAr: 'اسود', size: 'M' }, { id: 'SH2-BLK-L', model: 'SH2', color: 'BLK', colorAr: 'اسود', size: 'L' },
-      { id: 'SH2-RED-L', model: 'SH2', color: 'RED', colorAr: 'احمر', size: 'L' }, { id: 'X9-BLK-L', model: 'X9', color: 'BLK', colorAr: 'اسود', size: 'L' }];
-    const w = fromWarehouse(f, [{ sku: 'SH2-BLK-M', qty: 12 }, { sku: 'SH2-BLK-L', qty: 8 }, { sku: 'SH2-RED-L', qty: 3 }, { sku: 'X9-BLK-L', qty: 4 }], skus);
-    expect(w.plans.map((p) => [p.md.code, p.grid, p.q])).toEqual([['SH2', { 'اسود|M': 12, 'اسود|L': 8 }, 20]]);
-    expect(w.missing.map((x) => x.sku)).toEqual(['SH2-RED-L', 'X9-BLK-L']);
-    const cl = f.clients[0].id;
-    expect(() => run(f, { k: 'job', row: { cl, md: w.plans[0].md.id, kind: 'order', due: '', grid: w.plans[0].grid, mfg: 'MFG-2026-12-20' } })).toThrow(/عميل المخزن/);
-    f = run(f, { k: 'job', row: { cl: own, md: w.plans[0].md.id, kind: 'order', due: '', grid: w.plans[0].grid, mfg: 'MFG-2026-12-20' } }).state;
-    expect(f.jobs.at(-1)).toMatchObject({ mfg: 'MFG-2026-12-20', cl: own });
   });
 });
 
@@ -197,23 +182,20 @@ describe('factory: purchasing', () => {
 });
 
 describe('factory: sales (CRM)', () => {
-  it('a quotation: drafted, changed, sent, won into work orders at its prices', () => {
+  it('the money cards: collected, and what is left, each client on its own', () => {
     let { f, cl, md } = setup();
-    expect(() => run(f, { k: 'quote', row: { cl, lines: [] } })).toThrow(/موديل واحد/);
-    let r = run(f, { k: 'quote', row: { cl, valid: '2026-12-31', lines: [{ md, q: 500, price: 300 }] } }); f = r.state; const q = r.id!;
-    f = run(f, { k: 'quote', row: { id: q, cl, valid: '2026-12-31', lines: [{ md, q: 600, price: 290, note: 'خصم كمية' }] } }).state;
-    expect([f.qts[0].no, f.qts[0].lines[0].q, f.qts[0].st]).toEqual([1, 600, 'draft']);
-    f = run(f, { k: 'quoteState', id: q, st: 'sent' }).state;
-    expect(salesFunnel(f).open.length).toBe(1);
-    expect(() => run(f, { k: 'quoteWin', id: q, grids: {} })).toThrow(/لون × مقاس/);
-    r = run(f, { k: 'quoteWin', id: q, due: '2027-01-15', grids: { 0: { 'كحلي|M': 250, 'كحلي|L': 350 } } }); f = r.state;
-    const j = f.jobs.find((x) => x.id === r.id)!;
-    expect([j.price, j.qt, j.due, j.grid['كحلي|L'], f.qts[0].st, f.qts[0].jobs]).toEqual([290, q, '2027-01-15', 350, 'won', [j.id]]);
-    expect(j.note).toMatch(/ع-0001 · خصم كمية/);
-    expect(() => run(f, { k: 'quote', row: { id: q, cl, lines: [{ md, q: 1, price: 1 }] } })).toThrow(/مينفعش يتعدّل/);
-    r = run(f, { k: 'quote', row: { cl, lines: [{ md, q: 100, price: 400 }] } }); f = r.state;
-    f = run(f, { k: 'quoteState', id: r.id!, st: 'lost', why: 'السعر عالي' }).state;
-    expect([salesFunnel(f).rate, f.qts[1].why]).toEqual([50, 'السعر عالي']);
+    let r = run(f, { k: 'client', row: { name: 'عميل تاني' } }); f = r.state; const c2 = r.id!;
+    const zero = clientMoney(f, '2026-12-21');
+    r = run(f, { k: 'job', row: { cl, md, kind: 'order', due: '', price: 100, grid: { 'كحلي|M': 10 } } }); f = r.state;
+    f = run(f, { k: 'deliver', id: r.id!, grid: { 'كحلي|M': 6 } }).state;
+    f = run(f, { k: 'pay', cl, amt: 250, kind: 'pay' }).state;
+    f = run(f, { k: 'pay', cl, amt: 50, kind: 'disc' }).state;
+    f = run(f, { k: 'pay', cl: c2, amt: 70, kind: 'pay' }).state;   // an advance: must not lower what the first one owes
+    const all = clientMoney(f, '2026-12-21');
+    expect([all.paid - zero.paid, all.pays - zero.pays, all.disc, all.left - zero.left, all.ahead]).toEqual([320, 2, 50, 300, 70]);
+    const one = clientMoney(f, '2026-12-21', cl);
+    expect([one.paid, one.left, one.ahead, one.left]).toEqual([250, 300, 0, statement(f, cl).bal]);
+    expect(clientMoney(f, '2026-12-21', c2)).toMatchObject({ paid: 70, left: 0, ahead: 70 });
   });
 
   it('a sample: the client approves it, and the bulk order opens from it', () => {
@@ -221,9 +203,9 @@ describe('factory: sales (CRM)', () => {
     let r = run(f, { k: 'job', row: { cl, md, kind: 'sample', due: '', grid: { 'كحلي|M': 1 } } }); f = r.state; const sm = r.id!;
     expect(() => run(f, { k: 'sample', id: jb, ok: true })).toThrow(/مش أمر عينة/);
     f = run(f, { k: 'deliver', id: sm, grid: { 'كحلي|M': 1 } }).state;
-    expect(salesFunnel(f).samples.map((x) => x.id)).toEqual([sm]);
+    expect(samplesWaiting(f).map((x) => x.id)).toEqual([sm]);
     f = run(f, { k: 'sample', id: sm, ok: true, note: 'عايز الاستك أعرض' }).state;
-    expect(salesFunnel(f).samples).toEqual([]);
+    expect(samplesWaiting(f)).toEqual([]);
     r = run(f, { k: 'job', row: { cl, md, kind: 'order', due: '', grid: { 'كحلي|M': 300 }, from: sm } }); f = r.state;
     expect(f.jobs.find((x) => x.id === r.id)!.from).toBe(sm);
     expect(f.jobs.find((x) => x.id === sm)!.log.at(-1)!.m).toMatch(/اتفتح منها أمر إنتاج/);
@@ -244,16 +226,14 @@ describe('factory: sales (CRM)', () => {
     expect(credit(f, cl).room).toBeLessThan(0);
   });
 
-  it('follow-ups: due ones show, and the next one with the client answers them', () => {
-    let { f, cl } = setup();
-    expect(() => run(f, { k: 'act', row: { cl, k: 'call', note: '' } })).toThrow(/حصل إيه/);
-    f = run(f, { k: 'act', row: { cl, k: 'call', note: 'بعتنا عرض السعر', date: '2026-12-15', next: '2026-12-18' } }).state;
-    expect(dueActs(f, '2026-12-17')).toEqual([]);
-    expect(dueActs(f, '2026-12-20').map((a) => a.note)).toEqual(['بعتنا عرض السعر']);
-    f = run(f, { k: 'act', row: { cl, k: 'visit', note: 'وافق مبدئيًا', next: '2026-12-27' } }).state;
-    expect([dueActs(f, '2026-12-20').length, f.acts[0].done, f.acts[1].done]).toEqual([0, true, false]);
-    f = run(f, { k: 'actDone', id: f.acts[1].id }).state;
-    expect(f.acts[1].done).toBe(true);
+  it('its own alerts: late money (only for who sees money), late orders, short materials, samples', () => {
+    let { f, cl, md } = setup(); const titles = (m = true) => facAlerts(f, '2027-03-01', m).map((a) => a.title).join('|');
+    let r = run(f, { k: 'job', row: { cl, md, kind: 'order', due: '2027-01-10', price: 100, grid: { 'كحلي|M': 10 } } }); f = r.state;
+    f = run(f, { k: 'deliver', id: r.id!, grid: { 'كحلي|M': 4 } }).state;
+    r = run(f, { k: 'job', row: { cl, md, kind: 'sample', due: '', grid: { 'كحلي|M': 1 }, price: 0 } }); f = run(r.state, { k: 'deliver', id: r.id!, grid: { 'كحلي|M': 1 } }).state;
+    expect(titles()).toMatch(/فات ميعاد تسليمه/); expect(titles()).toMatch(/400 ج متأخرة/); expect(titles()).toMatch(/خامة ناقصة/); expect(titles()).toMatch(/1 عينة مستنية/);
+    expect(titles(false)).not.toMatch(/ ج |ائتمان/);
+    expect(facAlerts(emptyFac(), '2027-03-01', true)).toEqual([]);
   });
 });
 
@@ -422,7 +402,7 @@ describe('factory: orders and deliveries on any day', () => {
     expect([j().st, j().dlv[0].q, statement(f, cl).rows.map((r) => [r.date, r.dr])]).toEqual(['ready', 290, [['2026-12-03', 290 * 320]]]);
     expect(j().log.some((l) => l.m.includes('2026-12-10 ← 2026-12-03') && l.m.includes('300'))).toBe(true);
     expect(() => run(f, { k: 'dlvEdit', id: jb, dlv, date: '2026-12-21', grid: { 'كحلي|M': 1 } })).toThrow(/المستقبل/);
-    f = run(f, { k: 'dlvLink', id: jb, dlv, fd: 'X1' }).state;
+    f = structuredClone(f); f.jobs.find((x) => x.id === jb)!.dlv.find((x) => x.id === dlv)!.fd = 'X1';   // sent to the warehouse in an older version
     expect(() => run(f, { k: 'dlvEdit', id: jb, dlv, date: '2026-12-01', grid: { 'كحلي|M': 1 } })).toThrow(/اتبعت للمخزن/);
   });
 
