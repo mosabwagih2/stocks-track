@@ -86,17 +86,18 @@ export function Bar({ value, total, tone = 'accent', className }: { value: numbe
 
 /**
  * The colour × size table of a work order: editable (quantities typed per cell) or read-only, with the totals per colour, per
- * size and overall. The marked cell of the grand total fills every cell with one number (up to its limit). `max` (read-only cells or limits) shows a «/ max» under each typed cell.
+ * size and overall. The marked cell beside a colour's total puts one number in every size of
+ * that colour (up to its limit). `max` (read-only cells or limits) shows a «/ max» under each typed cell.
  */
 export function GridTable({ colors, sizes, value, onChange, max, empty = '' }: { colors: string[]; sizes: string[]; value: Record<string, number>; onChange?: (v: Record<string, number>) => void; max?: Record<string, number>; empty?: ReactNode }) {
-  const [every, setEvery] = useState('');
+  const [every, setEvery] = useState<Record<string, string>>({});   // per colour, as typed
   const key = (c: string, z: string) => `${c}|${z}`;
   const rowSum = (c: string) => sizes.reduce((a, z) => a + (value[key(c, z)] ?? 0), 0);
   const colSum = (z: string) => colors.reduce((a, c) => a + (value[key(c, z)] ?? 0), 0);
   const all = colors.reduce((a, c) => a + rowSum(c), 0);
-  const fill = (raw: string) => {
-    setEvery(raw); const n = Math.max(0, Math.floor(+raw || 0)); const next: Record<string, number> = {};
-    for (const c of colors) for (const z of sizes) { const q = Math.min(n, max ? max[key(c, z)] ?? 0 : n); if (q) next[key(c, z)] = q; }
+  const fill = (c: string, raw: string) => {
+    setEvery({ ...every, [c]: raw }); const n = Math.max(0, Math.floor(+raw || 0)); const next = { ...value };
+    for (const z of sizes) { const k = key(c, z); const q = Math.min(n, max ? max[k] ?? 0 : n); if (q) next[k] = q; else delete next[k]; }
     onChange?.(next);
   };
   if (!colors.length || !sizes.length) return <p className="text-sm text-muted">{empty || 'الموديل مالوش ألوان أو مقاسات.'}</p>;
@@ -116,21 +117,21 @@ export function GridTable({ colors, sizes, value, onChange, max, empty = '' }: {
                       <div className="grid justify-items-center gap-0.5">
                         <input type="number" min={0} inputMode="numeric" value={v || ''} placeholder="0" aria-label={`${c} ${z}`} disabled={lim === 0}
                           className={cn('w-16 text-center', lim !== undefined && v > lim && 'border-crit')}
-                          onChange={(e) => { setEvery(''); const n = Math.max(0, Math.floor(+e.target.value || 0)); const next = { ...value }; if (n) next[k] = n; else delete next[k]; onChange(next); }} />
+                          onChange={(e) => { setEvery({ ...every, [c]: '' }); const n = Math.max(0, Math.floor(+e.target.value || 0)); const next = { ...value }; if (n) next[k] = n; else delete next[k]; onChange(next); }} />
                         {lim !== undefined && <span className="num text-[11px] text-muted">من {lim}</span>}
                       </div>
                     ) : <span className={cn('num', !v && 'text-muted')}>{v || '·'}</span>}
                   </td>
                 );
               })}
-              <td className={cn(td, 'font-mono tabular-nums text-center font-semibold')}>{rowSum(c)}</td>
+              <td className={cn(td, 'font-mono tabular-nums text-center font-semibold')}>{rowSum(c)}
+                {onChange && <input type="number" min={0} inputMode="numeric" value={every[c] ?? ''} placeholder="للكل" title={`الرقم ده يتكتب في كل مقاسات ${c}`} aria-label={`رقم لكل مقاسات ${c}`} onChange={(e) => fill(c, e.target.value)} className="mx-auto mt-1 block w-20 !border-2 !border-accent !bg-accent-soft text-center font-bold" />}</td>
             </tr>
           ))}
           <tr className="bg-lav/60">
             <td className={cn(td, 'font-semibold')}>الإجمالي</td>
             {sizes.map((z) => <td key={z} className={cn(td, 'font-mono tabular-nums text-center font-semibold')}>{colSum(z)}</td>)}
-            <td className={cn(td, 'font-mono tabular-nums text-center font-bold text-accent')}>{all}
-              {onChange && <input type="number" min={0} inputMode="numeric" value={every} placeholder="للكل" title="الرقم ده يتكتب في كل الخانات" aria-label="رقم لكل الخانات" onChange={(e) => fill(e.target.value)} className="mx-auto mt-1 block w-20 !border-2 !border-accent !bg-accent-soft text-center font-bold" />}</td>
+            <td className={cn(td, 'font-mono tabular-nums text-center font-bold text-accent')}>{all}</td>
           </tr>
         </tbody>
       </table>
