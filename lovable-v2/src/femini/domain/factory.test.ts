@@ -1,6 +1,6 @@
 /* eslint prefer-const: ["error", { "destructuring": "all" }] -- each test reassigns the state it takes from setup(), not the ids beside it */
 import { describe, expect, it } from 'vitest';
-import { clientJobNo, buyPlan, jobLots, leadOf, lotBalances, readiness, supPerf, whereUsed, opRate, qcOpen, qcStats, workerStatement, workerStats, aging, credit, dueActs, salesFunnel, addWorkDays, applyFac, avgCost, buyList, onOrder, supStatement, emptyFac, facSettings, fromWarehouse, hallPlan, jobCost, jobNeeds, lineEfficiency, matBalance, modelCost, mrp, outputByDay, remainCells, sam, statement, stepCells, stepRoom, type FacCmd, type FacState } from './factory';
+import { clientJobNo, extraQty, leftQty, buyPlan, jobLots, leadOf, lotBalances, readiness, supPerf, whereUsed, opRate, qcOpen, qcStats, workerStatement, workerStats, aging, credit, dueActs, salesFunnel, addWorkDays, applyFac, avgCost, buyList, onOrder, supStatement, emptyFac, facSettings, fromWarehouse, hallPlan, jobCost, jobNeeds, lineEfficiency, matBalance, modelCost, mrp, outputByDay, remainCells, sam, statement, stepCells, stepRoom, type FacCmd, type FacState } from './factory';
 
 let n = 0;
 const ctx = (actor = 'مصعب') => ({ actor, today: '2026-12-20', now: `2026-12-20T10:00:${String(n % 60).padStart(2, '0')}.000Z`, uid: (p: string) => `${p}${++n}` });
@@ -56,12 +56,11 @@ describe('factory (MRP)', () => {
     f = run(f, { k: 'prod', id: jb, f: 'cut', q: 300 }).state; expect(j().st).toBe('cut');
     f = run(f, { k: 'prod', id: jb, f: 'sewn', q: 300 }).state; expect(j().st).toBe('sew');
     f = run(f, { k: 'prod', id: jb, f: 'fin', q: 300 }).state; expect(j().st).toBe('ready');
-    expect(() => run(f, { k: 'deliver', id: jb, grid: { 'كحلي|M': 101 } })).toThrow(/أكبر من الباقي/);
     f = run(f, { k: 'deliver', id: jb, grid: { 'كحلي|M': 100, 'كحلي|L': 50 } }).state;
     expect(remainCells(j())).toEqual({ 'كحلي|L': 150 });
     expect(j().st).toBe('ready');
     expect(() => run(f, { k: 'cancel', id: jb, reason: '' })).toThrow(/الغي التوريدات/);
-    expect(() => run(f, { k: 'jobEdit', id: jb, grid: { 'كحلي|M': 99, 'كحلي|L': 200 } })).toThrow(/مينفعش الكمية تقل/);
+
     f = run(f, { k: 'deliver', id: jb, grid: { 'كحلي|L': 150 } }).state;
     expect(j().st).toBe('done');
     expect(() => run(f, { k: 'prod', id: jb, f: 'fin', q: 1 })).toThrow(/مقفول/);
@@ -404,6 +403,27 @@ describe('factory: orders and deliveries on any day', () => {
     expect([j().st, j().dlv.length, j().dlvx![0].q, j().dlvx![0].cx.reason, statement(f, cl).bal]).toEqual(['ready', 0, 300, 'غلط', 0]);
     f = run(f, { k: 'cancel', id: jb, reason: 'اتلغى' }).state;
     expect(() => run(f, { k: 'jobEdit', id: jb, note: 'x' })).toThrow(/مقفول/);
+  });
+
+  it('pieces over the order are extra: billed, and never make up for another size', () => {
+    let { f, jb, cl } = setup(); const j = () => f.jobs.find((x) => x.id === jb)!;   // M 100, L 200 at 320
+    f = run(f, { k: 'deliver', id: jb, grid: { 'كحلي|M': 300 } }).state;
+    expect([j().st === 'done', extraQty(j()), leftQty(j()), statement(f, cl).bal, statement(f, cl).openValue]).toEqual([false, 200, 200, 300 * 320, 200 * 320]);
+    f = run(f, { k: 'deliver', id: jb, grid: { 'كحلي|L': 200 } }).state; expect(j().st).toBe('done');
+    f = run(f, { k: 'deliver', id: jb, grid: { 'كحلي|L': 5 } }).state;      // more, after it was finished
+    expect([j().st, extraQty(j()), statement(f, cl).bal]).toEqual(['done', 205, 505 * 320]);
+    expect(() => run(f, { k: 'deliver', id: jb, grid: { 'أحمر|L': 5 } })).toThrow(/مش في ألوان/);
+  });
+
+  it('an old delivery is corrected: day and pieces, on the account and in the log', () => {
+    let { f, jb, cl } = setup(); const j = () => f.jobs.find((x) => x.id === jb)!;
+    f = run(f, { k: 'deliver', id: jb, grid: { 'كحلي|M': 100, 'كحلي|L': 200 }, date: '2026-12-10' }).state; const dlv = j().dlv[0].id;
+    f = run(f, { k: 'dlvEdit', id: jb, dlv, date: '2026-12-03', grid: { 'كحلي|M': 90, 'كحلي|L': 200 } }).state;
+    expect([j().st, j().dlv[0].q, statement(f, cl).rows.map((r) => [r.date, r.dr])]).toEqual(['ready', 290, [['2026-12-03', 290 * 320]]]);
+    expect(j().log.some((l) => l.m.includes('2026-12-10 ← 2026-12-03') && l.m.includes('300'))).toBe(true);
+    expect(() => run(f, { k: 'dlvEdit', id: jb, dlv, date: '2026-12-21', grid: { 'كحلي|M': 1 } })).toThrow(/المستقبل/);
+    f = run(f, { k: 'dlvLink', id: jb, dlv, fd: 'X1' }).state;
+    expect(() => run(f, { k: 'dlvEdit', id: jb, dlv, date: '2026-12-01', grid: { 'كحلي|M': 1 } })).toThrow(/اتبعت للمخزن/);
   });
 
   it('a tiny quantity of a material a piece is kept', () => {
