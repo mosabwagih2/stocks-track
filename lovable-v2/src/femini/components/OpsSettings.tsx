@@ -125,7 +125,7 @@ export function AiCard() {
   const copy = async () => { await navigator.clipboard.writeText(url).catch(() => {}); toast('اتنسخ الرابط'); };
   return (
     <Card title={<span className="flex items-center gap-2"><Bot className="size-4" /> الذكاء الاصطناعي (Claude / ChatGPT)</span>}>
-      <p className="text-sm">رابط واحد تحطه في Claude أو ChatGPT كـ «Connector»، وبعدها تسأله عن المخزون والأوردرات والتذاكر والحضور. قراءة بس، مش بيقدر يغيّر حاجة.</p>
+      <p className="text-sm">رابط واحد تحطه في Claude أو ChatGPT كـ «Connector»، وبعدها تسأله عن أي صفحة في السيستم: التخطيط و«لو حصل كذا»، والمخزون، والأوردرات، والتصنيع، وأمازون ونون، والتحصيل، والتحليلات، وغيرها. قراءة بس، مش بيقدر يغيّر حاجة.</p>
       {url ? (
         <div className="mt-3 grid gap-2">
           <Alert tone="warn">انسخ الرابط دلوقتي، مش هيظهر تاني. أي حد معاه الرابط يقدر يقرا البيانات، فما تبعتهوش لحد.</Alert>
