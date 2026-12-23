@@ -1,0 +1,74 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * The planner on the server (app/src/Plan) against the page's own answers, from the same raw rows. No database.
+ *   php tests/plan.php            the kept fixture (its answers are written by the app: lovable-v2 plan-parity.test.tsx)
+ *   php tests/plan.php <file>     the same for another file (PARITY_OUT of that test)
+ */
+
+spl_autoload_register(static function (string $class): void {
+    require dirname(__DIR__) . '/app/src/' . str_replace('\\', '/', substr($class, strlen('Femini\\'))) . '.php';
+});
+
+use Femini\Plan\Js;
+use Femini\Plan\Planner;
+use Femini\Plan\Sheet;
+use Femini\Plan\State;
+
+$pass = $fail = 0;
+function ok(string $name, bool $cond, mixed $detail = null): void
+{
+    global $pass, $fail;
+    $cond ? $pass++ : $fail++;
+    echo ($cond ? 'PASS ' : 'FAIL ') . $name . ($cond ? '' : '  -> ' . json_encode($detail, JSON_UNESCAPED_UNICODE)) . "\n";
+}
+
+/** @return array<int,string> what differs (fractions may differ in their last digits) */
+function near(mixed $a, mixed $b, string $at = ''): array
+{
+    if ((is_int($a) || is_float($a)) && (is_int($b) || is_float($b))) {
+        return abs($a - $b) <= 1e-9 * max(1, abs($a)) ? [] : ["$at: $a ≠ $b"];
+    }
+    if (is_array($a) && is_array($b)) {
+        $out = [];
+        foreach (array_keys($a + $b) as $k) {
+            $out = array_merge($out, near($a[$k] ?? null, $b[$k] ?? null, "$at/$k"));
+        }
+        return $out;
+    }
+    return $a === $b ? [] : ["$at: " . json_encode($a, JSON_UNESCAPED_UNICODE) . ' ≠ ' . json_encode($b, JSON_UNESCAPED_UNICODE)];
+}
+
+$raw = (string)file_get_contents($argv[1] ?? __DIR__ . '/fixtures/planner.json');
+$fx = json_decode($raw, true);
+$state = new State((array)json_decode($raw)->state, $fx['today'], $fx['sheets']);   // rows as objects, as Snapshot gives them
+foreach ($fx['cases'] as $i => $c) {
+    $p = new Planner($state, $c['settings']);
+    $b = $p->base;
+    $plan = $p->plan();
+    $got = [
+        'base' => ['items' => array_map(static fn($x) => ['out' => array_sum($x['out'])] + array_diff_key($x, ['model' => 1]), array_values($b['items']))] + array_intersect_key($b, array_flip(['end', 'stale', 'historyDays', 'curve', 'test', 'channels'])),
+        'orders' => $p->orders, 'market' => $p->market, 'levels' => $p->levels, 'plan' => $plan, 'compare' => $p->compare($plan['rows']),
+        'shifts' => ['model' => $p->shifts('model'), 'size' => $p->shifts('size'), 'color' => $p->shifts('color')], 'projection' => [],
+    ];
+    foreach ($b['items'] as $sku => $x) {
+        if ($x['rate'] > 0 && count($got['projection']) < 12) {
+            $got['projection'][$sku] = $p->projection((string)$sku);
+        }
+    }
+    $what = json_encode($c['settings']);
+    foreach ($c['expect'] as $part => $want) {
+        $d = near($want, $got[$part]);
+        ok("case $i, $part is the page's $what", $d === [], array_slice($d, 0, 5));
+    }
+}
+
+ok('halves round up, also below zero', [Js::round(2.5), Js::round(-2.5), Js::round(-0.4)] === [3, -2, 0]);
+ok('item codes sort as in the browser', Js::cmp('BR2-BLK-L', 'BR12-BLK-L', true) < 0 && Js::cmp('BR2-BLK-L', 'BR12-BLK-L') > 0 && Js::cmp('BR2-BLK-2XL', 'BR2-BLK-L') < 0);
+ok('a day is the Cairo day, summer time included', [Js::cairoDay(strtotime('2026-10-28T21:30:00Z') * 1000), Js::cairoDay(strtotime('2026-11-05T21:30:00Z') * 1000)] === ['2026-10-29', '2026-11-05']);
+ok('a sheet that lost a column is refused, as on the page', (static function () { try { Sheet::lines(['amazon' => [['sku'], ['A']]]); return false; } catch (\RuntimeException) { return true; } })());
+$none = new Planner(new State(['moves' => [], 'orders' => [], 'pickups' => [], 'docs' => []], '2026-12-23'));
+ok('nothing recorded yet: an empty plan, no error', $none->base === null && $none->plan()['total'] === 0 && $none->shifts('model') === []);
+echo "\n$pass passed, $fail failed\n";
+exit($fail ? 1 : 0);

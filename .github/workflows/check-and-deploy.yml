@@ -74,6 +74,9 @@ jobs:
       - name: Syntax of every PHP file
         working-directory: php-app
         run: find app public tools config tests -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+      - name: The planner on the server gives the page's numbers
+        working-directory: php-app
+        run: php tests/plan.php
       - name: API tests (real MySQL)
         working-directory: php-app
         env:
