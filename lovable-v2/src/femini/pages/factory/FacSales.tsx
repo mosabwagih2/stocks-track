@@ -80,12 +80,11 @@ export default function FacSales() {
           {!dlvs.length ? <Empty>لسه مفيش توريدات. اضغط «توريد لعميل» وسجّل اللي وردته بتاريخه.</Empty> : (
             <TableWrap>
               <table className="w-full border-collapse text-sm">
-                <thead><tr><th className={th}>تاريخ التوريد</th><th className={th}>العميل</th><th className={th}>الأوردر</th><th className={th}>الموديل</th><th className={th}>القطع</th>{money$ && <th className={th}>القيمة</th>}<th className={th} /><th className={th}>التفاصيل</th></tr></thead>
+                <thead><tr><th className={th}>تاريخ التوريد</th><th className={th}>العميل</th><th className={th}>الأوردر</th><th className={th}>الموديل</th><th className={th}>القطع</th>{money$ && <th className={th}>القيمة</th>}<th className={th}>التفاصيل</th></tr></thead>
                 <tbody>{dlvs.map(({ j, x }) => (
-                  <tr key={x.id} className="cursor-pointer hover:bg-lav/50" onClick={() => setJob(j.id)}>
+                  <tr key={x.id} className="cursor-pointer hover:bg-lav/50" onClick={() => (can && !x.fd ? setEditDlv({ j: j.id, x: x.id }) : setJob(j.id))}>
                     <td className={num}>{x.date}</td><td className={cn(td, 'font-semibold')}>{clientName(f, j.cl)}</td><td className={cn(td, 'whitespace-nowrap')}>{ordLabel(f, j)}</td><td className={td}>{modelLabel(modelOf(f, j.md))}</td>
                     <td className={cn(num, 'font-semibold')}>{fmt(x.q)}</td>{money$ && <td className={num}>{money(x.q * j.price)}</td>}
-                    <td className={td} onClick={(e) => e.stopPropagation()}>{can && !x.fd && <Button size="sm" variant="ghost" onClick={() => setEditDlv({ j: j.id, x: x.id })}><Pencil className="size-3.5" /> تعديل</Button>}</td>
                     <td className={cn(td, 'max-w-72 text-xs text-muted')}>{Object.entries(x.grid).map(([k, q]) => `${k.replace('|', ' ')}: ${q}`).join('، ')}{x.note ? ` · ${x.note}` : ''}</td>
                   </tr>
                 ))}</tbody>
