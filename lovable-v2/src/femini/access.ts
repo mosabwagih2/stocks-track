@@ -53,3 +53,6 @@ export const canCount = () => !serverEdition || can('count');
 
 /** A shop supply is confirmed by somebody else than whoever recorded it: «توريد للمحل», a manager or the admin (Rules::checkShopDelivery). */
 export const confirmsShopSupply = (by: string, me: string) => !serverEdition || ((can('ship') || isManagerUser()) && by !== me);
+
+/** The planner (التخطيط): what to make and what is over; the admin's and the managers'. It only reads what they already see. */
+export const seesPlanner = () => !serverEdition || isManagerUser();

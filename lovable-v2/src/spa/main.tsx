@@ -21,6 +21,7 @@ import Settings from '@/femini/pages/Settings';
 import Team, { Activity } from '@/femini/pages/Team';
 import Late from '@/femini/pages/Late';
 import TicketsPage from '@/femini/pages/Tickets';
+import Planner from '@/femini/pages/Planner';
 import Mfg from '@/femini/pages/Mfg';
 import Deliveries from '@/femini/pages/Deliveries';
 import MarketPage from '@/femini/pages/MarketPage';
@@ -34,7 +35,7 @@ import FacPurchasing from '@/femini/pages/factory/FacPurchasing';
 import FacSales from '@/femini/pages/factory/FacSales';
 import FacWorkers from '@/femini/pages/factory/FacWorkers';
 import { serverEdition } from '@/femini/data';
-import { seesFactory } from '@/femini/access';
+import { seesFactory, seesPlanner } from '@/femini/access';
 import { initInstall } from '@/femini/components/InstallApp';
 import { FAC_HOME, FAC_NAV } from '@/femini/components/factory/kit';
 import { installLatinDigits } from '@/femini/digits';
@@ -65,7 +66,7 @@ const facPage = (path: string, C: ComponentType, title: string) => (FAC_NAV.some
   : createRoute({ getParentRoute: () => root, path, beforeLoad: () => { throw redirect({ href: FAC_HOME }); } }) as unknown as ReturnType<typeof page>);
 const routeTree = root.addChildren([
   page('/', Today, 'اليوم'), page('/stock', Stock, 'المخزون'), page('/orders', Orders, 'الأوردرات'), page('/operations', Operations, 'العمليات'),
-  page('/ledger', Ledger, 'السجل'),
+  page('/ledger', Ledger, 'السجل'), ...(seesPlanner() ? [page('/plan', Planner, 'التخطيط')] : []),
   page('/insights', Insights, 'التحليلات'), page('/files', Files, 'الملفات'), page('/settings', Settings, 'الإعدادات'),
   // server-only pages (php-app/app/src/Ops)
   page('/team', Team, 'الحضور والفريق'), page('/late', Late, 'أوردرات متأخرة'), page('/mfg', Mfg, 'التصنيع'), page('/deliveries', Deliveries, 'توريدات المصنع'), page('/market', MarketPage, 'أمازون ونون'), page('/activity', Activity, 'سجل النشاط'), page('/tickets', TicketsPage, 'التذاكر'),
