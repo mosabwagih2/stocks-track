@@ -137,9 +137,20 @@ final class AiPages
         $note = '';
         $may = ['money' => Permissions::can($user, 'money'), 'admin' => Permissions::isAdmin($user), 'manager' => Permissions::isManager($user), 'retok' => Permissions::can($user, 'retok'),
             'swap' => Permissions::isManager($user) || Permissions::can($user, 'swap'), 'negdetail' => Permissions::isManager($user) || Permissions::can($user, 'negdetail'), 'name' => (string)$user['name']];
+        self::roomy();
         $state = new State(Snapshot::build($user)['state'], $today, self::sheets($note));
         $pages = new Pages($state, $may, $note);
         return $def[0] === 'settings' ? $pages->settingsPage() + self::people($user) : $pages->{$def[0]}($a);
+    }
+
+    /** a page is worked out from the whole history: a host's small memory limit is raised for this one answer (never lowered) */
+    private static function roomy(): void
+    {
+        $now = trim((string)ini_get('memory_limit'));
+        $mb = (int)$now * match (strtolower(substr($now, -1))) { 'g' => 1024, 'm' => 1, 'k' => 1 / 1024, default => 1 / 1048576 };
+        if ((int)$now !== -1 && $mb < 512) {
+            @ini_set('memory_limit', '512M');
+        }
     }
 
     /** the Amazon / noon sales sheet as the pages read it; without it the orders recorded here are counted, and the answer says so */
@@ -191,7 +202,7 @@ final class AiPages
         $n = max(0, min(200, (int)($a['events'] ?? 15)));
         $rows = array_filter(Activity::sessions($from, $to), static fn($s) => $q === '' || mb_stripos((string)$s['name'], $q) !== false);
         return ['from' => $from, 'to' => $to, 'sessions' => self::cut(array_map(static fn($s) => ['name' => $s['name'], 'device' => $s['device'], 'start' => $s['start'], 'last' => $s['last'], 'activeMinutes' => (int)round($s['active'] / 60), 'actions' => $s['n'],
-            'lastActions' => $n ? array_map(static fn($e) => ['at' => $e[0], 'what' => $e[1]], array_slice(array_filter($s['events'], static fn($e) => is_array($e) && isset($e[0], $e[1])), -$n)) : []], $rows), $a, 30)];
+            'lastActions' => $n ? array_map(static fn($e) => ['kind' => $e[0], 'what' => $e[1]], array_slice(array_filter($s['events'], static fn($e) => is_array($e) && isset($e[0], $e[1])), -$n)) : []], $rows), $a, 30)];
     }
 
     private static function files(array $user, array $a, string $today): array

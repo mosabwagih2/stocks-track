@@ -439,10 +439,12 @@ $said = '';
 $SKU = (string)($ask($KEY, 'stock_page', ['limit' => 1])['data']['items']['items'][0]['sku'] ?? '');
 foreach ($PAGE_TOOLS as $t) {
     $r = $ask($KEY, $t, $t === 'planner_item' ? ['sku' => $SKU] : ($t === 'planner' ? ['section' => 'all'] : []));
-    ok("the page tool $t answers", $r['status'] === 200 && !$r['error'] && is_array($r['data']) && (!$r['failed'] || $t === 'planner_item'), $r);
+    ok("the page tool $t answers", $r['status'] === 200 && !$r['error'] && ($r['failed'] ? $t === 'planner_item' && $r['text'] !== '' : is_array($r['data'])), $r);
     $said .= $r['text'];
 }
 ok('the page tools give no address, login name, sender, key or password', !preg_match('/"(ip|username|sender|caption|phone|password|password_hash|token|key|sid)":/', $said, $hit), $hit);
+$r = $ask($KEY, 'team_activity', ['events' => 200]);
+ok('the activity tool says what was done', str_contains($r['text'], '"kind":"page","what":"/stock"'), $r['text']);
 $r = $ask($KEY, 'planner', ['lead_days' => 99]);
 ok('a setting out of its limits is refused with a reason', $r['failed'] && $r['error'] === null && $r['text'] !== '', $r);
 $r = $ask($KEY, 'stock_page', ['section' => ['x']]);

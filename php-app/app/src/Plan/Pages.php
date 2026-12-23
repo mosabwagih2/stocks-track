@@ -1340,7 +1340,7 @@ final class Pages
             $o = ['id' => $s['id'], 'date' => $s['date'], 'by' => (string)($s['by'] ?? ''), 'supplyMoney' => $due = $s['totals']['due'] ?? 0] + (abs(($sum = array_sum(array_column($s['rows'], 'supply'))) - $due) > 0.005 ? ['rowsAddUpTo' => $sum] : []);
             foreach (['collect', 'return', 'partial'] as $t) {
                 $rs = array_filter($s['rows'], static fn($r) => $r['type'] === $t);
-                $o[$t] = ['orders' => count($rs), 'pieces' => array_sum(array_map(static fn($r) => max(0, $r['pieces'] ?? count($of[$r['ref']]['lines'] ?? [])), $rs)), 'supplyMoney' => array_sum(array_column($rs, 'supply'))];
+                $o[$t] = ['orders' => count($rs), 'pieces' => array_sum(array_map(static fn($r) => max(0, $r['pieces'] ?? count($of[$r['ref']]['lines'] ?? [])), $rs)), 'supplyMoney' => array_sum(array_column($rs, 'supply')), 'orderValue' => array_sum(array_map(static fn($r) => $of[$r['ref']]['total'] ?? 0, $rs))];
             }
             $blind = count(array_filter($s['rows'], static fn($r) => $r['type'] !== 'adjust' && !isset($r['pieces']) && !isset($of[$r['ref']])));   // archived or old orders: their pieces are not in the counts, as on the page
             return $o + ($blind ? ['ordersWithoutPieceCount' => $blind] : []) + ['corrections' => array_sum(array_column(array_filter($s['rows'], static fn($r) => $r['type'] === 'adjust'), 'supply'))];
@@ -1353,7 +1353,9 @@ final class Pages
             }
             throw new HttpError(404, 'not_found', 'مفيش تسوية بالرقم ده. هاته من section=settlements.');
         }
-        return ['settlements' => self::list(array_reverse($this->settles()), $a, 60, $head)];
+        [$from, $to] = [$this->day($a, 'from', ''), $this->day($a, 'to', '9999-12-31')];
+        $in = array_filter(array_reverse($this->settles()), static fn($s) => $s['date'] >= $from && $s['date'] <= $to);
+        return ['supplyMoneyOfThese' => array_sum(array_map(static fn($s) => $s['totals']['due'] ?? 0, $in)), 'settlements' => self::list($in, $a, 60, $head), 'note' => 'supplyMoney هو التوريد من الشيت، وorderValue قيمة الأوردرات في السيستم (الأوردر المؤرشف مش محسوب فيها).'];
     }
 
     // ---------------------------------------------------------------- the factory (accounts with «صفحة التصنيع»)

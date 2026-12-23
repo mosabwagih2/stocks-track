@@ -62,7 +62,7 @@ export function pageFacts(d: Derived, mk: MarketData | undefined, need: ShortRow
     lost: { orders: lost.map((x) => `${x.doc} ${x.ref} ${x.items.filter((i) => i.missing).length}`).sort(), decided: [dec.comp.pieces, dec.comp.value, dec.off.pieces, dec.off.value] },
     team: sorted(Object.fromEntries(Object.entries(team).map(([k, x]) => [k, [x.o, x.mk, x.p, x.days.size]]))),
     collections: Object.fromEntries(warehouseDays(s, ago(89), T).map((x) => [x.day, [x.orders, x.pieces, x.collected, x.returned, x.pending, x.collectedPieces, x.returnedPieces, x.pendingPieces, x.pendingValue, x.due, x.closedOn]])),
-    settlements: Object.fromEntries((s.settles ?? []).map((x) => { const z = settleSummary(x, (r) => ord.get(r)); return [x.id, [x.totals.due, z.all.money, ...(['collect', 'return', 'partial'] as const).flatMap((k) => [z[k].n, z[k].pieces, z[k].money])]]; })),
+    settlements: Object.fromEntries((s.settles ?? []).map((x) => { const z = settleSummary(x, (r) => ord.get(r)); return [x.id, [x.totals.due, z.all.money, ...(['collect', 'return', 'partial'] as const).flatMap((k) => [z[k].n, z[k].pieces, z[k].money, z[k].value])]]; })),
     holds: Object.fromEntries((s.holds ?? []).map((h) => [h.no, sorted(outstanding(h))])),
     supplies: Object.fromEntries(s.supplies.map((x) => { const b = supplyBalance(s.supplyLog, x.id), u = dailyUse(s.supplyLog, x.id, T); return [x.id, [b, r1(u), supplyStatus(x, b, u)]]; })),
     factory: {
