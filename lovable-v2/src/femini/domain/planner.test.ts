@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addDays } from './dates';
-import { backtest, plan, plannerBase, plannerHistory, projection, returnCurve, shifts, type DemandEvent, type PlannerInput, type Settings, type ShipEvent } from './planner';
+import { backtest, plan, plannerBase, plannerHistory, projection, returnCurve, shifts, withoutOrders, type DemandEvent, type PlannerInput, type Settings, type ShipEvent } from './planner';
 import type { Order, Snapshot } from './types';
 import { recordedPieces, type MkLine, type MkPost } from './market';
 
@@ -31,6 +31,9 @@ describe('planner', () => {
     const i = input({ balances: { 'A-R-M': { READY: 30 } }, events: daily('A-R-M', 10) }); const none = row(i, 'A-R-M');
     const some = row({ ...i, owed: { 'A-R-M': 50 } }, 'A-R-M'); expect(some).toMatchObject({ state: 'late', out: none.out, missing: none.missing, qty: none.qty - 50 });
     expect(row({ ...i, owed: { 'A-R-M': 5000 } }, 'A-R-M')).toMatchObject({ state: 'late', missing: 40, qty: 0 });
+    // the open orders left out: as if never asked for; what is already on its way still counts
+    const free = plan(withoutOrders(plannerBase({ ...i, owed: { 'A-R-M': 5000 } })!), S).rows.find((r) => r.sku === 'A-R-M')!; expect(free).toEqual(none);
+    const way = { ...i, sent: { 'A-R-M': 50 } }; expect(plan(withoutOrders(plannerBase({ ...way, owed: { 'A-R-M': 5000 } })!), S)).toEqual(plan(plannerBase(way)!, S));
     const p = projection(plannerBase({ ...i, owed: { 'A-R-M': 100 } })!, 'A-R-M', S, 14); expect([p[5].mid, p[7].mid, p[8].mid]).toEqual([0, 0, 50]);
     expect(row({ ...i, owed: { 'A-R-M': 50 }, sent: { 'A-R-M': 50 } }, 'A-R-M').missing).toBe(0);   // never both
     expect(row({ ...i, balances: { 'A-R-M': { READY: 500 } }, events: daily('A-R-M', 1), owed: { 'A-R-M': 900 } }, 'A-R-M').surplus).toBeLessThanOrEqual(440);

@@ -30,11 +30,11 @@ const N = ({ v, unit, className }: { v: string | number; unit?: string; classNam
 
 /** the lead and target days are facts about the factory: remembered on this device; the what-if numbers never are */
 const KEY = 'femini.planner';
-const saved = (): Partial<Settings> => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } };
+const saved = (): Partial<Settings> & { skipOrders?: boolean } => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } };
 const num = (v: string, min: number, max: number) => Math.min(max, Math.max(min, Math.round(Number(v) || 0)));
 
 /** One item: its days ahead without a new order, and the sum behind the amount, line by line. */
-function ItemSheet({ d, b, s, r, onClose }: { d: Derived; b: Base; s: Settings; r: PlanRow; onClose: () => void }) {
+function ItemSheet({ d, b, s, r, skipped, onClose }: { d: Derived; b: Base; s: Settings; r: PlanRow; /** open production orders are left out */ skipped: boolean; onClose: () => void }) {
   const rows = useMemo(() => projection(b, r.sku, s, Math.min(45, Math.max(14, (r.out ?? 45) + 7))), [b, r.sku, r.out, s]); const days = s.lead + s.target;
   const line = (k: string, v: ReactNode, strong = false) => <div className={cn('flex items-center justify-between gap-3 border-b border-grid py-2 text-sm last:border-0', strong && 'font-semibold')}><span className={strong ? '' : 'text-muted'}>{k}</span><b>{v}</b></div>;
   return (
@@ -46,12 +46,13 @@ function ItemSheet({ d, b, s, r, onClose }: { d: Derived; b: Base; s: Settings; 
       {r.state !== 'check' && <div className="rounded-xl border border-line px-3 py-1">
         {line('جاهز على الرف', <N v={r.ready} />)}
         {r.open > 0 && line('محجوز لأوردرات ما خرجتش', <N v={`− ${fmt(r.open)}`} />)}
-        {r.owed > 0 && line(`عند المصنع (محسوب بعد ${daysAr(s.lead)})`, <N v={`+ ${fmt(r.owed)}`} />)}
+        {r.owed > 0 && line(skipped ? 'في الطريق من المصنع' : `عند المصنع (محسوب بعد ${daysAr(s.lead)})`, <N v={`+ ${fmt(r.owed)}`} />)}
         {r.back > 0 && line(`راجع متوقع خلال ${daysAr(days)}`, <N v={`+ ${fmt(r.back)}`} />)}
         {r.rate > 0 && line(`الطلب خلال ${daysAr(days)}: ${one(r.rate)} في اليوم${r.band.hi > 1.005 ? `، ومعاه احتياطي ${pc(r.band.hi - 1)}` : ''}`, <N v={`− ${fmt(r.rate * r.band.hi * days)}`} />)}
         {r.qty > 0 ? line('اطلب من المصنع', <N v={r.qty} className="text-accent" />, true) : line('اطلب من المصنع', 'مش محتاج دلوقتي', true)}
         {r.surplus > 0 && line('زيادة عن بيع 60 يوم', <N v={r.surplus} />)}
       </div>}
+      {skipped && <p className="text-xs text-muted">أوامر التصنيع المفتوحة مش محسوبة هنا.</p>}
       {r.qty > 0 && s.cap > 0 && <p className="text-xs text-muted">الكمية مقصوصة على حد المصنع.</p>}
     </Sheet>
   );
@@ -75,7 +76,7 @@ function ShiftList({ title, rows }: { title: string; rows: Shift[] }) {
 }
 
 export default function Planner() {
-  const { d, isLoading, error } = useDerived(); const p = usePlanner(d);
+  const { d, isLoading, error } = useDerived(); const [skip, setSkip] = useState(() => saved().skipOrders === true); const p = usePlanner(d, skip);
   const [tab, setTab] = useState<Tab>('order'); const [pick, setPick] = useState<string | null>(null); const tabs = useRef<HTMLDivElement>(null);
   const start = useMemo<Settings>(() => ({ lead: saved().lead ?? d?.snap.plan.cover ?? 7, target: saved().target ?? d?.snap.plan.target ?? 7, growth: 0, cap: 0 }), [d?.snap.plan.cover, d?.snap.plan.target]);
   const [edit, setEdit] = useState<Partial<Settings>>({}); const [model, setModel] = useState(''); const [boost, setBoost] = useState(0);
@@ -95,13 +96,16 @@ export default function Planner() {
   const missing = total(late, 'missing'); const surplus = total(over, 'surplus'); const back = total(now.rows, 'back'); const owed = total(now.rows, 'owed'); const days = s.lead + s.target;
   const whatIf = s.growth !== 0 || s.cap > 0 || !!s.models; const backAll = b.curve[b.curve.length - 1]; const real = [...moved.model, ...moved.size, ...moved.color].filter((x) => x.real);
   const mkLast = b.channels.filter((x) => x.ch === 'amazon' || x.ch === 'noon').reduce((a, x) => (x.last > a ? x.last : a), '');
-  const set = (k: 'lead' | 'target' | 'growth' | 'cap', v: number) => { setEdit((e) => ({ ...e, [k]: v })); if (k === 'lead' || k === 'target') try { localStorage.setItem(KEY, JSON.stringify({ lead: s.lead, target: s.target, [k]: v })); } catch { /* private window: kept for this visit only */ } };
+  const set = (k: 'lead' | 'target' | 'growth' | 'cap', v: number) => { setEdit((e) => ({ ...e, [k]: v })); if (k === 'lead' || k === 'target') try { localStorage.setItem(KEY, JSON.stringify({ ...saved(), lead: s.lead, target: s.target, [k]: v })); } catch { /* private window: kept for this visit only */ } };
+  const orders = p!.orders; const skipped = skip && orders > 0;   // open production orders left out of every number
+  const countOrders = (on: boolean) => { setSkip(!on); if (!on && tab === 'chase') setTab('order'); try { localStorage.setItem(KEY, JSON.stringify({ ...saved(), skipOrders: !on })); } catch { /* private window: kept for this visit only */ } };
   const row = pick ? now.rows.find((r) => r.sku === pick) : undefined; const names = (rows: PlanRow[]) => rows.slice(0, 3).map((r) => `\u2067${skuLabel(d.skuMap, r.sku)}\u2069`).join('، ');   // each name kept whole: colour and size do not mix with the next one
   const go = (t: Tab) => { setTab(t); tabs.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
-  const xls = () => exportExcel({ section: 'التخطيط: المطلوب من المصنع', period: `${s.lead} يوم توصيل + ${s.target} يوم تغطية`, filters: whatIf ? `سيناريو: طلب ${s.growth}%${s.models ? `، ${model} ${boost}%` : ''}${s.cap ? `، حد ${s.cap} قطعة` : ''}` : 'الوضع العادي', date: d.today },
+  const xls = () => exportExcel({ section: 'التخطيط: المطلوب من المصنع', period: `${s.lead} يوم توصيل + ${s.target} يوم تغطية`, filters: (skipped ? 'من غير أوامر التصنيع المفتوحة، ' : '') + (whatIf ? `سيناريو: طلب ${s.growth}%${s.models ? `، ${model} ${boost}%` : ''}${s.cap ? `، حد ${s.cap} قطعة` : ''}` : 'الوضع العادي'), date: d.today },
     [{ name: 'المطلوب', rows: [['الكود', 'الموديل', 'اللون', 'المقاس', 'اطلب', 'الحالة', 'جاهز', 'محجوز لأوردرات', 'عند المصنع', 'الطلب في اليوم', 'راجع متوقع'], ...buy.map((r) => { const k = d.skuMap.get(r.sku); return [r.sku, r.model, k?.color ?? '', k?.size ?? '', r.qty, STATE[r.state][0], r.ready, r.open, r.owed, Math.round(r.rate * 10) / 10, r.back]; })] }]);
   const numIn = (k: 'lead' | 'target' | 'cap', min: number, max: number) => <input key={`${k}${s[k]}`} type="number" min={min} max={max} defaultValue={s[k] || (k === 'cap' ? '' : s[k])} placeholder={k === 'cap' ? 'من غير حد' : undefined} onBlur={(e) => set(k, num(e.target.value, min, max))} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />;
   const col = { out: ['هيخلص يوم', (r) => <Pill tone={STATE[r.state][1]} title={STATE[r.state][0]}>{runsOut(r, b.today)}</Pill>], ready: ['جاهز', (r) => <N v={r.ready} />], owed: ['عند المصنع', (r) => <N v={r.owed} />], rate: ['الطلب في اليوم', (r) => <N v={one(r.rate)} />], missing: ['هينقص', (r) => (r.missing ? <N v={r.missing} className="font-semibold text-crit" /> : '—')] } satisfies Record<string, Col>;
+  const coming: Col[] = !skipped ? [col.owed] : owed > 0 ? [['في الطريق', col.owed[1]]] : [];
   const todo: { tab: Tab; tone: string; title: ReactNode; text: ReactNode }[] = [
     ...(check.length ? [{ tab: 'order' as const, tone: 'bg-crit', title: <>اجرد {itemsAr(check.length)}</>, text: 'رصيدهم على السيستم بالسالب، فمش داخلين في الحساب لحد ما يتجردوا.' }] : []),
     ...(buy.length ? [{ tab: 'order' as const, tone: 'bg-accent', title: <>اطلب {piecesAr(now.total)} من المصنع</>, text: <>في {itemsAr(buy.length)}، وابدأ بـ {names(buy)}.</> }] : []),
@@ -114,11 +118,12 @@ export default function Planner() {
       <PageHead title="التخطيط" sub={`محسوب من آخر ${daysAr(b.historyDays)} في مخزنك، لحد ${dmy(b.end)}`}><Button onClick={() => void xls()} disabled={!buy.length}><FileSpreadsheet className="size-4" /> المطلوب Excel</Button></PageHead>
       <div className="grid gap-4">
         {b.stale > 3 && <Alert tone="warn">آخر بيك أب متسجل من {daysAr(b.stale)} ({dmy(b.end)}). الحساب بيفترض إن الرصيد لسه زي ما هو، فارفع الجديد الأول قبل ما تاخد قرار.</Alert>}
+        {skipped && <Alert tone="warn"><span className="flex flex-wrap items-center justify-between gap-2"><span>أوامر التصنيع المفتوحة ({piecesAr(orders)}) مش محسوبة، والأرقام كأنها مش جاية. لو المصنع سلّمها، هيبقى عندك زيادة.</span><Button size="sm" onClick={() => countOrders(true)}>احسبها تاني</Button></span></Alert>}
         {whatIf && <Alert tone="info">الأرقام دي على السيناريو اللي اخترته تحت، مش الوضع العادي.</Alert>}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 [&_b.num]:justify-self-start">
           <Kpi label="هيخلص قبل التوريد" value={fmt(late.length)} sub={late.length ? `صنف، هينقصهم ${piecesAr(missing)} خلال ${daysAr(s.lead)}` : 'مفيش صنف هيخلص قبل ما الجديد يوصل'} tone={late.length ? 'crit' : 'good'} onClick={() => go('order')} />
           <Kpi label="اطلب من المصنع" value={fmt(now.total)} sub={`قطعة في ${itemsAr(buy.length)}${money && buy.length ? `، بـ ${fmt(value(buy, 'qty'))} ج` : ''}`} onClick={() => go('order')} />
-          <Kpi label="لسه عند المصنع" value={fmt(owed)} sub="قطعة اتطلبت وما وصلتش" onClick={chase.length ? () => go('chase') : undefined} />
+          <Kpi label="لسه عند المصنع" value={fmt(owed + (skipped ? orders : 0))} sub={skipped ? 'قطعة، مش داخلة في الحساب' : 'قطعة اتطلبت وما وصلتش'} onClick={chase.length ? () => go('chase') : undefined} />
           <Kpi label="الطلب في اليوم" value={fmt(total(now.rows, 'rate'))} sub={whatIf ? 'قطعة، على السيناريو' : b.channels.filter((x) => x.rate >= 0.5).map((x) => `${CHANNEL[x.ch]} ${fmt(x.rate)}`).join(' · ')} />
           <Kpi label="راجع متوقع من العملاء" value={fmt(back)} sub={`قطعة خلال ${daysAr(days)}، مخصومة من المطلوب`} />
           <Kpi label="زيادة عن بيع 60 يوم" value={fmt(surplus)} sub={`قطعة في ${itemsAr(over.length)}${money ? `، بـ ${fmt(value(over, 'surplus'))} ج` : ''}`} tone={surplus ? 'warn' : undefined} onClick={() => go('over')} />
@@ -129,7 +134,8 @@ export default function Planner() {
         </Card>}
         <Card title="الحساب مبني على إيه؟" hint="غيّر أي رقم والصفحة كلها بتتحسب من جديد، ومفيش رصيد بيتغير" action={whatIf ? <Button size="sm" variant="ghost" onClick={() => { setEdit((e) => ({ lead: e.lead ?? s.lead, target: e.target ?? s.target })); setModel(''); setBoost(0); }}><RotateCcw className="size-3.5" /> ارجع للوضع العادي</Button> : undefined}>
           <div className="grid gap-6 lg:grid-cols-[2fr_3fr]">
-            <div><h3 className="mb-3 text-sm font-semibold">المصنع</h3><div className="grid grid-cols-2 items-start gap-4"><Field label="بيوصّل في كام يوم">{numIn('lead', 0, 30)}</Field><Field label="تكفي كام يوم بعدها">{numIn('target', 1, 30)}</Field></div></div>
+            <div><h3 className="mb-3 text-sm font-semibold">المصنع</h3><div className="grid grid-cols-2 items-start gap-4"><Field label="بيوصّل في كام يوم">{numIn('lead', 0, 30)}</Field><Field label="تكفي كام يوم بعدها">{numIn('target', 1, 30)}</Field></div>
+              {orders > 0 && <label className="mt-4 flex w-fit cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={!skip} onChange={(e) => countOrders(e.target.checked)} className="size-4 accent-accent" /> احسب أوامر التصنيع المفتوحة ({piecesAr(orders)})</label>}</div>
             <div><h3 className="mb-3 text-sm font-semibold">لو حصل كذا؟</h3><div className="grid items-start gap-4 sm:grid-cols-3">
               <Field label={s.growth ? `الطلب كله ${s.growth > 0 ? 'يزيد' : 'يقل'} ${Math.abs(s.growth)}%` : 'الطلب كله زي ما هو'}><input type="range" min={-50} max={100} step={10} value={s.growth} onChange={(e) => set('growth', Number(e.target.value))} className="h-9 accent-accent" /></Field>
               <div className="grid gap-1.5"><Field label={model ? `الطلب على ${model} ${boost < 0 ? 'يقل' : 'يزيد'} ${Math.abs(boost)}%` : 'حملة على موديل'}><select value={model} onChange={(e) => { setModel(e.target.value); setBoost(e.target.value ? boost || 50 : 0); }}><option value="">من غير</option>{d.modelOrder.map((m) => <option key={m} value={m}>{m}</option>)}</select></Field>
@@ -140,13 +146,13 @@ export default function Planner() {
           {whatIf && <Alert tone="info" className="mt-4">{now.wanted !== usual.total ? <>المطلوب في السيناريو ده <b>{fmt(now.wanted)}</b> بدل <b>{fmt(usual.total)}</b>، والناقص قبل التوريد <b>{fmt(missing)}</b> بدل <b>{fmt(total(usual.rows, 'missing'))}</b>.</> : 'السيناريو ده مش بيغيّر المطلوب.'}
             {s.cap > 0 && now.wanted > now.total && <> المصنع هيعمل <b>{fmt(now.total)}</b> من <b>{fmt(now.wanted)}</b>، فالكمية هتكفي {now.lasts > 0 ? `${daysAr(now.lasts)} بس بعد التوصيل بدل ${daysAr(s.target)}` : 'لحد التوصيل بالكتير'}، موزعة على الأصناف كلها.</>}{s.cap > 0 && now.wanted <= now.total && ' حد المصنع كفاية للمطلوب كله.'}</Alert>}
         </Card>
-        <div ref={tabs} className="scroll-mt-20"><Tabs value={tab} onChange={setTab} className="mb-0" tabs={[['order', `اطلب (${fmt(buy.length)})`], ['chase', `استعجل المصنع (${fmt(chase.length)})`], ['over', `زيادة (${fmt(over.length)})`], ['shift', `إيه اللي اتغير${real.length ? ` (${fmt(real.length)})` : ''}`], ['compare', 'مقارنة بالقاعدة'], ['trust', 'الدقة وطريقة الحساب']]} /></div>
+        <div ref={tabs} className="scroll-mt-20"><Tabs value={tab} onChange={setTab} className="mb-0" tabs={[['order', `اطلب (${fmt(buy.length)})`], ...(skipped && !chase.length ? [] : [['chase', `استعجل المصنع (${fmt(chase.length)})`] as [Tab, string]]), ['over', `زيادة (${fmt(over.length)})`], ['shift', `إيه اللي اتغير${real.length ? ` (${fmt(real.length)})` : ''}`], ['compare', 'مقارنة بالقاعدة'], ['trust', 'الدقة وطريقة الحساب']]} /></div>
         {tab === 'order' && <Card title="اطلب من المصنع النهارده" hint="دوس على أي صنف تشوف الحسبة خطوة بخطوة">
-          <Rows d={d} rows={buy} onPick={(r) => setPick(r.sku)} cols={[['اطلب', (r) => <N v={r.qty} className="font-semibold text-accent" />], col.out, col.missing, col.ready, col.owed, col.rate, ['راجع متوقع', (r) => <N v={r.back} />]]} />
+          <Rows d={d} rows={buy} onPick={(r) => setPick(r.sku)} cols={[['اطلب', (r) => <N v={r.qty} className="font-semibold text-accent" />], col.out, col.missing, col.ready, ...coming, col.rate, ['راجع متوقع', (r) => <N v={r.back} />]]} />
           {check.length > 0 && <div className="mt-5"><h3 className="mb-2 text-sm font-semibold">اجردهم الأول: رصيدهم بالسالب ({fmt(check.length)})</h3><Rows d={d} rows={[...check].sort((x, y) => y.rate - x.rate)} onPick={(r) => setPick(r.sku)} cols={[['على السيستم', (r) => <N v={r.ready} className="font-semibold text-crit" />], col.rate]} /></div>}
         </Card>}
         {tab === 'chase' && <Card title="استعجلهم من المصنع" hint="اتطلبوا قبل كده بكمية كفاية، بس هيخلصوا قبل ما توصل">
-          <Rows d={d} rows={chase} onPick={(r) => setPick(r.sku)} cols={[col.out, col.missing, col.ready, col.owed, col.rate]} />
+          <Rows d={d} rows={chase} onPick={(r) => setPick(r.sku)} cols={[col.out, col.missing, col.ready, ...coming, col.rate]} />
           {owed > 0 && <p className="mt-3 text-xs leading-relaxed text-muted">لو أمر قديم مش هيتسلّم، اقفله من صفحة التصنيع. طول ما هو مفتوح، الكمية بتاعته بتتخصم من المطلوب.</p>}
         </Card>}
         {tab === 'over' && <Card title="عندك منها أكتر من بيع 60 يوم" hint="ما تصنّعش منها، وفكر في عرض أو باندل">
@@ -157,7 +163,7 @@ export default function Planner() {
           <div className="grid items-start gap-4 lg:grid-cols-3"><ShiftList title="الموديلات" rows={moved.model} /><ShiftList title="المقاسات" rows={moved.size} /><ShiftList title="الألوان" rows={moved.color} /></div></> : <Empty>محتاج 4 أسابيع بيانات على الأقل</Empty>)}
         {tab === 'compare' && <Card title="قاعدة التصنيع قصاد الحساب ده" hint="في الوضع العادي، من غير السيناريو">
           <p className="mb-4 text-sm leading-relaxed text-muted">القاعدة الحالية: أي صنف يقل عن {fmt(d.snap.plan.lv.max)} يكمّل لـ {fmt(d.snap.plan.lv.goal)}، مهما كان بيبيع قد إيه. النهارده هتطلب {piecesAr(cmp.total)}{cmp.slow > 0 ? `، منهم ${fmt(cmp.slow)} (${pc(cmp.slow / cmp.total)}) في أصناف هيبقى عندك منها أكتر من شهرين` : ''}{cmp.under > 0 ? `، وأقل من المحتاج بـ ${piecesAr(cmp.under)} في الأصناف السريعة` : ''}.</p>
-          <Rows d={d} rows={cmp.diff.map((x) => x.r)} onPick={(r) => setPick(r.sku)} cols={[['القاعدة', (r) => <N v={cmp.cur.get(r.sku) ?? 0} />], ['الحساب', (r) => <N v={r.qty} className="font-semibold text-accent" />], col.rate, col.ready, col.owed]} />
+          <Rows d={d} rows={cmp.diff.map((x) => x.r)} onPick={(r) => setPick(r.sku)} cols={[['القاعدة', (r) => <N v={cmp.cur.get(r.sku) ?? 0} />], ['الحساب', (r) => <N v={r.qty} className="font-semibold text-accent" />], col.rate, col.ready, ...coming]} />
         </Card>}
         {tab === 'trust' && <Card title="التوقع بيغلط قد إيه؟">
           {b.test.weeks ? <><p className="mb-4 text-sm leading-relaxed text-muted">رجعنا لآخر {count(b.test.weeks, 'أسبوع', 'أسبوعين', 'أسابيع')}، وتوقعنا كل أسبوع من اللي قبله بس، وقارنّاه باللي اتطلب فعلًا.{b.test.weeks < 6 && ' العدد ده قليل، فخد الأرقام كمؤشر.'}</p>
@@ -167,7 +173,7 @@ export default function Planner() {
             <div><dt>الطلب في اليوم</dt><dd>متوسط آخر 14 يوم وآخر 28 يوم، من فيندور وأمازون ونون والمحل.</dd></div>
             <div><dt>هيخلص</dt><dd>أول يوم الجاهز والراجع مش هيكفوا فيه الطلب المتوقع.</dd></div>
             <div><dt>هينقص</dt><dd>القطع اللي هتتطلب ومش هتلاقيها لحد ما الجديد يوصل.</dd></div>
-            <div><dt>اطلب</dt><dd>طلب {daysAr(days)} ومعاه الاحتياطي، ناقص الجاهز والراجع واللي عند المصنع.</dd></div>
+            <div><dt>اطلب</dt><dd>طلب {daysAr(days)} ومعاه الاحتياطي، ناقص الجاهز والراجع{skipped ? '. أوامر التصنيع المفتوحة مش محسوبة.' : ' واللي عند المصنع.'}</dd></div>
             <div><dt>راجع متوقع</dt><dd>من كل 100 قطعة خرجت من فيندور بيرجع حوالي {fmt(backAll * 100)}. نفس المعدل لكل الموديلات، ومن غير مرتجع أمازون ونون.</dd></div>
             <div><dt>زيادة</dt><dd>الجاهز اللي هيفضل بعد 60 يوم بيع، حتى لو الطلب زاد.</dd></div>
           </dl>
@@ -176,7 +182,7 @@ export default function Planner() {
             {p!.market === 'none' && <li>أمازون ونون مش محسوبين: مفيش شيت واصل ولا أوردرات متسجلة.</li>}</ul>
         </Card>}
       </div>
-      {row && <ItemSheet d={d} b={b} s={s} r={row} onClose={() => setPick(null)} />}
+      {row && <ItemSheet d={d} b={b} s={s} r={row} skipped={skipped} onClose={() => setPick(null)} />}
     </>
   );
 }

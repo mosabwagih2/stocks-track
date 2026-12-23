@@ -167,6 +167,8 @@ there. `php-app/tests/` has the PHP test scripts (run on a server with PHP).
 - An item with a balance below zero is never planned on: it has to be counted first.
 - What the factory owes on open production orders is counted only after the lead days: it lowers what to order, it never hides an item
   that runs out first (`posOf` in `domain/planner.ts`). An old order that will not be delivered must be closed, or the plan orders too little.
+- «احسب أوامر التصنيع المفتوحة» off (`withoutOrders`, kept in the browser): no open production order counts in any number on the page; what the
+  factory already sent still does. It changes nothing on the production page. The assistant is in the owner's trial copy only.
 - Demand is every channel's: Vendoor, the shop, and Amazon / noon from the sheet plus the exits recorded here (`recordedPieces`, never both).
   The history starts with the biggest channel's first day, so a small channel's older orders do not read as a jump.
 - A return is dated by its document. Orders archived by «بداية جديدة» lost theirs: only the day typed on the order is left (`rt.date`), up to

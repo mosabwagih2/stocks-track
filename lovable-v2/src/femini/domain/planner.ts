@@ -156,6 +156,9 @@ export function plannerBase(i: PlannerInput): Base | null {
   };
 }
 
+/** The same history with the open production orders left out: only what the factory already sent is still expected from it. */
+export const withoutOrders = (b: Base): Base => ({ ...b, items: b.items.map((x) => (x.owed === x.sent ? x : { ...x, owed: x.sent })) });
+
 type Item = Base['items'][number];
 /** pieces of an item expected back within 1…HORIZON days: from what is out now, and from what will leave */
 function backPath(it: Item, curve: number[], rate: number): number[] {
