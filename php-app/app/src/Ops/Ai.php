@@ -108,13 +108,15 @@ final class Ai
                 'initialize' => [
                     'protocolVersion' => is_string($m['params']['protocolVersion'] ?? null) ? $m['params']['protocolVersion'] : self::PROTOCOL,
                     'capabilities' => ['tools' => ['listChanged' => false]],
-                    'serverInfo' => ['name' => 'femini-stock', 'title' => 'Fémini Stock', 'version' => '1.0'],
+                    'serverInfo' => ['name' => 'femini-stock', 'title' => 'Fémini Stock', 'version' => '2.0'],
                     'instructions' => 'مخزن Fémini (ملابس داخلية نسائية، مصر). قراءة فقط. الأصناف بالكود MODEL-COLOR-SIZE. '
                         . 'الحالات: READY جاهز للبيع، DIRTY هالك نظافة، FACTORY عند المصنع، SCRAP هالك نهائي، LOST مفقود. '
-                        . 'التواريخ بتوقيت القاهرة YYYY-MM-DD. مفيش أسماء أو أرقام عملاء في البيانات.',
+                        . 'التواريخ بتوقيت القاهرة YYYY-MM-DD. مفيش أسماء أو أرقام مشترين في البيانات. '
+                        . 'كل صفحة في السيستم ليها أداة بترجع اللي عليها. ابدأ بـ today_page للوضع النهارده، وبـ planner لأي سؤال عن التصنيع أو النواقص أو «لو حصل كذا». '
+                        . 'خد الأرقام من الأدوات وما تخمنش. القوائم الطويلة بتيجي على أجزاء: total هو العدد كله، وكمّل بـ offset.',
                 ],
                 'ping' => (object)[],
-                'tools/list' => ['tools' => self::tools()],
+                'tools/list' => ['tools' => array_merge(AiPages::factoryOnly($user) ? [] : self::tools(), AiPages::tools($user))],
                 'tools/call' => self::call($user, (string)($m['params']['name'] ?? ''), (array)($m['params']['arguments'] ?? [])),
                 default => throw new \DomainException('Method not found', -32601),
             };
@@ -171,6 +173,13 @@ final class Ai
     private static function call(array $user, string $name, array $a): array
     {
         $today = (new \DateTimeImmutable('now', new \DateTimeZone('Africa/Cairo')))->format('Y-m-d');
+        $page = AiPages::call($user, $name, $a, $today);
+        if ($page !== null) {   // long answers: written once and without spaces
+            return ['content' => [['type' => 'text', 'text' => json_encode($page, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)]]];
+        }
+        if (AiPages::factoryOnly($user)) {   // the factory's account: its two pages only, the rest does not exist for it
+            throw new \DomainException("Unknown tool: $name", -32602);
+        }
         $money = Permissions::can($user, 'money');
         switch ($name) {
             case 'stock_balance':

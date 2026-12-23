@@ -428,6 +428,39 @@ ok('search finds the tickets on an order', $s === 200 && count($j['result']['str
 ok('attendance through AI for the admin', $s === 200 && empty($j['result']['isError']), $j);
 [$s, $j] = $anon->call('POST', "/api/mcp/$KEY", $rpc('nope'));
 ok('an unknown method is a JSON-RPC error', $s === 200 && ($j['error']['code'] ?? 0) === -32601, $j);
+// a tool for every page (the numbers themselves are checked in tests/plan.php)
+$PAGE_TOOLS = ['planner', 'planner_item', 'today_page', 'late_orders', 'orders_page', 'documents', 'holds', 'shop_supply', 'deliveries', 'production', 'marketplace', 'archive', 'stock_page', 'supplies', 'insights', 'lost_pieces', 'stock_value', 'shipping_team', 'team_activity', 'files', 'inbox', 'collections', 'factory_page', 'settings'];
+ok('the admin\'s link has a tool for every page', array_diff($PAGE_TOOLS, array_column($tools, 'name')) === [], array_diff($PAGE_TOOLS, array_column($tools, 'name')));
+$ask = static function (string $key, string $tool, array $args = []) use ($anon, $rpc): array {
+    [$s, $j] = $anon->call('POST', "/api/mcp/$key", $rpc('tools/call', ['name' => $tool, 'arguments' => (object)$args]));
+    return ['status' => $s, 'error' => $j['error'] ?? null, 'failed' => !empty($j['result']['isError']), 'text' => $t = (string)($j['result']['content'][0]['text'] ?? ''), 'data' => json_decode($t, true)];
+};
+$said = '';
+$SKU = (string)($ask($KEY, 'stock_page', ['limit' => 1])['data']['items']['items'][0]['sku'] ?? '');
+foreach ($PAGE_TOOLS as $t) {
+    $r = $ask($KEY, $t, $t === 'planner_item' ? ['sku' => $SKU] : ($t === 'planner' ? ['section' => 'all'] : []));
+    ok("the page tool $t answers", $r['status'] === 200 && !$r['error'] && is_array($r['data']) && (!$r['failed'] || $t === 'planner_item'), $r);
+    $said .= $r['text'];
+}
+ok('the page tools give no address, login name, sender, key or password', !preg_match('/"(ip|username|sender|caption|phone|password|password_hash|token|key|sid)":/', $said, $hit), $hit);
+$r = $ask($KEY, 'planner', ['lead_days' => 99]);
+ok('a setting out of its limits is refused with a reason', $r['failed'] && $r['error'] === null && $r['text'] !== '', $r);
+$r = $ask($KEY, 'stock_page', ['section' => ['x']]);
+ok('an argument of the wrong kind is refused, not a server error', $r['status'] === 200 && $r['failed'], $r);
+// an account that cannot open a page does not have its tool: the same answer as for a tool that does not exist
+$PKEY = 'fmk_' . str_repeat('p', 40);
+Database::run('INSERT INTO ai_keys (user_id, label, key_hash, created_at) VALUES (?, ?, ?, UTC_TIMESTAMP())', [(string)Database::value('SELECT id FROM users WHERE username = ?', ['packer']), 'test', hash('sha256', $PKEY)]);
+[$s, $j] = $anon->call('POST', "/api/mcp/$PKEY", $rpc('tools/list'));
+$mine = array_column($j['result']['tools'] ?? [], 'name');
+$HIDDEN = ['planner', 'planner_item', 'stock_value', 'team_activity', 'collections', 'factory_page'];
+ok('a packer\'s link has the packer\'s pages only', in_array('orders_page', $mine, true) && array_intersect($HIDDEN, $mine) === [], $mine);
+foreach ($HIDDEN as $t) {
+    $r = $ask($PKEY, $t);
+    $none = $ask($PKEY, 'no_such_tool');
+    ok("to a packer $t does not exist", $r['error'] !== null && $r['error']['code'] === $none['error']['code'] && str_replace($t, 'no_such_tool', $r['error']['message']) === $none['error']['message'], $r);
+}
+$r = $ask($PKEY, 'settings');
+ok('a packer\'s settings: no prices, users or roles', is_array($r['data']) && !isset($r['data']['supplyPrices']) && !isset($r['data']['users']) && !isset($r['data']['roles']), $r);
 $admin->call('POST', '/api/ai', ['action' => 'revoke', 'id' => $KID]);
 [$s] = $anon->call('POST', "/api/mcp/$KEY", $rpc('tools/list'));
 ok('a switched-off link stops working at once', $s === 401, $s);

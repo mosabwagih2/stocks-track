@@ -12,6 +12,7 @@ spl_autoload_register(static function (string $class): void {
 });
 
 use Femini\Plan\Js;
+use Femini\Plan\Pages;
 use Femini\Plan\Planner;
 use Femini\Plan\Sheet;
 use Femini\Plan\State;
@@ -64,11 +65,102 @@ foreach ($fx['cases'] as $i => $c) {
     }
 }
 
+// ---- the other pages: the same list of numbers as lovable-v2/src/femini/data/cpanel/page-facts.ts, taken from the page tools
+$raw = json_decode($raw);
+$pg = isset($fx['pages']) ? $raw->pages : json_decode((string)file_get_contents(__DIR__ . '/fixtures/pages.json'));
+$rows = (array)$raw->state;
+foreach ((array)$pg->extra as $k => $v) {
+    $rows[$k] = is_array($v) && is_array($rows[$k] ?? null) ? array_merge($rows[$k], $v) : $v;
+}
+$state = new State($rows, $fx['today'], $fx['sheets']);
+$all = ['money' => true, 'admin' => true, 'manager' => true, 'retok' => true, 'swap' => true, 'negdetail' => true, 'name' => 'admin'];
+$pages = new Pages($state, $all);
+/** the whole of a list, part after part, as an assistant reads it */
+$list = static function (string $tool, array $a, string $key) use ($pages): array {
+    for ($out = [], $n = 1; count($out) < $n;) {
+        $l = $pages->$tool($a + ['limit' => 200, 'offset' => count($out)])[$key];
+        $n = $l['total'];
+        $out = array_merge($out, $l['items']);
+        if (!$l['shown']) {
+            break;
+        }
+    }
+    return $out;
+};
+$by = static function (array $rows, string $k, array $f): array {
+    $o = [];
+    foreach ($rows as $r) {
+        $o[(string)$r[$k]] = count($f) === 1 ? $r[$f[0]] : array_map(static fn($x) => $r[$x], $f);
+    }
+    ksort($o, SORT_STRING);
+    return $o;
+};
+$ids = static function (array $rows): array { $x = array_column($rows, 'sku'); sort($x, SORT_STRING); return $x; };
+$ago = static fn(int $n) => Js::addDays($fx['today'], -$n);
+$late = $pages->late([]);
+$shop = $pages->shop([]);
+$dv = $pages->deliveries([]);
+$mk = $pages->market([]);
+$home = $pages->home(['limit' => 500]);
+$in = $pages->insights([]);
+$val = $pages->value([]);
+$los = $pages->lost([]);
+$fs = $pages->factory([]);
+$fc = $pages->factory(['section' => 'clients']);
+$fm = $pages->factory(['section' => 'materials']);
+$w = static fn(array $x) => [$x['orders'], $x['shipped'], $x['cancelled'], $x['shipRatePercent']];
+$got = [
+    'stock' => $by($list('stock', [], 'items'), 'sku', ['READY', 'reservedForOrders', 'pullPerDay', 'lastsDays', 'level']),
+    'late' => array_column($list('late', [], 'orders'), 'code'), 'stuck' => $late['stuckForStock'], 'picking' => $by($list('orders', ['section' => 'picking'], 'picking'), 'sku', ['needed']),
+    'shop' => ['out' => [$shop['wentOut']['documents'], $shop['wentOut']['pieces'], $shop['wentOut']['value']], 'back' => [$shop['cameBack']['documents'], $shop['cameBack']['pieces'], $shop['cameBack']['value']], 'at' => [$shop['atShopNow']['pieces'], $shop['atShopNow']['value']], 'items' => $by($list('shop', [], 'items'), 'sku', ['out', 'back'])],
+    'deliveries' => ['all' => array_values($dv['summary']), 'items' => $by($list('deliveries', [], 'items'), 'sku', ['sent', 'received', 'difference'])],
+    'production' => ['orders' => $by($list('production', [], 'orders'), 'id', ['asked', 'received', 'left']), 'owed' => $by($list('production', [], 'atFactoryByItem'), 'sku', ['left'])],
+    'market' => ['counts' => array_map(static fn($x) => [$x['orders'], $x['pieces'], $x['linesWithUnknownCode'], $x['sales']], $mk['channels'] ?? ['AMAZON' => $z = ['orders' => 0, 'pieces' => 0, 'linesWithUnknownCode' => 0, 'sales' => null], 'NOON' => $z]), 'today' => $mk['today'] ?? null, 'codes' => $mk['codesWaitingForPieces'] ?? 0, 'returns' => $mk['comingBack'] ?? 0,
+        'demand' => isset($mk['channels']) ? $by($list('market', ['section' => 'demand'], 'items'), 'sku', ['amazon', 'noon', 'vendoor', 'store', 'perDay', 'ready', 'reserved', 'lastsDays', 'needed']) : []],
+    'home' => ['moves' => array_values($home['stockMoves']), 'end' => array_values($home['stockAtEndOfDay']), 'neg' => array_column($home['belowZero'], 'sku'), 'low' => array_column($home['runningLow'], 'sku'), 'todo' => count($home['approvals']['waitingForThisAccount']), 'mine' => count($home['approvals']['sentByThisAccount'])],
+    'insights' => ['pieces' => $in['pieces'], 'items' => $by($list('insights', [], 'items'), 'sku', ['pieces']), 'model' => $by($in['models'], 'name', ['pieces']), 'size' => $by($in['sizes'], 'name', ['pieces']), 'color' => $by($in['colors'], 'name', ['pieces']), 'now' => $w($in['vendoorThisPeriod']), 'before' => $w($in['vendoorPeriodBefore']),
+        'month' => [$w($in['thisMonth']), $w($in['sameDaysLastMonth']), $w($in['lastMonthWhole'])], 'idle' => $ids($list('insights', [], 'notAskedFor14Days')), 'low3' => $ids($list('insights', [], 'lastsUnder3Days')), 'out' => $ids($list('insights', [], 'outOfStockWithOrdersWaiting'))],
+    'value' => array_map(static fn($x) => [$x['pieces'], $x['value'], $x['modelsWithoutPrice']], $val['byState']),
+    'lost' => ['orders' => (static function (array $r): array { $x = array_map(static fn($o) => "{$o['document']} {$o['order']} " . array_sum(array_column($o['missing'], 'pieces')), $r); sort($x, SORT_STRING); return $x; })($list('lost', [], 'orders')), 'decided' => [$los['decidedInPeriod']['compensated']['pieces'], $los['decidedInPeriod']['compensated']['value'], $los['decidedInPeriod']['writtenOff']['pieces'], $los['decidedInPeriod']['writtenOff']['value']]],
+    'team' => $by($pages->shippingTeam([])['team'], 'name', ['vendoor', 'amazonNoon', 'pieces', 'workDays']),
+    'collections' => $by(array_map(static fn($x) => ['closedOn' => (string)$x['closedOn']] + $x, $list('collections', ['from' => $ago(89)], 'days')), 'day', ['orders', 'pieces', 'collected', 'returned', 'pending', 'collectedPieces', 'returnedPieces', 'pendingPieces', 'pendingValue', 'supplyMoney', 'closedOn']),
+    'settlements' => $by(array_map(static fn($x) => ['id' => $x['id'], 'v' => [$x['supplyMoney'], $x['rowsAddUpTo'] ?? $x['supplyMoney'], ...array_merge(...array_map(static fn($k) => array_values($x[$k]), ['collect', 'return', 'partial']))]], $list('collections', ['section' => 'settlements'], 'settlements')), 'id', ['v']),
+    'holds' => $by(array_map(static fn($h) => ['no' => $h['number'], 'v' => array_column($h['stillOut'], 'pieces', 'sku')], $list('holds', [], 'holds')), 'no', ['v']),
+    'supplies' => $by($list('supplies', [], 'supplies'), 'id', ['balance', 'usePerDay', 'status']),
+    'factory' => ['sales' => array_values($fs['totals']), 'left' => $by($list('factory', [], 'orders'), 'id', ['left']), 'money' => ['paid' => $fs['money']['collected'], 'pays' => $fs['money']['payments'], 'disc' => $fs['money']['discounts'], 'open' => $fs['money']['openingBalances'], 'left' => $fs['money']['left'], 'ahead' => $fs['money']['paidAhead'], 'overdue' => $fs['money']['overdue']],
+        'clients' => $by(array_map(static fn($c) => $c + ['buckets' => array_values($c['byLateness']['buckets']), 'balances' => array_column($pages->factory(['section' => 'clients', 'client' => $c['id']])['clients'][0]['statement'], 'balance')], $fc['clients']), 'id', ['owed', 'paid', 'balance', 'openOrdersValue', 'openOrders', 'buckets', 'overLimit', 'balances']),
+        'materials' => array_map(static fn($m) => [$m['name'], $m['balance'], $m['neededForOrders'], $m['short'], $m['belowMinimum']], $fm['materials']['items']), 'stockValue' => $fm['stockValue'],
+        'models' => array_map(static fn($m) => [preg_replace('/^.* · /u', '', $m['model']), $m['materialCost'], $m['laborCost'], $m['margin']], $pages->factory(['section' => 'models'])['models']['items'])],
+];
+foreach (json_decode(json_encode($pg->expect), true) as $part => $want) {
+    $d = near($want, $got[$part]);
+    ok("the $part tool gives the page's numbers", $d === [], array_slice($d, 0, 6));
+}
+// ---- what must never come out: phones, and what was written on a settlement sheet; money without «money»
+$say = static function (Pages $p): string {
+    $o = '';
+    foreach ([['planner', ['section' => 'all']], ['stock', []], ['stock', ['section' => 'models']], ['supplies', []], ['late', []], ['orders', ['section' => 'list']], ['documents', []], ['holds', []], ['shop', []], ['deliveries', []], ['production', []], ['market', []], ['home', []], ['insights', []], ['lost', []], ['archive', []], ['collections', ['section' => 'settlements']], ['collections', ['section' => 'settlement', 'id' => 'STL-0001']],
+        ['collections', ['section' => 'day', 'day' => null]], ['factory', []], ['factory', ['section' => 'clients', 'client' => 'c1']], ['factory', ['section' => 'materials']], ['factory', ['section' => 'models']], ['settingsPage', []]] as [$f, $a]) {
+        try {
+            $o .= $f . json_encode($p->$f($a), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        } catch (\Femini\Http\HttpError) {
+        }
+    }
+    return $o;
+};
+ok('no phone, and no note of a settlement sheet, in any answer', !preg_match('/01099999999|سر-/u', $x = $say($pages)) && strlen($x) > 20000);
+$poor = $say(new Pages($state, ['money' => false, 'admin' => false, 'manager' => false, 'retok' => false, 'swap' => false, 'negdetail' => false, 'name' => 'x']));
+$poor = (string)preg_replace('/factory\{.*$/su', '', $poor);
+ok('no price or value without «money»', !preg_match('/"(supplyPrice|value|readyValue|atSupplyPrice|sales|total)":(?!\{|\d+,"shown")/', $poor, $hit), $hit ?? null);
+
 ok('halves round up, also below zero', [Js::round(2.5), Js::round(-2.5), Js::round(-0.4)] === [3, -2, 0]);
 ok('item codes sort as in the browser', Js::cmp('BR2-BLK-L', 'BR12-BLK-L', true) < 0 && Js::cmp('BR2-BLK-L', 'BR12-BLK-L') > 0 && Js::cmp('BR2-BLK-2XL', 'BR2-BLK-L') < 0);
 ok('a day is the Cairo day, summer time included', [Js::cairoDay(strtotime('2026-10-28T21:30:00Z') * 1000), Js::cairoDay(strtotime('2026-11-05T21:30:00Z') * 1000)] === ['2026-10-29', '2026-11-05']);
 ok('a sheet that lost a column is refused, as on the page', (static function () { try { Sheet::lines(['amazon' => [['sku'], ['A']]]); return false; } catch (\RuntimeException) { return true; } })());
 $none = new Planner(new State(['moves' => [], 'orders' => [], 'pickups' => [], 'docs' => []], '2026-12-23'));
+foreach ([[['mfg', 'fdsend'], true], [['mrp'], true], [['mfg', 'mrp'], true], [['*'], false], [['scan', 'mfg'], false], [[], false]] as [$perms, $only]) {
+    ok('factory account only: ' . (implode('+', $perms) ?: 'no permissions') . ' => ' . ($only ? 'yes' : 'no'), \Femini\Ops\AiPages::factoryOnly(['perms' => $perms]) === $only);
+}
 ok('nothing recorded yet: an empty plan, no error', $none->base === null && $none->plan()['total'] === 0 && $none->shifts('model') === []);
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);

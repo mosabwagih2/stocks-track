@@ -150,7 +150,8 @@ there. `php-app/tests/` has the PHP test scripts (run on a server with PHP).
 | Attendance + fingerprint | `Ops/Attendance.php` (settings in `server_kv` key `att`), `Ops/WebAuthn.php` + `Cbor.php` + `Der.php`; app `pages/Team.tsx` |
 | Activity log | `Ops/Activity.php`; app `components/ActivityReport.tsx` (reports every minute), `pages/Team.tsx` tab `activity` |
 | قراراتك (overview, month vs last month, targets) | `OpsController::overview`, app `pages/Desk.tsx`, `insights-tools.ts` `monthCompare` |
-| AI link (MCP, read only) | `Ops/Ai.php`, `POST /api/mcp/<key>`; keys hashed in `ai_keys`; Settings card in `components/OpsSettings.tsx` |
+| AI link (MCP, read only) | `Ops/Ai.php`, `POST /api/mcp/<key>`; keys hashed in `ai_keys`; Settings card in `components/OpsSettings.tsx`. A tool per page in `Ops/AiPages.php` (access as in `access.ts`), numbers in `Plan/Pages.php`, `Plan/Planner.php`, `Plan/Factory.php` |
+| The pages' numbers in PHP | A rule changed in the app (`domain/*.ts`) must change in `app/src/Plan/` too: `plan-parity.test.tsx` + `php tests/plan.php` fail when they part. After a change made on purpose: `PARITY_WRITE=1 npx vitest run plan-parity`, then fix PHP until `php tests/plan.php` passes |
 | Ctrl+K search | `components/CommandPalette.tsx` |
 | Auto deploy + migrations | `.github/workflows/check-and-deploy.yml`, `app/src/Deploy.php`, `/api/deploy/migrate`, `/api/admin/migrations` |
 | New permissions | `tickets` (all tickets), `team` (attendance report, activity log, hours) in `Auth/Permissions.php` and `ServerAccount.tsx` |

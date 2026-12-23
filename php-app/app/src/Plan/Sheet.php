@@ -427,6 +427,45 @@ final class Sheet
         return $r;
     }
 
+    /** orders asked (by order day) and that left (noon: its shipping day, Amazon: its order day) for each day of a period */
+    public static function daily(array $lines, array $recipes, string $from, int $days): array
+    {
+        $z = ['AMAZON' => 0, 'NOON' => 0];
+        $rows = [];
+        for ($i = 0; $i < $days; $i++) {
+            $rows[Js::addDays($from, $i)] = ['req' => $z, 'pcs' => $z, 'ship' => $z, 'shipPcs' => $z];
+        }
+        foreach (self::orders($lines) as $o) {
+            if ($o['state'] === 'cancel') {
+                continue;
+            }
+            $p = self::pcs($o['lines'], $recipes);
+            if (isset($rows[$o['date']])) {
+                $rows[$o['date']]['req'][$o['ch']]++;
+                $rows[$o['date']]['pcs'][$o['ch']] += $p;
+            }
+            $s = $o['shipped'] !== '' ? $o['shipped'] : $o['date'];
+            if (in_array($o['state'], self::LEFT, true) && isset($rows[$s])) {
+                $rows[$s]['ship'][$o['ch']]++;
+                $rows[$s]['shipPcs'][$o['ch']] += $p;
+            }
+        }
+        return $rows;
+    }
+
+    /** the orders that left between two days, each with its day and pieces */
+    public static function left(array $lines, array $recipes, string $from, string $to): array
+    {
+        $out = [];
+        foreach (self::orders($lines) as $o) {
+            $day = $o['shipped'] !== '' ? $o['shipped'] : $o['date'];
+            if (in_array($o['state'], self::LEFT, true) && $day >= $from && $day <= $to) {
+                $out[] = ['ch' => $o['ch'], 'order' => $o['order'], 'day' => $day, 'pieces' => self::pcs($o['lines'], $recipes)];
+            }
+        }
+        return $out;
+    }
+
     /** lines that left and that the sheet says come back, not handled yet, the newest first. @param array<string,array> $posts by id */
     public static function returns(array $lines, array $refunds, array $posts): array
     {
