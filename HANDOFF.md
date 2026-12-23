@@ -162,7 +162,7 @@ there. `php-app/tests/` has the PHP test scripts (run on a server with PHP).
 ### The day's production order (`/mfg`)
 - Since order #10 (24-12-2026) it is made by demand: `domain/mfgDemand.ts` `demandOrder` = the planner's own `plan()`, so `/mfg` and `/plan`
   give the same pieces for the same days. Demand = Vendoor + Amazon + noon + the shop. Orders before it are never touched (they keep `lv`).
-- Its numbers (أيام التصنيع, تكفي كام يوم بعد الاستلام, أقصى قطع في الأوردر) are kept on the order (`dm`) and go on to the next one (`nextSet`):
+- Its numbers (أيام التصنيع, تكفي كام يوم بعد الاستلام, أقصى قطع المصنع يصنعها) are kept on the order (`dm`) and go on to the next one (`nextSet`):
   whoever may make an order (`pickup`) may set them, no settings permission needed. The first one starts from the settings' planning days.
 - What the factory still owes on earlier OPEN orders is taken off, or the same shortage would be ordered every day. An order that will not
   come has to be closed («اقفل الباقي»). An item below zero is left out and shown to be counted.

@@ -140,11 +140,11 @@ export default function Planner() {
               <Field label={s.growth ? `الطلب كله ${s.growth > 0 ? 'يزيد' : 'يقل'} ${Math.abs(s.growth)}%` : 'الطلب كله زي ما هو'}><input type="range" min={-50} max={100} step={10} value={s.growth} onChange={(e) => set('growth', Number(e.target.value))} className="h-9 accent-accent" /></Field>
               <div className="grid gap-1.5"><Field label={model ? `الطلب على ${model} ${boost < 0 ? 'يقل' : 'يزيد'} ${Math.abs(boost)}%` : 'حملة على موديل'}><select value={model} onChange={(e) => { setModel(e.target.value); setBoost(e.target.value ? boost || 50 : 0); }}><option value="">من غير</option>{d.modelOrder.map((m) => <option key={m} value={m}>{m}</option>)}</select></Field>
                 {model && <input type="range" aria-label={`الطلب على ${model}`} min={-50} max={200} step={10} value={boost} onChange={(e) => setBoost(Number(e.target.value))} className="accent-accent" />}</div>
-              <Field label="أقصى قطع المصنع يعملها">{numIn('cap', 0, 1_000_000)}</Field>
+              <Field label="أقصى قطع المصنع يصنعها">{numIn('cap', 0, 1_000_000)}</Field>
             </div></div>
           </div>
           {whatIf && <Alert tone="info" className="mt-4">{now.wanted !== usual.total ? <>المطلوب في السيناريو ده <b>{fmt(now.wanted)}</b> بدل <b>{fmt(usual.total)}</b>، والناقص قبل التوريد <b>{fmt(missing)}</b> بدل <b>{fmt(total(usual.rows, 'missing'))}</b>.</> : 'السيناريو ده مش بيغيّر المطلوب.'}
-            {s.cap > 0 && now.wanted > now.total && <> المصنع هيعمل <b>{fmt(now.total)}</b> من <b>{fmt(now.wanted)}</b>، فالكمية هتكفي {now.lasts > 0 ? `${daysAr(now.lasts)} بس بعد التوصيل بدل ${daysAr(s.target)}` : 'لحد التوصيل بالكتير'}، موزعة على الأصناف كلها.</>}{s.cap > 0 && now.wanted <= now.total && ' حد المصنع كفاية للمطلوب كله.'}</Alert>}
+            {s.cap > 0 && now.wanted > now.total && <> المصنع هيصنع <b>{fmt(now.total)}</b> من <b>{fmt(now.wanted)}</b>، فالكمية هتكفي {now.lasts > 0 ? `${daysAr(now.lasts)} بس بعد التوصيل بدل ${daysAr(s.target)}` : 'لحد التوصيل بالكتير'}، موزعة على الأصناف كلها.</>}{s.cap > 0 && now.wanted <= now.total && ' حد المصنع كفاية للمطلوب كله.'}</Alert>}
         </Card>
         <div ref={tabs} className="scroll-mt-20"><Tabs value={tab} onChange={setTab} className="mb-0" tabs={[['order', `اطلب (${fmt(buy.length)})`], ...(skipped && !chase.length ? [] : [['chase', `استعجل المصنع (${fmt(chase.length)})`] as [Tab, string]]), ['over', `زيادة (${fmt(over.length)})`], ['shift', `إيه اللي اتغير${real.length ? ` (${fmt(real.length)})` : ''}`], ['compare', 'مقارنة بالقاعدة'], ['trust', 'الدقة وطريقة الحساب']]} /></div>
         {tab === 'order' && <Card title="اطلب من المصنع النهارده" hint="دوس على أي صنف تشوف الحسبة خطوة بخطوة">
