@@ -1,11 +1,11 @@
 import logo from '@/femini/assets/femini-logo.png';
-import { approvesReturns, canSwap, seesCollections, seesFactory, swapSide } from '@/femini/access';
+import { approvesReturns, canSwap, seesCollections, seesFactory, swapSide, seesPlanner } from '@/femini/access';
 import { FAC_HOME, FAC_NAV } from '@/femini/components/factory/kit';
 import { Notifications } from '@/femini/components/Notifications';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { whenIdle } from '@/femini/components/Deferred';
-import { AlarmClock, BarChart3, Boxes, Factory, ClipboardList, FileText, Package, ReceiptText, History, Truck, ShoppingBag, Search, Settings as Cog, LayoutGrid, Menu, PanelRightClose, PanelRightOpen, UserCheck, LifeBuoy, X } from 'lucide-react';
+import { AlarmClock, BarChart3, Boxes, Factory, ClipboardList, FileText, Package, ReceiptText, History, Truck, ShoppingBag, Search, Settings as Cog, LayoutGrid, Menu, PanelRightClose, PanelRightOpen, UserCheck, LifeBuoy, TrendingUp, X } from 'lucide-react';
 import { serverEdition } from '@/femini/data';
 import { can, type TicketsData } from '@/femini/data/cpanel/ops';
 import { useServer } from '@/femini/hooks/ops';
@@ -48,11 +48,13 @@ const MFG_NAV = { to: '/mfg', label: 'التصنيع', icon: Factory } as const;
 /** tickets on orders with a problem (a return to follow, a shipping problem …) */
 const TICKETS_NAV = { to: '/tickets', label: 'التذاكر', icon: LifeBuoy } as const;
 const ACTIVITY_NAV = { to: '/activity', label: 'سجل النشاط', icon: History } as const;
+/** looks forward (domain/planner.ts): what will run out, what to order, what if */
+const PLAN_NAV = { to: '/plan', label: 'التخطيط', icon: TrendingUp } as const;
 type NavItem = { to: string; label: string; icon: typeof TEAM_NAV.icon };
 /** an account that holds only the factory's permission (role «المصنع») */
 const factoryOnly = isFactoryOnly();
 const DELIVERIES_NAV = { to: '/deliveries', label: 'توريدات المصنع', icon: Truck } as const;
-const MENU: NavItem[] = factoryOnly ? [MFG_NAV, DELIVERIES_NAV] : serverEdition ? NAV.flatMap((n): NavItem[] => (n.to === '/files' ? [TEAM_NAV, n] : n.to === '/orders' ? [n, TICKETS_NAV] : n.to === '/' ? [n, LATE_NAV] : n.to === '/operations' ? [n, MFG_NAV] : n.to === '/ledger' ? [n, ...(can('team') ? [ACTIVITY_NAV] : [])] : [n])) : [...NAV];
+const MENU: NavItem[] = factoryOnly ? [MFG_NAV, DELIVERIES_NAV] : serverEdition ? NAV.flatMap((n): NavItem[] => (n.to === '/files' ? [TEAM_NAV, n] : n.to === '/orders' ? [n, TICKETS_NAV] : n.to === '/' ? [n, ...(seesPlanner() ? [PLAN_NAV] : []), LATE_NAV] : n.to === '/operations' ? [n, MFG_NAV] : n.to === '/ledger' ? [n, ...(can('team') ? [ACTIVITY_NAV] : [])] : [n])) : [...NAV];
 
 /** the factory (المصنع / MRP): its own menu, behind the switch at the top of the side menu */
 const FAC_MENU: NavItem[] = seesFactory() ? [...FAC_NAV] : [];

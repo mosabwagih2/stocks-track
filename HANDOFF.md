@@ -158,6 +158,22 @@ there. `php-app/tests/` has the PHP test scripts (run on a server with PHP).
 | Customer return answered order by order | `pages/Operations.tsx` (`ReturnLines` pick, `answerPart`, `ticketPart`), `memory.ts` `reviewReturnPart`; sent-back orders become their own RTN draft (`hdr.sheetsFrom` keeps its sheets), tickets per order in `hdr.tickets` |
 | Tickets page | `/tickets` (`pages/Tickets.tsx` default export); `/orders?tab=tickets` still works for old links and notifications |
 
+### The planner (التخطيط, `/plan`)
+- Looks forward: what runs out before an order made today arrives, what to make, what is over 60 days, what changed, what if.
+  Admin and managers (`seesPlanner`). It only reads: no moves, no saved rows, no server change.
+- Rules in `domain/planner.ts` (pure, `planner.test.ts`), fed by `hooks/planner.ts`, page `pages/Planner.tsx`. Demand = the mean of the last
+  14 and 28 days, every channel; the range comes from trying the forecast on past weeks; expected customer returns are taken off.
+- A return's day is its document's (`docs`), not `order.returned.at`: many were marked in one go on 11-12-2026.
+- An item with a balance below zero is never planned on: it has to be counted first.
+- What the factory owes on open production orders is counted only after the lead days: it lowers what to order, it never hides an item
+  that runs out first (`posOf` in `domain/planner.ts`). An old order that will not be delivered must be closed, or the plan orders too little.
+- Demand is every channel's: Vendoor, the shop, and Amazon / noon from the sheet plus the exits recorded here (`recordedPieces`, never both).
+  The history starts with the biggest channel's first day, so a small channel's older orders do not read as a jump.
+- A return is dated by its document. Orders archived by «بداية جديدة» lost theirs: only the day typed on the order is left (`rt.date`), up to
+  two weeks late, so the measured return share reads a little high (27 instead of 23 in 100 on 2026-12-23).
+- `num` is inline-block: never put it on a `td` (the cell leaves its column). Wrap the number inside.
+- The plan is arithmetic, not a language model. An assistant over it exists only in the trial copy (it needs a server route and a key).
+
 ## 6. CI and deploy
 - Every push runs `.github/workflows/check-and-deploy.yml`: types, vitest, the cPanel build, `php -l`, `php tests/run.php` and
   `php tests/features.php` on MySQL 8, and an independent Web Push check (`tests/push-check.mjs` with `http_ece`).

@@ -501,7 +501,7 @@ function Devices() {
  * Messenger add to a link opened from them, filters) is left out. */
 const PAGE_AR: Record<string, string> = {
   '/': 'اليوم', '/stock': 'المخزون', '/orders': 'الأوردرات', '/operations': 'العمليات', '/deliveries': 'توريدات المصنع', '/market': 'أمازون ونون', '/mfg': 'التصنيع',
-  '/insights': 'التحليلات', '/files': 'الملفات', '/ledger': 'السجل', '/activity': 'سجل النشاط', '/team': 'الحضور والفريق', '/late': 'أوردرات متأخرة', '/tickets': 'التذاكر', '/settings': 'الإعدادات',
+  '/plan': 'التخطيط', '/insights': 'التحليلات', '/files': 'الملفات', '/ledger': 'السجل', '/activity': 'سجل النشاط', '/team': 'الحضور والفريق', '/late': 'أوردرات متأخرة', '/tickets': 'التذاكر', '/settings': 'الإعدادات',
 };
 const TAB_AR: Record<string, string> = {
   me: 'حسابي', users: 'المستخدمين', prices: 'الأسعار والنواقص', data: 'النسخ الاحتياطية', ai: 'الذكاء الاصطناعي',

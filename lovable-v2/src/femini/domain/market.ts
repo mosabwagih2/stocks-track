@@ -298,6 +298,15 @@ export function expand(lines: MkLine[], recipes: Map<string, Recipe>, hasSku: (i
   return { pieces, waiting, noSize, missing };
 }
 
+/**
+ * The orders already recorded here as left (`mkpost`), as pieces: what is known of the marketplaces when the sheet is not
+ * connected, and older than the sheet when it is. A line the sheet has is the sheet's to tell, so nothing counts twice.
+ */
+export function recordedPieces(posts: MkPost[], lines: MkLine[]): MkPiece[] {
+  const inSheet = new Set(lines.map((l) => `${l.ch}|${l.item}`));
+  return posts.filter((p) => !inSheet.has(`${p.ch}|${p.item}`)).flatMap((p) => p.pieces.map((x) => ({ sku: x.sku, ch: p.ch, date: p.date, qty: x.qty, state: 'out' as const, order: p.order })));
+}
+
 export interface MkDemand {
   /** pieces per sku requested in the window (not cancelled), per channel */
   byCh: Record<Channel, Record<string, number>>;
