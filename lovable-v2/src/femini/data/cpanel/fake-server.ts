@@ -337,5 +337,6 @@ function checkRows(coll: string, row: Row, old: Row | null, x: { need: (p: strin
   else if (coll === 'mfg') {
     const same = old && JSON.stringify(old.lines) === JSON.stringify(row.lines) && old.day === row.day;
     if (!same) x.need('pickup'); else if (!['mfg', 'pickup'].some(x.can)) throw new HttpError(403, 'forbidden', 'mfg');
+    if (old?.dm && !row.dm) throw new HttpError(409, 'old_page', 'الصفحة عندك قديمة');   // a page from before the update never puts the levels back
   }
 }

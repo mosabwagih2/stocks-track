@@ -161,8 +161,8 @@ export default function Planner() {
         </Card>}
         {tab === 'shift' && (moved.model.length ? <><p className="text-sm leading-relaxed text-muted">القطع المطلوبة من {dmy(addDays(b.end, -6))} لـ {dmy(b.end)}، قصاد متوسط الأسبوع في الـ 3 أسابيع اللي قبلها. اللي عليه ▲ أو ▼ اتغير أكتر من التذبذب المعتاد عندك.</p>
           <div className="grid items-start gap-4 lg:grid-cols-3"><ShiftList title="الموديلات" rows={moved.model} /><ShiftList title="المقاسات" rows={moved.size} /><ShiftList title="الألوان" rows={moved.color} /></div></> : <Empty>محتاج 4 أسابيع بيانات على الأقل</Empty>)}
-        {tab === 'compare' && <Card title="قاعدة التصنيع قصاد الحساب ده" hint="في الوضع العادي، من غير السيناريو">
-          <p className="mb-4 text-sm leading-relaxed text-muted">القاعدة الحالية: أي صنف يقل عن {fmt(d.snap.plan.lv.max)} يكمّل لـ {fmt(d.snap.plan.lv.goal)}، مهما كان بيبيع قد إيه. النهارده هتطلب {piecesAr(cmp.total)}{cmp.slow > 0 ? `، منهم ${fmt(cmp.slow)} (${pc(cmp.slow / cmp.total)}) في أصناف هيبقى عندك منها أكتر من شهرين` : ''}{cmp.under > 0 ? `، وأقل من المحتاج بـ ${piecesAr(cmp.under)} في الأصناف السريعة` : ''}.</p>
+        {tab === 'compare' && <Card title="قاعدة التصنيع القديمة قصاد الحساب ده" hint="في الوضع العادي، من غير السيناريو">
+          <p className="mb-4 text-sm leading-relaxed text-muted">القاعدة القديمة (أوردرات التصنيع لحد #9): أي صنف يقل عن {fmt(d.snap.plan.lv.max)} يكمّل لـ {fmt(d.snap.plan.lv.goal)}، مهما كان بيبيع قد إيه. لو كانت لسه شغالة كانت هتطلب النهارده {piecesAr(cmp.total)}{cmp.slow > 0 ? `، منهم ${fmt(cmp.slow)} (${pc(cmp.slow / cmp.total)}) في أصناف هيبقى عندك منها أكتر من شهرين` : ''}{cmp.under > 0 ? `، وأقل من المحتاج بـ ${piecesAr(cmp.under)} في الأصناف السريعة` : ''}.</p>
           <Rows d={d} rows={cmp.diff.map((x) => x.r)} onPick={(r) => setPick(r.sku)} cols={[['القاعدة', (r) => <N v={cmp.cur.get(r.sku) ?? 0} />], ['الحساب', (r) => <N v={r.qty} className="font-semibold text-accent" />], col.rate, col.ready, ...coming]} />
         </Card>}
         {tab === 'trust' && <Card title="التوقع بيغلط قد إيه؟">

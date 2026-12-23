@@ -34,4 +34,11 @@ describe('production orders on the server', () => {
     const p = as(f.srv.bootNow(), PACK);
     await expect(p.repo.setMfgStatus(order.id, 'closed')).rejects.toThrow();
   });
+  it('an order by demand is not made again the old way by a page left open from before the update', async () => {
+    const dm = { lead: 1, target: 7, cap: 0, lasts: 7, wanted: 12, rates: { vendoor: 1 } };
+    const a = as({ rev: 0, state: {} } as Boot, ADMIN); await a.repo.saveMfg(order); await a.repo.saveMfg({ ...order, dm });   // the old way first, then by demand
+    await expect(a.repo.saveMfg({ ...order, lv: { min: 10, max: 25, goal: 30 }, lines: [{ ...order.lines[0], qty: 30 }] })).rejects.toThrow();
+    const b = as(a.srv.bootNow(), ADMIN); expect((await b.repo.snapshot()).mfg[0]).toMatchObject({ dm, lines: [{ qty: 12 }] });
+    await b.repo.setMfgStatus(order.id, 'working'); expect((await b.repo.snapshot()).mfg[0].dm).toEqual(dm);
+  });
 });

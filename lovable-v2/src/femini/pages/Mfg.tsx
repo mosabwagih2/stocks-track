@@ -1,12 +1,13 @@
 import { colorCmp, sortColors } from '@/femini/domain/constants';
 import { useMemo, useState } from 'react';
-import { Factory, FileSpreadsheet, LayoutGrid, Play, Printer, RefreshCw, Send, Lock, RotateCcw, Table2 } from 'lucide-react';
+import { FileSpreadsheet, LayoutGrid, Play, Printer, RefreshCw, Send, Lock, RotateCcw, Table2 } from 'lucide-react';
 import { useAct, useDerived, type Derived } from '@/femini/hooks/data';
-import { buildMfg, canMakeMfg, useMfgProgress, withPickups } from '@/femini/hooks/mfg';
+import { buildOrder, canMakeMfg, useMfgProgress, withPickups } from '@/femini/hooks/mfg';
+import { useMarketData } from '@/femini/hooks/market';
 import { repo } from '@/femini/data';
 import { can } from '@/femini/data/cpanel/ops';
 import { PageHead } from '@/femini/components/PageHead';
-import { LevelsCard } from '@/femini/components/PlanCard';
+import { ChannelRates, DemandCard, draftOf, daysAr, readDraft, type Draft } from '@/femini/components/DemandCard';
 import { Alert, Button, Card, Empty, Kpi, NoteBox, Pill, Tabs, TableWrap, Tip, th, td } from '@/femini/components/ui';
 import { perDay } from '@/femini/components/RateTip';
 import { ErrorBox } from '@/femini/components/shared';
@@ -16,17 +17,23 @@ import { PiecesSheet, type PieceCol, type PieceRow } from '@/femini/components/M
 import { fmt } from '@/femini/cn';
 import { cairoDay, dmy, timeCairo } from '@/femini/domain/dates';
 import { canRemake, MFG_STATUS_AR, mfgAge, mfgExplain, mfgId, mfgNumbers, type MfgLine, type MfgOrder, type MfgProgress } from '@/femini/domain/mfg';
+import { demandExplain, nextSet, type MfgDemand } from '@/femini/domain/mfgDemand';
 
 /** day and time in Cairo */
 const when = (iso: string) => `${dmy(cairoDay(iso))} ${timeCairo(iso)}`;
 /** the order's days, for the hovers of its lines */
-type Plan = { cover: number; target: number; lv?: import('@/femini/domain/mfg').Levels };
+type Plan = { cover: number; target: number; lv?: import('@/femini/domain/mfg').Levels; dm?: MfgDemand };
+/** orders that tell urgent items (red) from the rest (orange) */
+const marks = (p: Plan | null) => !!(p?.lv || p?.dm);
+/** a rate as it was counted, one decimal */
+const dec = (v: number) => String(Math.round(v * 10) / 10);
 const Lines2 = ({ xs }: { xs: string[] }) => <div className="grid gap-1">{xs.map((x, i) => <span key={i}>{x}</span>)}</div>;
 /** how one line's amount was worked out */
-const whyTip = (l: MfgLine | undefined, plan: Plan | null) => (l && plan ? <Lines2 xs={mfgExplain(l, plan.cover, plan.target, plan.lv)} /> : undefined);
+const whyTip = (l: MfgLine | undefined, plan: Plan | null) => (l && plan ? <Lines2 xs={plan.dm ? demandExplain(l, plan.dm) : mfgExplain(l, plan.cover, plan.target, plan.lv)} /> : undefined);
 const H = {
   stock: 'رصيد «جاهز» دلوقتي من سجل الحركات (لو بالسالب بيظهر 0). بيتحدّث لحظة بلحظة، فممكن يختلف عن الجاهز وقت حساب الأوردر.',
   open: 'قطع على أوردرات لسه ما خرجتش دلوقتي من كل القنوات: أوردرات فيندور المفتوحة، وأمازون ونون اللي لسه ماخرجتش.',
+  rate: 'القطع اللي بتتطلب من الصنف في اليوم من فيندور وأمازون ونون والمحل: متوسط آخر 14 يوم وآخر 28 يوم، وقت حساب الأوردر.',
   asked: 'الكمية اللي الأوردر طلبها. الأحمر مستعجل، والبرتقاني تصنيع. قف على أي رقم تشوف حسبته.',
   got: 'اللي اتسلّم من المصنع (استلام: المصنع ← جاهز) على الأوردر ده. الاستلامات بتتوزع على أوردرات التصنيع من الأقدم للأحدث، وكل استلام بس على أوردرات يومه أو قبله.',
   left: 'يتصنع − اتسلّم. بيتخصم لوحده مع كل استلام.',
@@ -65,7 +72,7 @@ function ModelGrid({ d, model, cells, why, plan }: { d: Derived; model: string; 
               const left = x.asked - Math.min(x.asked, x.got);
               return <td key={i} className={`${td} text-center ${left === 0 ? 'bg-good-bg/70' : x.got > 0 ? 'bg-warn-bg/60' : ''}`}
                 >
-                <Tip tip={whyTip(x.why, plan) ?? (x.got > 0 ? `اتطلب ${x.asked} · اتسلّم ${Math.min(x.asked, x.got)} · فاضل ${left}` : undefined)}><b className={`num text-[15px] ${left && plan?.lv && x.why ? (x.why.urgent ? 'text-crit' : 'text-warn') : ''}`}>{left === 0 ? '✓' : fmt(left)}</b></Tip>
+                <Tip tip={whyTip(x.why, plan) ?? (x.got > 0 ? `اتطلب ${x.asked} · اتسلّم ${Math.min(x.asked, x.got)} · فاضل ${left}` : undefined)}><b className={`num text-[15px] ${left && marks(plan) && x.why ? (x.why.urgent ? 'text-crit' : 'text-warn') : ''}`}>{left === 0 ? '✓' : fmt(left)}</b></Tip>
                 {x.got > 0 && <div className="num text-[10px] text-muted">من {fmt(x.asked)}</div>}
                 {why && x.why && <div className="mt-0.5 grid text-[10px] leading-tight whitespace-nowrap text-muted"><span>جاهز <span className="num">{x.why.ready}</span> · أوردرات <span className="num">{x.why.open}</span></span><span><span className="num">{perDay(x.why.rate)}</span> في اليوم{x.why.owed ? <> · عند المصنع <span className="num">{x.why.owed}</span></> : null}</span></div>}
               </td>;
@@ -112,6 +119,7 @@ function MfgTable({ rows, owedOnly, plan }: { rows: Row[]; owedOnly: boolean; pl
       <thead className="sticky top-0 z-10 bg-surface"><tr>
         <th className={th}>الموديل</th><th className={th}>اللون</th><th className={th + ' text-center'}>المقاس</th>
         <th className={th + ' text-center'}><Tip tip={H.stock}>في المخزن دلوقتي</Tip></th><th className={th + ' text-center'}><Tip tip={H.open}>على أوردرات</Tip></th>
+        {plan?.dm && <th className={th + ' text-center'}><Tip tip={H.rate}>السحب في اليوم</Tip></th>}
         {owedOnly ? <th className={th + ' text-center'}><Tip tip={H.owed}>فاضل عند المصنع</Tip></th> : <><th className={th + ' text-center'}><Tip tip={H.asked}>يتصنع</Tip></th><th className={th + ' text-center'}><Tip tip={H.got}>اتسلّم</Tip></th><th className={th + ' text-center'}><Tip tip={H.left}>فاضل</Tip></th></>}
       </tr></thead>
       <tbody>{rows.map((r, i) => {
@@ -121,15 +129,16 @@ function MfgTable({ rows, owedOnly, plan }: { rows: Row[]; owedOnly: boolean; pl
           <td className={td + ' whitespace-nowrap'}>{r.color}</td><td className={td + ' text-center font-mono'}>{r.size}</td>
           <td className={`${td} ${n} ${r.stock === 0 ? 'text-warn' : ''}`}><Tip tip={r.why ? `دلوقتي ${fmt(r.stock)} · وقت حساب الأوردر كان ${fmt(r.why.ready)}` : undefined}>{fmt(r.stock)}</Tip></td>
           <td className={`${td} ${n} text-muted`}><Tip tip={r.why ? `دلوقتي ${fmt(r.open)} · وقت حساب الأوردر كان ${fmt(r.why.open)}` : undefined}>{fmt(r.open)}</Tip></td>
+          {plan?.dm && <td className={`${td} ${n} text-muted`}>{r.why ? dec(r.why.rate) : '·'}</td>}
           {owedOnly ? <td className={`${td} ${n} font-bold`}>{fmt(r.left)}</td> : <>
-            <td className={`${td} ${n} font-bold ${plan?.lv && r.why ? (r.why.urgent ? 'text-crit' : 'text-warn') : ''}`}><Tip tip={whyTip(r.why, plan)}>{fmt(r.asked)}</Tip></td>
+            <td className={`${td} ${n} font-bold ${marks(plan) && r.why ? (r.why.urgent ? 'text-crit' : 'text-warn') : ''}`}><Tip tip={whyTip(r.why, plan)}>{fmt(r.asked)}</Tip></td>
             <td className={`${td} ${n} ${r.got ? 'text-good' : 'text-muted'}`}>{r.got ? fmt(r.got) : '·'}</td>
             <td className={`${td} ${n} ${r.left === 0 ? 'bg-good-bg/70' : r.got ? 'bg-warn-bg/60' : ''} font-semibold`}><Tip tip={`${fmt(r.asked)} − ${fmt(r.got)} = ${fmt(r.left)}`}>{r.left === 0 ? '✓' : fmt(r.left)}</Tip></td></>}
         </tr>;
       })}</tbody>
       <tfoot><tr className="border-t-2 border-ink/20 font-bold">
         <td className={td} colSpan={3}>الإجمالي · {fmt(rows.length)} صنف</td>
-        <td className={`${td} ${n}`}>{fmt(tot.stock)}</td><td className={`${td} ${n}`}>{fmt(tot.open)}</td>
+        <td className={`${td} ${n}`}>{fmt(tot.stock)}</td><td className={`${td} ${n}`}>{fmt(tot.open)}</td>{plan?.dm && <td className={`${td} ${n}`}>{dec(rows.reduce((a, r) => a + (r.why?.rate ?? 0), 0))}</td>}
         {owedOnly ? <td className={`${td} ${n}`}>{fmt(tot.left)}</td> : <><td className={`${td} ${n}`}>{fmt(tot.asked)}</td><td className={`${td} ${n}`}>{fmt(tot.got)}</td><td className={`${td} ${n}`}>{fmt(tot.left)}</td></>}
       </tr></tfoot>
     </table></TableWrap>
@@ -137,15 +146,15 @@ function MfgTable({ rows, owedOnly, plan }: { rows: Row[]; owedOnly: boolean; pl
 }
 
 /** The same table as an Excel file (right to left), with a title line. */
-async function mfgExcel(title: string, file: string, rows: Row[], owedOnly: boolean) {
+async function mfgExcel(title: string, file: string, rows: Row[], owedOnly: boolean, byDemand: boolean) {
   const X = await import('xlsx');
-  const head = ['الموديل', 'اللون', 'المقاس', 'الكود', 'في المخزن دلوقتي', 'على أوردرات', ...(owedOnly ? ['فاضل عند المصنع'] : ['يتصنع', 'اتسلّم', 'فاضل'])];
-  const body = rows.map((r) => [r.model, r.color, r.size, r.sku, r.stock, r.open, ...(owedOnly ? [r.left] : [r.asked, r.got, r.left])]);
+  const head = ['الموديل', 'اللون', 'المقاس', 'الكود', 'في المخزن دلوقتي', 'على أوردرات', ...(byDemand ? ['السحب في اليوم'] : []), ...(owedOnly ? ['فاضل عند المصنع'] : ['يتصنع', 'اتسلّم', 'فاضل'])];
+  const body = rows.map((r) => [r.model, r.color, r.size, r.sku, r.stock, r.open, ...(byDemand ? [Math.round((r.why?.rate ?? 0) * 10) / 10] : []), ...(owedOnly ? [r.left] : [r.asked, r.got, r.left])]);
   const sum = (f: (r: Row) => number) => rows.reduce((a, r) => a + f(r), 0);
   const aoa: (string | number)[][] = [[title.replace(/[\u2066-\u2069]/g, '')], [], head, ...body,
-    ['الإجمالي', '', '', `${rows.length} صنف`, sum((r) => r.stock), sum((r) => r.open), ...(owedOnly ? [sum((r) => r.left)] : [sum((r) => r.asked), sum((r) => r.got), sum((r) => r.left)])]];
+    ['الإجمالي', '', '', `${rows.length} صنف`, sum((r) => r.stock), sum((r) => r.open), ...(byDemand ? [Math.round(sum((r) => r.why?.rate ?? 0) * 10) / 10] : []), ...(owedOnly ? [sum((r) => r.left)] : [sum((r) => r.asked), sum((r) => r.got), sum((r) => r.left)])]];
   const ws = X.utils.aoa_to_sheet(aoa);
-  ws['!cols'] = [14, 16, 10, 26, 14, 12, 14, 10, 10].slice(0, head.length).map((wch) => ({ wch }));
+  ws['!cols'] = [14, 16, 10, 26, 14, 12, 14, 14, 10, 10].slice(0, head.length).map((wch) => ({ wch }));
   ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: head.length - 1 } }];
   ws['!autofilter'] = { ref: X.utils.encode_range({ s: { r: 2, c: 0 }, e: { r: 2 + body.length, c: head.length - 1 } }) };
   const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'التصنيع'); wb.Workbook = { Views: [{ RTL: true }] };
@@ -162,7 +171,7 @@ function Lines({ d, groups, owedOnly, why, title, file, plan = null }: { d: Deri
       <div className="flex flex-wrap items-center gap-2 print:hidden">
         <Button size="sm" variant={view === 'table' ? 'primary' : 'default'} onClick={() => pick('table')}><Table2 className="size-4" /> جدول: المخزن والمطلوب</Button>
         <Button size="sm" variant={view === 'grid' ? 'primary' : 'default'} onClick={() => pick('grid')}><LayoutGrid className="size-4" /> ألوان × مقاسات</Button>
-        <Button size="sm" className="ms-auto" disabled={!rows.length} onClick={() => void mfgExcel(title, file, rows, owedOnly)}><FileSpreadsheet className="size-4" /> Excel</Button>
+        <Button size="sm" className="ms-auto" disabled={!rows.length} onClick={() => void mfgExcel(title, file, rows, owedOnly, !!plan?.dm)}><FileSpreadsheet className="size-4" /> Excel</Button>
       </div>
       {view === 'table' ? <MfgTable rows={rows} owedOnly={owedOnly} plan={plan} />
         : <div className="grid gap-3 xl:grid-cols-2 print:block print:space-y-3">{groups.map((g) => <ModelGrid key={g.model} d={d} model={g.model} cells={g.cells} why={why} plan={plan} />)}</div>}
@@ -183,6 +192,7 @@ export default function Mfg() {
   const [sel, setSel] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [gotAll, setGotAll] = useState(false);
+  const mk = useMarketData(); const [draft, setDraft] = useState<Draft | null>(null);   // the order's numbers while they are being changed
   const orders = useMemo(() => (d ? [...d.snap.mfg].sort((a, b) => b.day.localeCompare(a.day)) : []), [d]);
   const nums = useMemo(() => mfgNumbers(orders), [orders]);
 
@@ -193,13 +203,18 @@ export default function Mfg() {
   const today = orders.find((o) => o.id === mfgId(d.today));
   const openOrders = orders.filter((o) => o.status !== 'closed' && (p.sum[o.id]?.left ?? 0) > 0);
   const owedPcs = Object.values(p.owed).reduce((a, n) => a + n, 0);
-  const preview = maker && (!today || canRemake(today, d.today, p.sum[today.id]?.got ?? 0)) ? withPickups(buildMfg(d), today) : null;
-  const make = () => preview && act(() => repo.saveMfg(preview), (r) => (r === 'new' ? `اتعمل أوردر التصنيع: ${preview.lines.length} صنف` : 'اتحسب أوردر النهارده تاني'));
+  // the numbers of today's order (or the last one's), and what they give now; what is being typed counts before it is saved
+  const saved = nextSet(d.snap.mfg, d.snap.plan); const v = draft ?? draftOf(saved); const typed = readDraft(v); const set = typed.set;
+  const dirty = !!draft && !(set && set.lead === saved.lead && set.target === saved.target && set.cap === saved.cap);
+  const locked = !!today && !canRemake(today, d.today, p.sum[today.id]?.got ?? 0); const built = maker && set ? buildOrder(d, mk.data?.lines, set) : null;
+  const historyMissing = maker && !!set && !built;
+  const preview = built && !locked ? withPickups(built.order, today) : null;
+  const make = async () => { if (preview && await act(() => repo.saveMfg(preview), (r) => (r === 'new' ? `اتعمل أوردر التصنيع: ${preview.lines.length} صنف` : 'اتحسب أوردر النهارده تاني')) !== undefined) { setDraft(null); setTab('day'); setSel(preview.id); } };
 
   return (
     <>
-      <PageHead title="التصنيع" sub="أوردر تصنيع بيتعمل لوحده كل يوم بعد البيك أب، ويتحدّث لحد ما المصنع يبدأ. اللي بيتسلّم بيتخصم منه لوحده.">
-        {maker && preview && preview.lines.length > 0 && <Button variant="primary" onClick={make}>{today ? <><RefreshCw className="size-4" /> احسب أوردر النهارده تاني</> : <><Factory className="size-4" /> اعمل أوردر النهارده</>}</Button>}
+      <PageHead title="التصنيع" sub="أوردر تصنيع بيتعمل لوحده كل يوم بعد البيك أب بمعدل الطلب، ويتحدّث لحد ما المصنع يبدأ. اللي بيتسلّم بيتخصم منه لوحده.">
+        {maker && today && preview && preview.lines.length > 0 && <Button disabled={mk.isLoading} onClick={make}><RefreshCw className="size-4" /> احسب أوردر النهارده تاني</Button>}
         <Button onClick={() => window.print()} disabled={!orders.length}><Printer className="size-4" /> طباعة</Button>
       </PageHead>
 
@@ -207,13 +222,14 @@ export default function Mfg() {
         <Kpi label="أوردر النهارده" value={today ? <Tip tip="مجموع قطع أوردر تصنيع النهارده. بيتحسب تاني لوحده مع كل بيك أب أو إلغاء لحد ما المصنع يبدأ أو يوصل منه حاجة.">{fmt(p.sum[today.id]?.asked ?? 0)}</Tip> : '—'} sub={today ? `${fmt(today.lines.length)} صنف · ${MFG_STATUS_AR[today.status]}` : d.snap.pickups.some((x) => x.date === d.today) ? 'مفيش حاجة محتاجة تتصنع' : 'بيتعمل بعد بيك أب النهارده'} onClick={today ? () => { setTab('day'); setSel(today.id); } : undefined} />
         <Kpi label="فاضل عند المصنع" value={<Tip tip={H.owed}>{fmt(owedPcs)}</Tip>} sub={`قطعة في ${fmt(openOrders.length)} أوردر`} tone={owedPcs ? 'warn' : 'good'} onClick={() => setTab('owed')} />
         <Kpi label="اتسلّم من المصنع" value={<Tip tip={H.got}>{fmt(Object.values(p.sum).reduce((a, s) => a + s.got, 0))}</Tip>} sub="على أوردرات التصنيع كلها" onClick={orders.length ? () => setGotAll(true) : undefined} />
-        {maker ? <Kpi label="الحدود (قطع)" value={<Tip tip={`فاضل ${d.snap.plan.lv.min} أو أقل: مستعجل. لحد ${d.snap.plan.lv.max}: تصنيع. بنطلب لحد ${d.snap.plan.lv.goal}.`}><span dir="rtl">{d.snap.plan.lv.min}<span className="text-muted"> / </span>{d.snap.plan.lv.max}<span className="text-muted"> / </span>{d.snap.plan.lv.goal}</span></Tip>} sub="الأدنى / الأقصى / الهدف" />
+        {maker && built ? <Kpi label="السحب في اليوم" value={<Tip tip={<ChannelRates rates={built.order.dm!.rates} />}>{fmt(Math.round(Object.values(built.order.dm!.rates).reduce((a, n) => a + n, 0)))}</Tip>} sub="قطعة من فيندور وأمازون ونون والمحل" />
           : <Kpi label="أوردرات مفتوحة" value={fmt(openOrders.length)} sub="لسه فيها قطع ما اتسلّمتش" />}
       </div>
 
-      {can('settings') && <div className="mb-4 print:hidden"><LevelsCard /></div>}
+      {maker && <div className="mb-4 print:hidden">{historyMissing ? <Alert>مفيش طلب متسجل لسه، فمفيش معدل يتحسب عليه أوردر التصنيع.</Alert>
+        : <DemandCard d={d} v={v} onChange={setDraft} set={set} why={typed.why} order={built?.order ?? null} check={built?.check ?? []} sheet={!built || built.market === 'sheet' || mk.isLoading} loading={mk.isLoading} stale={built?.base.stale ?? 0} dirty={dirty} locked={locked} exists={!!today} onSave={() => void make()} />}</div>}
 
-      {!orders.length ? <Card><Empty>{maker ? 'لسه مفيش أوردرات تصنيع. أول أوردر بيتعمل لوحده بعد بيك أب النهارده، أو اضغط «اعمل أوردر النهارده».' : 'لسه مفيش أوردرات تصنيع.'}</Empty></Card> : <>
+      {!orders.length ? <Card><Empty>{maker ? 'لسه مفيش أوردرات تصنيع. أول أوردر بيتعمل لوحده بعد بيك أب النهارده، أو اضغط «اعمل أوردر النهارده» فوق.' : 'لسه مفيش أوردرات تصنيع.'}</Empty></Card> : <>
         <Tabs value={tab} onChange={setTab} className="mb-4 print:hidden" tabs={[['day', 'أوردر كل يوم'], ['owed', `المطلوب من المصنع كله (${fmt(owedPcs)})`]]} />
         {tab === 'owed' ? (
           <>
@@ -236,7 +252,7 @@ export default function Mfg() {
               );
             })}
           </div>
-          {cur && <OrderView d={d} o={cur} p={p} n={nums.get(cur.id) ?? 0} maker={maker} factory={factory} note={note} setNote={setNote} remade={!!preview && preview.lines.length > 0} />}
+          {cur && <OrderView d={d} o={cur} p={p} n={nums.get(cur.id) ?? 0} maker={maker} factory={factory} note={note} setNote={setNote} remade={cur.id === today?.id && !!preview && preview.lines.length > 0} />}
         </div>}
       </>}
       {gotAll && <PiecesSheet d={d} title="اتسلّم من المصنع" sub="كل اللي اتسلّم على أوردرات التصنيع كلها، موديل موديل." rows={orderPieces(orders, p).map((r) => ({ sku: r.sku, v: { got: r.v.got } }))} cols={[{ key: 'got', label: 'اتسلّم', tone: 'good' }]} onClose={() => setGotAll(false)} />}
@@ -269,15 +285,16 @@ function OrderView({ d, o, p, n, maker, factory, note, setNote, remade }: { rema
           <Kpi label="اتسلّم" value={<Tip tip={H.got}>{fmt(s.got)}</Tip>} sub={s.asked ? `${Math.round((s.got / s.asked) * 100)}%` : undefined} tone={s.got >= s.asked ? 'good' : undefined} onClick={() => setShow('got')} />
           <Kpi label="فاضل" value={<Tip tip={o.status === 'closed' ? 'الأوردر اتقفل: الباقي مش محسوب على المصنع.' : `${fmt(s.asked)} − ${fmt(s.got)}`}>{fmt(o.status === 'closed' ? 0 : s.asked - s.got)}</Tip>} sub={o.status === 'closed' ? 'الأوردر اتقفل' : 'بيتخصم مع كل استلام'} tone={o.status !== 'closed' && s.asked - s.got > 0 ? 'warn' : 'good'} onClick={() => setShow('left')} />
         </div>
-        {(!o.lv || o.lv.min !== d.snap.plan.lv.min || o.lv.max !== d.snap.plan.lv.max || o.lv.goal !== d.snap.plan.lv.goal) && o.status !== 'closed' && <p className="mt-3 rounded-xl bg-warn/10 p-3 text-xs leading-relaxed text-ink print:hidden">
-          الأوردر ده اتحسب على {o.lv ? `حدود قديمة (${o.lv.min} / ${o.lv.max} / ${o.lv.goal})` : 'الطريقة القديمة (بالأيام)'}، والمحفوظ دلوقتي {d.snap.plan.lv.min} / {d.snap.plan.lv.max} / {d.snap.plan.lv.goal}.{' '}
-          {o.day !== d.today ? 'ده أوردر يوم فات؛ أوردر النهارده هو اللي بياخد الحدود الجديدة.'
-            : canRemake(o, d.today, s.got) ? (remade ? <>بيتحسب تاني لوحده في ثواني، أو دوس «احسب أوردر النهارده تاني» فوق.</> : <>بالحدود الجديدة مفيش صنف محتاج تصنيع. لو مش محتاجه دوس «اقفل الباقي».</>)
-            : 'المصنع بدأ فيه أو وصل منه حاجة، فمش هيتحسب تاني؛ أوردر بكرة هياخد الحدود الجديدة.'}
+        {o.dm ? <div className="mt-3 grid gap-1 rounded-xl bg-lav p-3 text-xs leading-relaxed text-muted">
+          <span>محسوب بمعدل الطلب: أيام التصنيع <b className="num text-ink">{o.dm.lead}</b> · يكفي <b className="text-ink">{daysAr(o.dm.target)}</b> بعد الاستلام · {o.dm.cap ? <>أقصى قطع في الأوردر <b className="num text-ink">{fmt(o.dm.cap)}</b></> : 'من غير حد للقطع'}</span>
+          <span>السحب في اليوم وقتها: <ChannelRates rates={o.dm.rates} /></span>
+          {o.dm.wanted > s.asked && <span className="text-warn">كان محتاج {fmt(o.dm.wanted)} قطعة، والحد قصّه لـ {fmt(s.asked)}{o.dm.lasts > 0 ? `، فهيكفي ${daysAr(o.dm.lasts)} بعد الاستلام بدل ${daysAr(o.dm.target)}` : ''}.</span>}
+        </div> : <p className="mt-3 rounded-xl bg-lav p-3 text-xs leading-relaxed text-muted">
+          الأوردر ده اتحسب بالطريقة القديمة: {o.lv ? `حدود ثابتة بالقطع (${o.lv.min} / ${o.lv.max} / ${o.lv.goal})` : 'بالأيام'}. {remade ? 'هيتحسب تاني لوحده بمعدل الطلب في ثواني.' : 'بيفضل زي ما هو، والأوردرات الجديدة بمعدل الطلب.'}
         </p>}
         <p className="mt-2 text-xs text-muted">اتعمل {when(o.at)} · {o.by}{o.statusBy && <> · {MFG_STATUS_AR[o.status]} بواسطة {o.statusBy} {when(o.statusAt!)}</>}</p>
       </Card>
-      <Lines d={d} groups={groups} owedOnly={false} plan={{ cover: o.cover, target: o.target, lv: o.lv }} why={false} title={`أوردر تصنيع #${n} · ${dmy(o.day)}`} file={`أوردر-تصنيع-${n}-${o.day}.xlsx`} />
+      <Lines d={d} groups={groups} owedOnly={false} plan={{ cover: o.cover, target: o.target, lv: o.lv, dm: o.dm }} why={false} title={`أوردر تصنيع #${n} · ${dmy(o.day)}`} file={`أوردر-تصنيع-${n}-${o.day}.xlsx`} />
       {show && <PiecesSheet d={d} title={`أوردر تصنيع #${n} · ${ORDER_COLS.find((c) => c.key === show)!.label}`} sub={`${dmy(o.day)} · موديل موديل، والأكبر الأول. دوس على الموديل تشوف ألوانه ومقاساته.`}
         rows={orderPieces([o], p).filter((r) => r.v[show] > 0)} cols={ORDER_COLS} sortBy={show} onClose={() => setShow(null)} />}
       <Card title="ملاحظات" hint="بين المخزن والمصنع على الأوردر ده" className="print:hidden">

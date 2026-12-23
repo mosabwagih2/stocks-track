@@ -545,6 +545,10 @@ final class Rules
                 } elseif (!Permissions::canAny($this->user, ['mfg', 'pickup'])) {
                     throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بأوردرات التصنيع.', ['needs' => 'mfg']);
                 }
+                // an order made by demand (`dm`) is never made again by the old levels: a page left open from before the update tries
+                if (is_array($old) && !empty($old['dm']) && empty($row['dm'])) {
+                    throw new HttpError(409, 'old_page', 'أوردر التصنيع ده محسوب بمعدل الطلب. الصفحة عندك قديمة: حدّثها وجرّب تاني.');
+                }
                 break;
             case 'fdel':
                 $this->checkDelivery($row, $old);
