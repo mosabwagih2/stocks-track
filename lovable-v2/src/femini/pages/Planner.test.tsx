@@ -13,16 +13,16 @@ const orders = (days: number, perDay: number): { orders: Any[]; pickups: Any[] }
 };
 const snap = (over: Any = {}): Any => ({ skus: SKUS, balances: {}, orders: [], pickups: [], archivedPickups: [], docs: [], moves: [], mfg: [], deliveries: [], recipes: [], mkposts: [], costs: {}, plan: { cover: 3, target: 7, lv: { min: 10, max: 25, goal: 30 } }, ...over });
 
-async function page(s: Any, user: { role: string; perms: string[] } = { role: 'admin', perms: ['*'] }) {
+async function page(s: Any, user: { role: string; perms: string[] } = { role: 'admin', perms: ['*'] }, keep = false) {
   vi.resetModules();
   vi.doMock('@/femini/data', () => ({ boot: { state: {}, user: { id: 'u', name: 'x', ...user } }, serverEdition: true, repo: {} }));
-  const d = { today: TODAY, snap: s, skuMap: new Map(SKUS.map((k) => [k.id, k])), modelMap: new Map(), modelOrder: ['BR2'], openAll: {} };
+  const d = { today: TODAY, snap: s, skuMap: new Map(SKUS.map((k) => [k.id, k])), modelMap: new Map(), modelOrder: ['BR2'], openAll: {}, rateAll: {}, velocityOK: true };
   vi.doMock('@/femini/hooks/data', () => ({ useDerived: () => ({ d, isLoading: false, error: null }) }));
   vi.doMock('@/femini/hooks/market', () => ({ useMarketData: () => ({ data: undefined }) }));
   vi.doMock('@/femini/hooks/mfg', () => ({ buildMfg: () => ({ lines: [] }) }));
   vi.doMock('@/femini/components/charts', () => ({ C: {}, TrendArea: () => null }));
   vi.doMock('@/femini/components/Thumb', () => ({ Thumb: () => null }));
-  Element.prototype.scrollIntoView = () => undefined; localStorage.clear();
+  Element.prototype.scrollIntoView = () => undefined; if (!keep) localStorage.clear();
   const { default: Planner } = await import('./Planner'); return render(<Planner />);
 }
 /** opens every tab, and the first item: none may throw or show a broken number */
@@ -50,6 +50,17 @@ describe('Planner page', () => {
     const s = snap({ ...orders(40, 3), balances: { 'BR2-BLK-M': { READY: 500 } }, costs: { BR2: { cost: 65 } } });
     const a = await page(s); walk(a.container); expect(a.container.textContent).toMatch(/ ج/); cleanup();
     const m = await page(s, { role: 'manager', perms: ['scan'] }); for (const t of screen.getAllByRole('tab')) { fireEvent.click(t); expect(m.container.textContent).not.toMatch(/\d ج/); }
+  });
+  it('open production orders can be left out of every number, and the choice is remembered', async () => {
+    const mfg = [{ id: `MFG-${addDays(TODAY, -5)}`, day: addDays(TODAY, -5), status: 'new', lines: [{ sku: 'BR2-BLK-L', qty: 900 }] }];
+    const s = snap({ ...orders(40, 3), mfg }); const big = (c: HTMLElement, i: number) => c.querySelectorAll('b.num')[i].textContent;
+    const none = await page(snap(orders(40, 3))); const free = big(none.container, 1); expect(none.container.querySelector('input[type=checkbox]')).toBeNull(); cleanup();
+    const a = await page(s); walk(a.container); expect(big(a.container, 1)).toBe('0'); expect(a.container.textContent).toContain('استعجل المصنع (1)');
+    fireEvent.click(screen.getByRole('tab', { name: /استعجل المصنع/ })); fireEvent.click(screen.getByRole('checkbox'));
+    expect(big(a.container, 1)).toBe(free); expect(Number(free)).toBeGreaterThan(0); expect(big(a.container, 2)).toBe('900'); expect(a.container.textContent).toContain('مش محسوبة'); walk(a.container);
+    const lead = a.container.querySelector('input[type=number]')!; fireEvent.change(lead, { target: { value: '4' } }); fireEvent.blur(lead); cleanup();   // changing the days keeps the choice
+    const again = await page(s, undefined, true); expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false); expect((again.container.querySelector('input[type=number]') as HTMLInputElement).value).toBe('4');
+    fireEvent.click(screen.getByRole('button', { name: 'احسبها تاني' })); expect(big(again.container, 1)).toBe('0');
   });
   it('the page is the admin’s and the managers’', async () => {
     for (const [role, sees] of [['admin', true], ['manager', true], ['pack', false], ['factory', false]] as const) {
