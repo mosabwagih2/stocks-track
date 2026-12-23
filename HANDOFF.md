@@ -159,6 +159,16 @@ there. `php-app/tests/` has the PHP test scripts (run on a server with PHP).
 | Customer return answered order by order | `pages/Operations.tsx` (`ReturnLines` pick, `answerPart`, `ticketPart`), `memory.ts` `reviewReturnPart`; sent-back orders become their own RTN draft (`hdr.sheetsFrom` keeps its sheets), tickets per order in `hdr.tickets` |
 | Tickets page | `/tickets` (`pages/Tickets.tsx` default export); `/orders?tab=tickets` still works for old links and notifications |
 
+### The day's production order (`/mfg`)
+- Since order #10 (24-12-2026) it is made by demand: `domain/mfgDemand.ts` `demandOrder` = the planner's own `plan()`, so `/mfg` and `/plan`
+  give the same pieces for the same days. Demand = Vendoor + Amazon + noon + the shop. Orders before it are never touched (they keep `lv`).
+- Its numbers (أيام التصنيع, تكفي كام يوم بعد الاستلام, أقصى قطع في الأوردر) are kept on the order (`dm`) and go on to the next one (`nextSet`):
+  whoever may make an order (`pickup`) may set them, no settings permission needed. The first one starts from the settings' planning days.
+- What the factory still owes on earlier OPEN orders is taken off, or the same shortage would be ordered every day. An order that will not
+  come has to be closed («اقفل الباقي»). An item below zero is left out and shown to be counted.
+- The levels (`lv`, `planMfg`, `buildMfg`) only feed «مقارنة بالقاعدة» in the planner and the MCP tools. A page left open from before
+  the update cannot put the levels back on an order by demand (`Rules.php` 'mfg', 409 `old_page`, mirrored in `fake-server.ts`).
+
 ### The planner (التخطيط, `/plan`)
 - Looks forward: what runs out before an order made today arrives, what to make, what is over 60 days, what changed, what if.
   Admin and managers (`seesPlanner`). It only reads: no moves, no saved rows, no server change.

@@ -177,6 +177,13 @@ const posOf = (it: Item) => ({ pos: it.ready - it.open + it.sent, later: it.owed
 const leadOf = (s: Settings) => Math.min(30, Math.max(0, Math.round(s.lead)));
 const rateFor = (it: Item, s: Settings) => Math.max(0, it.rate * (1 + s.growth / 100) * (1 + (s.models?.[it.sku.model] ?? 0) / 100));
 
+/** The two parts of an item's amount for an order that comes after `lead` days and lasts `days` more: what is needed (with the range's
+ * high side) and what is expected back by then. need − back − (ready − open) − owed, rounded up, is the `qty` that `plan` gives. */
+export function amountTerms(b: Base, sku: string, lead: number, days: number): { need: number; back: number } {
+  const it = b.items.find((x) => x.sku.id === sku); if (!it) return { need: 0, back: 0 };
+  const n = Math.min(HORIZON, lead + days); return { need: it.rate * b.test.bands[bucket(it.rate)].hi * (lead + days), back: backPath(it, b.curve, it.rate)[n] };
+}
+
 /** The day-by-day view of one item without a new order: expected, and the range's two sides. */
 export function projection(b: Base, sku: string, s: Settings, days = 45) {
   const it = b.items.find((x) => x.sku.id === sku); if (!it) return [];

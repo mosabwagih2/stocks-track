@@ -1,7 +1,7 @@
 /**
  * Production orders (أوردرات التصنيع): one a day, made by the system after the day's pickup, saying what the factory should make.
  *
- * - What to make (planMfg), the rule of Settings › «النواقص والتصنيع»: an item is short when what is left for it (ready − open
+ * - What to make: by demand (domain/mfgDemand.ts) since order #10. Before it: planMfg, still used to compare in «التخطيط»: the rule of Settings › «النواقص والتصنيع»: an item is short when what is left for it (ready − open
  *   orders + what the factory still owes on earlier production orders) covers fewer than `cover` days at its draw rate
  *   (Vendoor + the shop + Amazon + noon); then make enough for `target` days plus the open orders. Without enough history (fewer than
  *   3 pickup days) the item's minimum alert stands in for the draw rate.
@@ -19,6 +19,8 @@ export interface MfgLine {
   urgent?: boolean;
   /** why: ready stock, pieces on open orders, pieces per day, and what the factory still owed on earlier orders, when it was made */
   ready: number; open: number; rate: number; owed: number;
+  /** an order by demand: the pieces its days need (with the safety margin), and the pieces expected back from customers by then */
+  need?: number; back?: number;
 }
 /** the factory's state of an order; "done" is not here, it comes from the receipts */
 export type MfgStatus = 'new' | 'working' | 'closed';
@@ -30,6 +32,8 @@ export interface MfgOrder {
   cover: number; target: number; pickups: string[];
   /** the stock levels it was made with (orders made before the levels were made by days) */
   lv?: Levels;
+  /** made by demand (domain/mfgDemand.ts): what it was set to, and what came out. Never together with `lv` */
+  dm?: import('./mfgDemand').MfgDemand;
   status: MfgStatus; statusAt?: string; statusBy?: string;
   notes?: MfgNote[];
 }

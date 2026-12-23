@@ -6,6 +6,10 @@ import { SNAP_KEY } from '@/femini/hooks/data';
 import { useMarketData } from '@/femini/hooks/market';
 import type { Derived } from '@/femini/hooks/data';
 import { freeFold, validSkuId, isFreeSize } from '@/femini/domain/freeSize';
+import { demandOrder, nextSet, type DemandSet } from '@/femini/domain/mfgDemand';
+import type { Base } from '@/femini/domain/planner';
+import type { MkLine } from '@/femini/domain/market';
+import { historyOf, type History } from './plannerBase';
 import { canRemake, mfgId, mfgProgress, planMfg, receiptsByDay, type MfgOrder } from '@/femini/domain/mfg';
 
 /** Factory receipts given to the production orders (who got what, what is still owed). */
@@ -13,7 +17,18 @@ export function useMfgProgress(d: Derived | null) {
   return useMemo(() => (d ? mfgProgress(d.snap.mfg, receiptsByDay(d.snap.moves)) : null), [d]);
 }
 
-/** Today's production order as it would be made now: the plan of Settings › «النواقص والتصنيع», netted by what the factory owes. */
+/**
+ * Today's production order as it would be made now: by demand (domain/mfgDemand.ts), netted by what the factory still owes on
+ * earlier open orders. `set` = the numbers being tried on the page; without it, the last order's. null: no demand recorded yet.
+ */
+export function buildOrder(d: Derived, sheet: MkLine[] | undefined, set?: DemandSet): { order: MfgOrder; check: string[]; base: Base; market: History['market'] } | null {
+  const { base, market } = historyOf(d, sheet); if (!base) return null;
+  const s = set ?? nextSet(d.snap.mfg, d.snap.plan); const { lines, dm, check } = demandOrder(base, s);
+  const pickups = d.snap.pickups.filter((p) => p.date === d.today).map((p) => p.id).sort();
+  return { order: { id: mfgId(d.today), day: d.today, at: '', by: '', lines, cover: dm.lead, target: dm.target, dm, pickups, status: 'new' }, check, base, market };
+}
+
+/** What the levels rule (the orders before #10) would make today: only for «مقارنة بالقاعدة» in the planner. */
 export function buildMfg(d: Derived): MfgOrder {
   const id = mfgId(d.today);
   const owed = mfgProgress(d.snap.mfg, receiptsByDay(d.snap.moves), id).owed;   // earlier orders only
@@ -34,11 +49,15 @@ export const withPickups = (o: MfgOrder, cur: MfgOrder | undefined): MfgOrder =>
 /** sku:qty of an order's lines, to tell whether a fresh plan differs from what was saved */
 export const mfgSig = (lines: MfgOrder['lines']) => lines.map((l) => `${l.sku}:${l.qty}`).sort().join(',');
 
+/** how an order was made, to tell whether it has to be made again (an order by the old levels always is, while it is still today's and new) */
+const setSig = (o: MfgOrder) => (o.dm ? `${o.dm.lead}/${o.dm.target}/${o.dm.cap}` : 'old');
+const orderNow = (d: Derived, sheet: MkLine[] | undefined, cur: MfgOrder | undefined) => { const o = buildOrder(d, sheet)?.order; return o ? withPickups(o, cur) : null; };
+
 /**
  * The system makes the day's production order by itself after the day's first pickup, from the browser of someone who runs
  * the day (permission pickup), and keeps it current: while the factory has not started it and nothing came for it, it is made
- * again whenever the plan changes (another pickup, a cancel, a change of the shortage days). A scan or a receipt moves stock
- * and orders together, so they leave the plan as it is; what came from the factory comes off the order by itself.
+ * again whenever the plan changes (another pickup, a cancel, a return, other days). A scan moves stock and orders together, so it
+ * leaves the plan nearly as it is; what came from the factory comes off the order by itself.
  * It waits for the Amazon / noon sheet (or its failure) so their demand counts, and for the data to stay still a few seconds.
  * One id a day (MFG-<day>): two browsers can never make two orders.
  */
@@ -51,10 +70,9 @@ export function useMfgAuto(d: Derived | null) {
   const cur = d?.snap.mfg.find((o) => o.id === mfgId(d.today));
   // a new order waits for the day's pickup; one that is already there (made by hand, or the pickup is dated another day)
   // is kept current all the same, so a change of the days reaches it
-  const plan = useMemo(() => (d && ready && (hasPickup || !!cur) ? withPickups(buildMfg(d), cur) : null), [d, ready, hasPickup, cur]);
-  const lvSig = (o: MfgOrder) => (o.lv ? `${o.lv.min}/${o.lv.max}/${o.lv.goal}` : '-');
-  const want = plan ? `${mfgSig(plan.lines)}|${plan.cover}/${plan.target}|${lvSig(plan)}` : '';
-  const have = cur ? `${mfgSig(cur.lines)}|${cur.cover}/${cur.target}|${lvSig(cur)}` : '';
+  const plan = useMemo(() => (d && ready && (hasPickup || !!cur) ? orderNow(d, mk.data?.lines, cur) : null), [d, ready, hasPickup, cur, mk.data]);
+  const want = plan ? `${mfgSig(plan.lines)}|${setSig(plan)}` : '';
+  const have = cur ? `${mfgSig(cur.lines)}|${setSig(cur)}` : '';
   const key = plan ? `${plan.day}|${want}|${cur?.status ?? '-'}|${have}` : '';
   useEffect(() => {
     if (!plan || !d || busy.current || tried.current === key) return;
