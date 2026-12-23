@@ -29,7 +29,7 @@ async function open(mfg: MfgOrder[], auto = false) {
 describe('the production page by demand', () => {
   it('makes today’s order with the typed numbers, and leaves the older ones untouched', async () => {
     const before = [old('2026-12-14', { lv: undefined }), old('2026-12-15')]; const x = await open(before);
-    fireEvent.change(screen.getByLabelText('أيام التصنيع'), { target: { value: '٢' } }); fireEvent.change(screen.getByLabelText('أقصى قطع في الأوردر'), { target: { value: '300' } });
+    fireEvent.change(screen.getByLabelText('أيام التصنيع'), { target: { value: '٢' } }); fireEvent.change(screen.getByLabelText('أقصى قطع المصنع يصنعها'), { target: { value: '300' } });
     fireEvent.click(screen.getByRole('button', { name: 'اعمل أوردر النهارده' }));
     await waitFor(async () => expect(await x.rows()).toHaveLength(3)); const all = await x.rows(); const now = all.find((o) => o.day === fx.today)!;
     expect(now.dm).toMatchObject({ lead: 2, target: 7, cap: 300 }); expect(now.lv).toBeUndefined(); expect(now.lines.reduce((a, l) => a + l.qty, 0)).toBeLessThanOrEqual(300);

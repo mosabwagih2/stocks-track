@@ -57,7 +57,7 @@ export function demandExplain(l: MfgLine, dm: MfgDemand): string[] {
   return [
     l.rate <= 0 ? 'مفيش سحب عليه في آخر 4 أسابيع، بس عليه أوردرات مفتوحة أكتر من الموجود' : `بيتسحب ${String(l.rate)} في اليوم × ${days} يوم (${dm.lead} تصنيع + ${dm.lasts} بعد الاستلام) = ${plain}${need > plain ? `، ومعاهم ${need - plain} احتياطي لو الطلب زاد = ${need}` : ''}`,
     `ناقص الجاهز ${l.ready}${l.open ? `، بعد ما نشيل منه ${l.open} على أوردرات` : ''}${l.owed ? `، وناقص ${l.owed} لسه عند المصنع` : ''}${back ? `، وناقص ${back} مرتجع متوقع` : ''}`,
-    `الكمية = ${need} − ${l.ready}${l.open ? ` + ${l.open}` : ''}${l.owed ? ` − ${l.owed}` : ''}${back ? ` − ${back}` : ''} = ${full}${full > l.qty ? ` ← اتقصت لـ ${l.qty} عشان حد الأوردر` : ''}`,
+    `الكمية = ${need} − ${l.ready}${l.open ? ` + ${l.open}` : ''}${l.owed ? ` − ${l.owed}` : ''}${back ? ` − ${back}` : ''} = ${full}${full > l.qty ? ` ← اتقصت لـ ${l.qty} عشان أقصى قطع المصنع يصنعها` : ''}`,
     ...(l.rate <= 0 ? [] : [l.urgent ? 'مستعجل: هيخلص قبل ما المصنع يسلّم' : 'قرّب يخلص على ميعاد التسليم']),
   ];
 }

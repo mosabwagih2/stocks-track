@@ -15,7 +15,7 @@ export function readDraft(v: Draft): { set: DemandSet; why: '' } | { set: null; 
   const set = { lead: int(v.lead), target: int(v.target), cap: v.cap.trim() ? int(v.cap) : 0 }; const day = (n: number) => n >= 1 && n <= 30;
   if (!day(set.lead)) return { set: null, why: 'أيام التصنيع لازم تبقى رقم من 1 لـ 30.' };
   if (!day(set.target)) return { set: null, why: 'أيام التغطية لازم تبقى رقم من 1 لـ 30.' };
-  if (!(set.cap >= 0 && set.cap <= CAP_MAX)) return { set: null, why: `أقصى قطع في الأوردر لازم يبقى رقم لحد ${fmt(CAP_MAX)}، أو سيبه فاضي لو مفيش حد.` };
+  if (!(set.cap >= 0 && set.cap <= CAP_MAX)) return { set: null, why: `أقصى قطع المصنع يصنعها لازم يبقى رقم لحد ${fmt(CAP_MAX)}، أو سيبه فاضي لو مفيش حد.` };
   return { set, why: '' };
 }
 export const daysAr = (n: number) => (n === 1 ? 'يوم' : n === 2 ? 'يومين' : `${n} ${n <= 10 ? 'أيام' : 'يوم'}`);
@@ -40,7 +40,7 @@ export function DemandCard({ d, v, set, why, order, check, sheet, loading, stale
       <div className="grid items-start gap-3 sm:grid-cols-3">
         {f('lead', 'أيام التصنيع', 'من يوم الأوردر لحد ما البضاعة تدخل المخزن')}
         {f('target', 'تكفي كام يوم بعد الاستلام', 'البيع اللي البضاعة لازم تغطيه بعد ما توصل')}
-        {f('cap', 'أقصى قطع في الأوردر', 'اللي المصنع يقدر يعمله. سيبه فاضي لو مفيش حد')}
+        {f('cap', 'أقصى قطع المصنع يصنعها', 'في الأوردر الواحد. سيبه فاضي لو مفيش حد')}
       </div>
       {locked ? <p className="mt-3 text-xs text-muted">المصنع بدأ في أوردر النهارده أو سلّم منه، فالأرقام دي ثابتة. تقدر تغيّرها مع أوردر بكرة.</p>
         : why ? <p key={why} className="shake mt-3 text-xs text-crit">{why}</p>

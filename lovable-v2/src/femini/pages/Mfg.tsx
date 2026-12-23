@@ -286,7 +286,7 @@ function OrderView({ d, o, p, n, maker, factory, note, setNote, remade }: { rema
           <Kpi label="فاضل" value={<Tip tip={o.status === 'closed' ? 'الأوردر اتقفل: الباقي مش محسوب على المصنع.' : `${fmt(s.asked)} − ${fmt(s.got)}`}>{fmt(o.status === 'closed' ? 0 : s.asked - s.got)}</Tip>} sub={o.status === 'closed' ? 'الأوردر اتقفل' : 'بيتخصم مع كل استلام'} tone={o.status !== 'closed' && s.asked - s.got > 0 ? 'warn' : 'good'} onClick={() => setShow('left')} />
         </div>
         {o.dm ? <div className="mt-3 grid gap-1 rounded-xl bg-lav p-3 text-xs leading-relaxed text-muted">
-          <span>محسوب بمعدل الطلب: أيام التصنيع <b className="num text-ink">{o.dm.lead}</b> · يكفي <b className="text-ink">{daysAr(o.dm.target)}</b> بعد الاستلام · {o.dm.cap ? <>أقصى قطع في الأوردر <b className="num text-ink">{fmt(o.dm.cap)}</b></> : 'من غير حد للقطع'}</span>
+          <span>محسوب بمعدل الطلب: أيام التصنيع <b className="num text-ink">{o.dm.lead}</b> · يكفي <b className="text-ink">{daysAr(o.dm.target)}</b> بعد الاستلام · {o.dm.cap ? <>أقصى قطع المصنع يصنعها <b className="num text-ink">{fmt(o.dm.cap)}</b></> : 'من غير حد للقطع'}</span>
           <span>السحب في اليوم وقتها: <ChannelRates rates={o.dm.rates} /></span>
           {o.dm.wanted > s.asked && <span className="text-warn">كان محتاج {fmt(o.dm.wanted)} قطعة، والحد قصّه لـ {fmt(s.asked)}{o.dm.lasts > 0 ? `، فهيكفي ${daysAr(o.dm.lasts)} بعد الاستلام بدل ${daysAr(o.dm.target)}` : ''}.</span>}
         </div> : <p className="mt-3 rounded-xl bg-lav p-3 text-xs leading-relaxed text-muted">
