@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { SUPPLY_AR, SUPPLY_TONE, suppliedLines, supplyState } from '@/femini/domain/shop';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DateField } from '@/femini/components/DateField';
-import { ArrowDownToLine, ArrowLeft, ArrowUpFromLine, Ban, ClipboardCheck, Download, Factory, FileText, Minus, Plus, Printer, Pencil, Recycle, RotateCcw, ScanLine, Search, Shuffle, ArrowLeftRight, Hand, Store, Trash2, Truck, Undo2, Save, Upload, ChevronDown } from 'lucide-react';
+import { ArrowDownToLine, ArrowLeft, ArrowUpFromLine, Ban, ClipboardCheck, Factory, FileText, Minus, Plus, Printer, Pencil, Recycle, RotateCcw, ScanLine, Search, Shuffle, ArrowLeftRight, Hand, Store, Trash2, Truck, Undo2, Save, Upload, ChevronDown } from 'lucide-react';
 import { useAct, useDerived } from '@/femini/hooks/data';
 import { PageHead } from '@/femini/components/PageHead';
 import { NoteBox, Alert, Button, Card, Chip, Empty, Field, Pill, Seg, Sheet, Tabs, TableWrap, th, td } from '@/femini/components/ui';
@@ -16,11 +17,13 @@ import { buildOp, effects, GROUP_AR, MAY_GO_NEGATIVE, OPS, returnLines, type OpG
 import { LostOrders } from '@/femini/components/LostOrders';
 import { returnCodesFromSheet } from '@/femini/domain/returnsSheet';
 import { labelMatches, queryWords } from '@/femini/domain/productSearch';
-import { deliveryNoteExcel, downloadDeliveryNote, printDeliveryNote } from '@/femini/components/DeliveryNote';
+import { printDeliveryNote } from '@/femini/components/DeliveryNote';
 import { Holds } from '@/femini/components/Holds';
 import { CountReport } from '@/femini/components/CountReport';
 import { DocDetails } from '@/femini/components/DocDetails';
+import { ShopDetails } from '@/femini/components/ShopDetails';
 import { OpHistory } from '@/femini/components/OpHistory';
+import { AnswerBar, RequestNotes } from '@/femini/components/AnswerBar';
 import { isOverdue } from '@/femini/domain/holds';
 import { useNavigate, useSearchParams } from '@/femini/router';
 import { cn, fmt } from '@/femini/cn';
@@ -135,6 +138,33 @@ function SimpleLines({ d, type, lines, set, from }: { d: Derived; type: OpType; 
   );
 }
 
+/** what each item has now and after the operation, per state */
+type Effects = ReturnType<typeof effects>;
+function EffectList({ eff, name }: { eff: Effects; name: (sku: string) => string }) {
+  return <>{eff.map((e) => (
+    <div key={e.sku} className="rounded-lg border border-line p-2"><b className="text-xs">{name(e.sku)}</b>
+      {e.ch.map((c) => <div key={c.loc} className="flex items-center justify-between text-xs"><span className="text-muted">{LOC_AR[c.loc]}</span><span className="font-mono">{fmt(c.now)} ← <b className={c.after < 0 ? 'text-crit' : c.after > c.now ? 'text-good' : 'text-warn'}>{fmt(c.after)}</b></span></div>)}
+    </div>))}</>;
+}
+
+/** The approval card's size swap: each line says the item, how many, and what both sizes have now and will have. */
+function SwapSteps({ d, lines, eff }: { d: Derived; lines: OpLine[]; eff: Effects }) {
+  const side = (sku: string, title: string, like?: string) => {
+    const k = d.skuMap.get(sku); const o = like ? d.skuMap.get(like) : undefined; const c = eff.find((e) => e.sku === sku)?.ch.find((x) => x.loc === 'READY');
+    const same = !o || (k?.model === o.model && k?.color === o.color);
+    return <div className="min-w-0 rounded-xl bg-lav px-3 py-2.5">
+      <span className="block text-xs text-muted">{title}</span>
+      <b className="block text-xl leading-tight">{k ? (same ? k.size : skuLabel(d.skuMap, sku)) : sku}</b>
+      {c && <span className="mt-1 flex flex-wrap items-center gap-x-1.5 text-sm text-muted"><span>الجاهز</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><span className="num">{fmt(c.now)}</span><ArrowLeft className="size-3.5" aria-label="هيبقى" /><b className={cn('num', c.after < 0 ? 'text-crit' : 'text-ink')}>{fmt(c.after)}</b></span></span>}
+    </div>;
+  };
+  return <ul className="grid gap-3">{lines.map((l, i) => { const k = d.skuMap.get(l.sku); return (
+    <li key={i} className="grid gap-3 rounded-2xl border border-line bg-surface p-4">
+      <div className="flex flex-wrap items-center gap-2"><b>{k ? `${k.model} · ${k.color}` : l.sku}</b><span className="rounded-full bg-accent/10 px-2.5 py-0.5 text-sm font-semibold whitespace-nowrap text-accent"><span className="num">{fmt(l.q)}</span> {l.q > 2 && l.q < 11 ? 'قطع' : 'قطعة'}</span></div>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">{side(l.sku, 'من مقاس')}<ArrowLeft className="size-5 text-accent" aria-hidden />{l.to ? side(l.to, 'لمقاس', l.sku) : <span />}</div>
+    </li>); })}</ul>;
+}
+
 /** A size-swap request as the other side sees it before answering (read only: they approve it as it was sent). */
 function SwapView({ d, lines }: { d: Derived; lines: OpLine[] }) {
   return (
@@ -202,7 +232,7 @@ function orderMarks(lines: string[], m: Record<string, ReturnMark> = {}, ex: Ret
 /** the approver's choice of orders on a return waiting for approval (to approve, send back or open tickets on some of them) */
 interface OrderPick { on: Set<string>; set: (s: Set<string>) => void }
 
-function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox }: { d: Derived; hdr: OpHdr; setHdr: (h: OpHdr) => void; lines: OpLine[]; set: SetLines; /** a returns sheet that gave orders: its file is kept with the return when it is confirmed */ onSheet: (f: File) => void; pick?: OrderPick; /** a returns sheet sent in the WhatsApp group: read once, as if it was dropped here */ inbox?: InboxItem }) {
+function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, brief }: { /** in the approval card: the orders to answer, without the tools that add more */ brief?: boolean; d: Derived; hdr: OpHdr; setHdr: (h: OpHdr) => void; lines: OpLine[]; set: SetLines; /** a returns sheet that gave orders: its file is kept with the return when it is confirmed */ onSheet: (f: File) => void; pick?: OrderPick; /** a returns sheet sent in the WhatsApp group: read once, as if it was dropped here */ inbox?: InboxItem }) {
   const [code, setCode] = useState(''); const [msg, setMsg] = useState<{ tone: 'crit' | 'good'; t: string } | null>(null); const [q, setQ] = useState('');
   /** the variant picker, open on one order: to change what a line came back as (sku), or to add a piece the order never had */
   const [pick, setPick] = useState<{ ref: string; sku?: string } | null>(null);
@@ -288,18 +318,22 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox }: 
   const tot = lines.reduce((a, l) => ({ n: a.n + (l.exp ?? 0), r: a.r + (l.r ?? 0), d: a.d + (l.d ?? 0), x: a.x + (l.x ?? 0) }), { n: 0, r: 0, d: 0, x: 0 });
   const lost = tot.n - tot.r - tot.d - tot.x;
   return (
-    <div className="grid gap-3">
-      <div className="grid gap-2 rounded-xl border border-line bg-lav p-3">
-        <Field label="البوليصة أو رقم الأوردر (تقدر تلصق أكتر من واحد)">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
+      {!brief && <div className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-xl border border-line bg-lav p-3">
+        <Field label="البوليصة أو رقم الأوردر (تقدر تلصق أكتر من واحد)" className="grid-cols-[minmax(0,1fr)]">
           <div className="flex flex-wrap gap-2"><input value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && lookup()} placeholder="امسح أو اكتب البوليصة" className="min-w-48 flex-1" /><Button variant="primary" onClick={lookup} disabled={!code.trim()}><Search className="size-4" /> لاقي الأوردر</Button></div>
         </Field>
         <FileDrop compact accept=".xlsx,.xls,.csv" onFile={(f) => void readSheet(f)} title="اسحب شيت المرتجعات هنا أو اضغط للاختيار" hint="Excel أو CSV فيه البوليصة أو رقم الأوردر في أي عمود" />
         {sheets.length > 0 && <div className="flex flex-wrap items-center gap-1.5 text-xs"><span className="text-muted">الشيت:</span>{sheets.map((s) => <Pill key={s} tone="info"><span className="inline-flex items-center gap-1"><FileText className="size-3" />{s}</span></Pill>)}</div>}
         {msg && <p className={cn('text-xs', msg.tone === 'crit' ? 'text-crit' : 'text-good')}>{msg.t}</p>}
-      </div>
+      </div>}
 
       {refs.length > 0 && <>
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface p-3 text-sm">
+        {brief && sel ? <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+          <label className="flex cursor-pointer items-center gap-2 font-semibold"><input type="checkbox" className="size-4" checked={refs.every((r) => sel.on.has(r))} onChange={(e) => sel.set(new Set(e.target.checked ? refs : []))} /> كل الأوردرات ({fmt(refs.length)})</label>
+          {nBad > 0 && nBad < refs.length && <Button size="sm" variant="ghost" onClick={() => sel.set(new Set(refs.filter((r) => !bad(r))))}>السليم بس ({fmt(refs.length - nBad)})</Button>}
+          <span className="ms-auto flex flex-wrap items-center gap-1.5">{tot.r > 0 && <Pill tone="good">سليم {fmt(tot.r)}</Pill>}{tot.d > 0 && <Pill tone="warn">نضافة {fmt(tot.d)}</Pill>}{tot.x > 0 && <Pill tone="crit">هالك {fmt(tot.x)}</Pill>}{lost > 0 && <Pill tone="crit">مفقود {fmt(lost)}</Pill>}</span>
+        </div> : <><div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface p-3 text-sm">
           <b className="num">{fmt(refs.length)}</b> بوليصة · <b className="num">{fmt(tot.n)}</b> قطعة:
           <Pill tone="good">سليم {fmt(tot.r)}</Pill><Pill tone="warn">نضافة {fmt(tot.d)}</Pill><Pill tone="crit">هالك {fmt(tot.x)}</Pill><Pill tone="info">مفقود {fmt(lost)}</Pill><Pill tone="info">رجع مختلف {fmt(allSwaps)}</Pill><Pill tone="info">قطع زيادة {fmt(allEx)}</Pill>
           <span className="text-xs text-muted">الطبيعي كله سليم: افتح البوليصة وزوّد النضافة أو الهالك أو المفقود.</span>
@@ -312,8 +346,8 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox }: 
             <Button size="sm" onClick={() => sel.set(new Set(refs.filter(bad)))}>اللي فيه مشكلة ({fmt(nBad)})</Button>
             {sel.on.size > 0 && <Button size="sm" variant="ghost" onClick={() => sel.set(new Set())}>شيل الاختيار ({fmt(sel.on.size)})</Button>}
           </span>}
-        </div>
-        <div className="relative"><Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted" /><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث ببوليصة أو رقم أوردر أو منتج (مثلًا BR2 احمر L)" aria-label="بحث في المرتجعات" className="ps-9" /></div>
+        </div></>}
+        {(!brief || refs.length > 6) && <div className="relative"><Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted" /><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث ببوليصة أو رقم أوردر أو منتج (مثلًا BR2 احمر L)" aria-label="بحث في المرتجعات" className="ps-9" /></div>}
         {tokens.length > 0 && <p className="text-xs text-muted"><b className="num text-ink">{fmt(shown.length)}</b> أوردر{hitPieces ? <> · <b className="num text-ink">{fmt(hitPieces)}</b> قطعة من اللي بتدوّر عليه</> : ''}</p>}
         <div className="grid gap-2">
           {!shown.length ? <Empty>مفيش بوليصة أو منتج بالاسم ده في المرتجع.</Empty> : shown.map((ref) => {
@@ -321,7 +355,7 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox }: 
             const m = marks[ref] ?? {}; const ex = extras[ref] ?? [];
             const { cnt, md, mx, ml, swaps, nEx, plain } = state.get(ref)!; const tk = tickets[ref];
             return (
-              <details key={ref} open={tokens.length > 0 && shown.length <= 8} className={cn('group rounded-xl border bg-surface', sel?.on.has(ref) ? 'border-accent ring-1 ring-accent' : !plain || tk ? 'border-warn/50' : 'border-line')}>
+              <details key={ref} open={(tokens.length > 0 && shown.length <= 8) || (brief && refs.length === 1)} className={cn('group rounded-xl border bg-surface', sel?.on.has(ref) ? 'border-accent ring-1 ring-accent' : !plain || tk ? 'border-warn/50' : 'border-line')}>
                 <summary className="flex cursor-pointer flex-wrap items-center gap-2 p-3 text-sm marker:content-none">
                   {sel && <input type="checkbox" aria-label={`اختار ${ref}`} className="size-4" checked={sel.on.has(ref)} onClick={(e) => e.stopPropagation()} onChange={(e) => toggle(ref, e.target.checked)} />}
                   <ChevronDown className="size-4 shrink-0 text-muted transition group-open:rotate-180" />
@@ -365,7 +399,7 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox }: 
         </div>
       </>}
       {!lines.length && <Empty>دوّر بالبوليصة أو ارفع شيت المرتجعات عشان تظهر الأوردرات. كل القطع بتتحسب سليمة، وانت تعلّم اللي غير كده.</Empty>}
-      {lines.length > 0 && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!hdr.counted} onChange={(e) => setHdr({ ...hdr, counted: e.target.checked })} /> راجعت كل البوليصات وعلّمت النضافة والهالك والمفقود</label>}
+      {lines.length > 0 && !(brief && sel) && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!hdr.counted} onChange={(e) => setHdr({ ...hdr, counted: e.target.checked })} /> راجعت كل البوليصات وعلّمت النضافة والهالك والمفقود</label>}
     </div>
   );
 }
@@ -433,7 +467,8 @@ function ReturnReviewBox({ review, approver, note, setNote, onNote }: { review?:
   );
 }
 
-function OpForm({ d, type, draft, prefill, inbox, onDone, onBack, onOpen }: { d: Derived; type: OpType; draft?: OpDraft | null; /** items an alert sent, see prefillLines */ prefill?: string[]; /** a returns sheet from the WhatsApp inbox, see ReturnLines */ inbox?: InboxItem; onDone: (doc: string) => void; onBack: () => void; onOpen: (no: string) => void }) {
+/** `card`: draws the request inside the home page's approval card: what to decide in one column, the answer in its foot. */
+export function OpForm({ d, type, draft, prefill, inbox, card, onDone, onBack, onSent, onAnswered, onOpen }: { card?: (body: ReactNode, foot: ReactNode) => ReactNode; d: Derived; type: OpType; draft?: OpDraft | null; /** items an alert sent, see prefillLines */ prefill?: string[]; /** a returns sheet from the WhatsApp inbox, see ReturnLines */ inbox?: InboxItem; onDone: (doc: string) => void; onBack: () => void; /** sent for approval */ onSent: () => void; /** a waiting request got its full answer */ onAnswered: (id: string) => void; onOpen: (no: string) => void }) {
   const qc = useQueryClient();
   // the inbox item is closed with what it became, once the return is confirmed or sent for approval
   const closeInbox = (r: string) => { if (inbox) void actInbox(inbox.id, 'done', r).finally(() => qc.invalidateQueries({ queryKey: INBOX_KEY })); };
@@ -486,7 +521,7 @@ function OpForm({ d, type, draft, prefill, inbox, onDone, onBack, onOpen }: { d:
   // a customer return: the warehouse sorts it and sends it; stock moves only once someone who approves returns confirms it
   const isRtn = type === 'RTN'; const approver = approvesReturns();
   const review = isRtn && draftId ? ((d.snap.drafts ?? []).find((x) => x.id === draftId)?.hdr.review as ReturnReview | undefined) : undefined;
-  const [rnote, setRnote] = useState('');
+  const [rnote, setRnote] = useState(''); const [editing, setEditing] = useState(false);
   // a size swap (on the server) is a request of one side approved by the other: the warehouse approves the manager's, the
   // manager the warehouse's. Whoever opens the other side's pending request answers it; the sender can edit and send again.
   const isSwp = type === 'SWP' && swapNeedsApproval(); const mySide = swapSide(); const swapOther = mySide === 'mgr' ? 'المخزن' : 'المدير'; const toOther = mySide === 'mgr' ? 'للمخزن' : 'للمدير';
@@ -495,14 +530,14 @@ function OpForm({ d, type, draft, prefill, inbox, onDone, onBack, onOpen }: { d:
   const sendSwap = async () => {
     setBusy(true);
     const id = await act(() => repo.submitSwap({ id: draftId, date, hdr, lines, note: rnote, side: mySide }), `اتبعت طلب التبديل؛ ${swapOther} هيوافق عليه`);
-    setBusy(false); if (id) { setRnote(''); onBack(); }
+    setBusy(false); if (id) { setRnote(''); onSent(); }
   };
   const answerSwap = async (ok: boolean) => {
     if (!ok && !rnote.trim()) { alert('اكتب سبب الرجوع عشان صاحب الطلب يعرف يعدّل إيه.'); return; }
     setBusy(true);
     const res = await act(() => repo.reviewSwap({ id: draftId!, ok, note: rnote, side: mySide }), (x) => (ok ? `اتوافق واتأكد ${x?.doc ?? ''} (${fmt(x?.pieces ?? 0)} قطعة)` : 'رجع لصاحب الطلب يعدّله'));
     setBusy(false);
-    if (ok && res) onDone(res.doc); else if (!ok && res !== undefined) onBack();
+    if (res !== undefined) onAnswered(draftId!);
   };
   const send = async () => {
     setBusy(true);
@@ -513,10 +548,11 @@ function OpForm({ d, type, draft, prefill, inbox, onDone, onBack, onOpen }: { d:
     if (bad.length) alert(`مقدرتش أفتح تذكرة لـ:\n${bad.join('\n')}`);
     const id = await act(() => repo.submitReturn({ id: key, date, hdr: h, lines, sheets: sheetFiles, note: rnote }), Object.keys(got).length ? `اتبعت المرتجع لمدير المخزن يوافق عليه، واتفتح ${fmt(Object.keys(got).length)} تذكرة للأوردرات اللي فيها مشكلة` : 'اتبعت المرتجع لمدير المخزن يوافق عليه');
     if (id) closeInbox(`مرتجع ${fmt((hdr.refs ?? []).length)} أوردر اتبعت للموافقة`);
-    setBusy(false); if (id) { setRnote(''); onBack(); }
+    setBusy(false); if (id) { setRnote(''); onSent(); }
   };
   // the approver's answer on some orders only: the rest of the return keeps waiting (one order with a problem doesn't hold up the others)
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  // (the card starts with all of them chosen: one answer for the return, or take off the ones to leave waiting)
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(card ? ((draft?.hdr as OpHdr | undefined)?.refs ?? []) : []));
   const partial = isRtn && approver && review?.state === 'pending' && !!draftId;
   const ordOf = (ref: string) => d.orderMap.get(ref) ?? d.archivedOrders.get(ref);
   const partOf = (keep: string[]) => {
@@ -536,7 +572,7 @@ function OpForm({ d, type, draft, prefill, inbox, onDone, onBack, onOpen }: { d:
     const n = pickRefs.length; const all = n === (hdr.refs ?? []).length;
     const res = saved ? await act(() => repo.reviewReturnPart({ id: draftId!, refs: pickRefs, ok, note: rnote }), (x) => (ok ? `اتوافق على ${fmt(n)} أوردر واتأكد ${x?.doc ?? ''} (${fmt(x?.pieces ?? 0)} قطعة)` : `${fmt(n)} أوردر رجعوا للمخزن يعدّلهم`)) : undefined;
     setBusy(false); if (res === undefined) return;
-    if (all) { if (ok && res) onDone(res.doc); else onBack(); return; }
+    if (all) { onAnswered(draftId!); return; }
     // the form shows what is still waiting
     const rest = partOf((hdr.refs ?? []).filter((r) => !picked.has(r)));
     setHdr(rest.hdr); set(() => rest.lines); setPicked(new Set()); setRnote('');
@@ -553,6 +589,36 @@ function OpForm({ d, type, draft, prefill, inbox, onDone, onBack, onOpen }: { d:
   };
   const addNote = async () => { if (await act(() => repo.noteReturn(draftId!, rnote), 'اتكتبت الملاحظة') !== undefined) setRnote(''); };
   const saveDraft = async () => { const id = await act(() => repo.saveDraft({ id: draftId, type, date, hdr: (review ? { ...hdr, review } : hdr) as Record<string, unknown>, lines: lines as unknown as Record<string, unknown>[] }), 'اتحفظت المسودة'); if (id) setDraftId(id); };
+  if (card) {
+    const sent = isSwp && swapReview?.state === 'pending' && !swapApprover && !editing;   // the user's own request: what was sent, until they ask to change it
+    const shown = partial ? rPick : r; const list = partial ? effects(rPick.moves, d.snap.balances) : eff; const said = isRtn ? review : swapReview;
+    const body = <>
+      <RequestNotes notes={said?.notes} />
+      {shown.err.map((e) => <Alert key={e} tone="crit">{e}</Alert>)}
+      {shown.warn.map((w) => <Alert key={w} tone="warn">{w}</Alert>)}
+      {isRtn ? <ReturnLines d={d} hdr={hdr} setHdr={setHdr} lines={lines} set={set} onSheet={(f) => setSheetFiles((x) => [...x, f])} pick={partial ? { on: picked, set: setPicked } : undefined} brief={partial} />
+        : swapApprover || sent ? <SwapSteps d={d} lines={lines} eff={eff} /> : <SwapLines d={d} lines={lines} set={set} />}
+      {!swapApprover && !sent && list.length > 0 && <details className="group rounded-xl border border-line bg-surface">
+        <summary className="flex cursor-pointer items-center gap-2 p-3 text-sm marker:content-none"><ChevronDown className="size-4 text-muted transition group-open:rotate-180" /><b>الأثر على المخزون</b><span className="text-muted">{fmt(list.length)} صنف</span></summary>
+        <div className="grid gap-2 border-t border-line p-3 sm:grid-cols-2"><EffectList eff={list} name={name} /></div>
+      </details>}
+    </>;
+    const foot = swapApprover
+      ? <AnswerBar ok={`موافقة (${fmt(total)} قطعة)`} okDisabled={!r.ok} back={swapReview!.side === 'mgr' ? 'رجّعه للمدير' : 'رجّعه للمخزن'} busy={busy} note={rnote} setNote={setRnote} onAnswer={(ok) => void answerSwap(ok)} />
+      : partial
+        ? <AnswerBar key={(hdr.refs ?? []).join()} ok={pickRefs.length ? `موافقة على ${fmt(pickRefs.length)} أوردر (${fmt(pickPieces)} قطعة)` : 'اختار أوردر الأول'} okDisabled={!pickRefs.length || !rPick.ok} backDisabled={!pickRefs.length} back="رجّعه للمخزن" busy={busy} note={rnote} setNote={setRnote} onAnswer={(ok) => void answerPart(ok)} onNote={() => void addNote()}
+          extra={serverEdition && pickRefs.length > 0 && <Button size="sm" variant="ghost" title="تذكرة لكل أوردر مختار، والمرتجع بيفضل مستني" disabled={busy} onClick={() => void ticketPart()}>افتح تذكرة للمختارين</Button>} />
+        : sent ? <div className="flex flex-wrap items-center justify-between gap-2"><Pill tone="warn">مستني موافقة {swapOther}</Pill><Button onClick={() => setEditing(true)}><Pencil className="size-4" /> عدّل الطلب</Button></div>
+        : <div className="grid gap-3">
+          {r.checks.some((c) => !c.ok) && <p className="text-sm text-crit">ناقص: {r.checks.filter((c) => !c.ok).map((c) => c.t).join('، ')}</p>}
+          <NoteBox value={rnote} onChange={setRnote} placeholder="ملاحظة (اختياري)" className="w-full" />
+          <div className="flex gap-2">
+            <Button variant="primary" className="h-11 flex-1" disabled={!r.ok || busy} onClick={() => void (isRtn ? send() : sendSwap())}>{said?.state === 'rejected' ? 'ابعته تاني للموافقة' : 'ابعت التعديل للموافقة'}</Button>
+            <Button className="h-11" onClick={saveDraft} disabled={busy}><Save className="size-4" /> حفظ</Button>
+          </div>
+        </div>;
+    return card(body, foot);
+  }
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -596,10 +662,7 @@ function OpForm({ d, type, draft, prefill, inbox, onDone, onBack, onOpen }: { d:
         <div className="grid h-fit gap-4 lg:sticky lg:top-4">
           <Card title="الأثر على المخزون" hint="اللي هيتغيّر بعد التأكيد">
             {!eff.length ? <p className="text-sm text-muted">مفيش تغيير لسه.</p> : (
-              <div className="grid max-h-64 gap-2 overflow-auto text-sm">{eff.map((e) => (
-                <div key={e.sku} className="rounded-lg border border-line p-2"><b className="text-xs">{name(e.sku)}</b>
-                  {e.ch.map((c) => <div key={c.loc} className="flex items-center justify-between text-xs"><span className="text-muted">{LOC_AR[c.loc]}</span><span className="font-mono">{fmt(c.now)} ← <b className={c.after < 0 ? 'text-crit' : c.after > c.now ? 'text-good' : 'text-warn'}>{fmt(c.after)}</b></span></div>)}
-                </div>))}</div>)}
+              <div className="grid max-h-64 gap-2 overflow-auto text-sm"><EffectList eff={eff} name={name} /></div>)}
             {type === 'SHP' || type === 'SRT' || type === 'RCV' || type === 'RTN' ? <p className="mt-2 text-xs text-muted">إجمالي {fmt(total)} قطعة</p> : null}
           </Card>
           <Card title="قبل التأكيد">
@@ -644,27 +707,6 @@ function OpForm({ d, type, draft, prefill, inbox, onDone, onBack, onOpen }: { d:
 }
 
 /* ------------------------------------------------------------------ doc details, delivery note */
-function ShopActions({ d, doc }: { d: Derived; doc: Doc }) {
-  const act = useAct(); const [busy, setBusy] = useState(false);
-  const mine = serverEdition && doc.by === actor(); const confirms = confirmsShopSupply(doc.by, actor());
-  return (
-    <div className="grid gap-3 rounded-xl border border-line bg-lav p-3">
-      <div className="flex flex-wrap gap-2">
-        <Button onClick={() => printDeliveryNote(doc, d.skuMap, d.modelMap)}><Printer className="size-4" /> طباعة</Button>
-        <Button onClick={() => act(() => downloadDeliveryNote(doc, d.skuMap, 'pdf', d.modelMap), 'تم تجهيز PDF')}><Download className="size-4" />PDF</Button>
-        <Button onClick={() => act(() => downloadDeliveryNote(doc, d.skuMap, 'png', d.modelMap), 'تم تجهيز الصورة')}><Download className="size-4" />PNG</Button>
-        <Button onClick={() => act(() => deliveryNoteExcel(doc, d.skuMap, d.modelMap).then(() => true), 'تم تجهيز Excel')}><Download className="size-4" /> Excel</Button>
-      </div>
-      {doc.type === 'SHP' && !doc.hdr.delivered && doc.status === 'done' && <>
-        {mine ? <Alert tone="warn">إنت اللي عملت التوريد ده، فلازم حد تاني يأكّد إنه اتسلّم للمحل.</Alert>
-          : confirms ? <>
-            <Alert tone="warn">أكّد إن القطع دي وصلت المحل فعلًا. بعد التأكيد مش بيتغيّر.</Alert>
-            <Button variant="primary" disabled={busy} onClick={async () => { setBusy(true); await act(() => repo.confirmShopDelivery(doc.no), 'اتأكد التسليم للمحل'); setBusy(false); }}><Truck className="size-4" /> تأكيد التسليم للمحل</Button></>
-          : <Alert tone="warn">مستني حد معاه صلاحية «توريد للمحل» يأكّد التسليم.</Alert>}</>}
-    </div>
-  );
-}
-
 /** A confirmed customer return can be opened again to correct it (a wrong mark, an exchange, an extra piece): it is undone and comes back as a draft. */
 function ReturnActions({ d, doc, onEdit }: { d: Derived; doc: Doc; onEdit: (draftId: string) => void }) {
   const act = useAct(); const [ask, setAsk] = useState(false); const [busy, setBusy] = useState(false);
@@ -710,7 +752,7 @@ function Docs({ d, onOpen }: { d: Derived; onOpen: (no: string) => void }) {
             <tr key={x.no} className="cursor-pointer hover:bg-lav" onClick={() => onOpen(x.no)}>
               <td className={td + ' font-mono font-semibold'}>{x.no}</td><td className={td}><span className="inline-flex items-center gap-1.5"><I className="size-4 text-muted" />{TYPE_AR[x.type] ?? x.type}</span></td>
               <td className={td}>{dmy(x.date)}</td><td className={td}>{x.by}</td><td className={td + ' font-mono'}>{fmt(docPieces(x, movesOf.get(x.no) ?? []))}</td>
-              <td className={td}>{x.status !== 'done' ? <Pill>معكوس</Pill> : x.type === 'SHP' && !x.hdr.delivered ? <Pill tone="warn">مستني التسليم</Pill> : <Pill tone="good">مؤكد</Pill>}</td></tr>); })}</tbody></table></TableWrap>)}
+              <td className={td}>{x.type === 'SHP' ? <Pill tone={SUPPLY_TONE[supplyState(x)]}>{SUPPLY_AR[supplyState(x)]}</Pill> : x.status !== 'done' ? <Pill>معكوس</Pill> : <Pill tone="good">مؤكد</Pill>}</td></tr>); })}</tbody></table></TableWrap>)}
     </div>
   );
 }
@@ -719,9 +761,10 @@ function Shops({ d, onOpen }: { d: Derived; onOpen: (no: string) => void }) {
   const [shop, setShop] = useState('all'); const [st, setSt] = useState<'all' | 'pending' | 'done' | 'ret'>('all');
   const all = d.snap.docs.filter((x) => x.type === 'SHP' && x.status === 'done');
   const rets = d.snap.docs.filter((x) => x.type === 'SRT' && x.status === 'done');
-  const rows = [...all, ...rets].sort((a, b) => (b.date + b.no).localeCompare(a.date + a.no)).filter((x) => (shop === 'all' || x.hdr.shop === shop) && (st === 'all' || (x.type === 'SHP' && (st === 'done') === !!x.hdr.delivered) || (x.type === 'SRT' && st === 'ret')));
+  const lost = d.snap.docs.filter((x) => x.type === 'SHP' && supplyState(x) === 'none');   // answered «ما وصلش»: in the list, not in the numbers
+  const rows = [...all, ...lost, ...rets].sort((a, b) => (b.date + b.no).localeCompare(a.date + a.no)).filter((x) => (shop === 'all' || x.hdr.shop === shop) && (st === 'all' || (x.type === 'SHP' && (st === 'done' ? !!x.hdr.delivered : st === 'pending' && supplyState(x) === 'wait')) || (x.type === 'SRT' && st === 'ret')));
   const shops = [...new Set([...all, ...rets].map((x) => String(x.hdr.shop)))];
-  const pcs = (x: Doc) => x.lines.reduce((a, l) => a + l.qty, 0);
+  const pcs = (x: Doc) => (supplyState(x) === 'none' ? x.lines : suppliedLines(x)).reduce((a, l) => a + l.qty, 0);   // none arrived: what was sent
   return (
     <div className="grid gap-3">
       <div className="grid gap-3 sm:grid-cols-4">
@@ -738,8 +781,8 @@ function Shops({ d, onOpen }: { d: Derived; onOpen: (no: string) => void }) {
         <TableWrap><table className="text-sm"><thead><tr><th className={th}>الإذن</th><th className={th}>المحل</th><th className={th}>التاريخ</th><th className={th}>القطع</th><th className={th}>الحالة</th><th className={th} /></tr></thead>
           <tbody>{rows.map((x) => (
             <tr key={x.no} className="cursor-pointer hover:bg-lav" onClick={() => onOpen(x.no)}><td className={td + ' font-mono font-semibold'}>{x.no}</td><td className={td}>{String(x.hdr.shop)}</td><td className={td}>{dmy(x.date)}</td><td className={td + ' font-mono'}>{fmt(pcs(x))}</td>
-              <td className={td}>{x.type === 'SRT' ? <Pill tone="info">مرتجع من المحل</Pill> : x.hdr.delivered ? <Pill tone="good">اتسلم</Pill> : <Pill tone="warn">مستني التسليم</Pill>}</td>
-              <td className={td}><div className="flex gap-1"><Button size="sm" variant="ghost" aria-label="طباعة الإذن" onClick={(e) => { e.stopPropagation(); printDeliveryNote(x, d.skuMap, d.modelMap); }}><Printer className="size-4" /></Button><Button size="sm" onClick={(e) => { e.stopPropagation(); onOpen(x.no); }}>{x.type === 'SRT' || x.hdr.delivered ? 'تفاصيل' : 'تأكيد التسليم'}</Button></div></td></tr>))}</tbody></table></TableWrap>)}
+              <td className={td}>{x.type === 'SRT' ? <Pill tone="info">مرتجع من المحل</Pill> : <Pill tone={SUPPLY_TONE[supplyState(x)]}>{SUPPLY_AR[supplyState(x)]}</Pill>}</td>
+              <td className={td}><div className="flex gap-1"><Button size="sm" variant="ghost" aria-label="طباعة الإذن" onClick={(e) => { e.stopPropagation(); printDeliveryNote(x, d.skuMap, d.modelMap); }}><Printer className="size-4" /></Button><Button size="sm" onClick={(e) => { e.stopPropagation(); onOpen(x.no); }}>{x.type === 'SHP' && supplyState(x) === 'wait' && confirmsShopSupply(x.by, actor()) ? 'راجع واستلم' : 'تفاصيل'}</Button></div></td></tr>))}</tbody></table></TableWrap>)}
     </div>
   );
 }
@@ -757,6 +800,9 @@ export default function Operations() {
   const nav = useNavigate();
   useEffect(() => { if (op === 'RCV' && !draftId) nav('/deliveries'); }, [op, draftId, nav]);   // a receipt is answered on a factory delivery, never written here
   const go = (p: Record<string, string | null>) => { const n = new URLSearchParams(sp); if ('op' in p) { n.delete('skus'); n.delete('inbox'); } for (const k in p) { const v = p[k]; if (v == null) n.delete(k); else n.set(k, v); } setSp(n); };
+  // confirmed, sent or answered: the same operation's page stays, with an empty form for the next one
+  const [round, setRound] = useState(0);
+  const again = (more: Record<string, string | null> = {}) => { setRound((n) => n + 1); go({ op, draft: null, ...more }); };
   if (error) return <ErrorBox error={error} />;
   if (isLoading || !d) return <Spinner />;
   const draft = draftId ? (d.snap.drafts ?? []).find((x) => x.id === draftId) ?? null : null;
@@ -770,15 +816,16 @@ export default function Operations() {
       <PageHead title="العمليات" sub="أي حركة بتغيّر المخزون بتتسجل هنا. الشحن بالإسكان من صفحة الأوردرات." />
       <Tabs value={tab} onChange={(t) => go({ tab: t === 'new' ? null : t, op: null, draft: null, new: null })} tabs={[['new', 'عملية جديدة'], ['docs', `آخر العمليات (${d.snap.docs.length})`], ['shops', `توريدات المحل${pendingShop ? ` · ${pendingShop}` : ''}`], ['counts', 'تقرير الجرد']]} />
       {tab === 'new' && (op && OPS.some((o) => o.type === op) && (op !== 'SWP' || canSwap())
-        ? <OpForm key={`${op}-${draftId ?? ''}-${skusP}-${inboxItem?.id ?? ''}`} d={d} type={op} draft={draft} prefill={prefill} inbox={op === 'RTN' && !draft ? inboxItem : undefined} onBack={() => go({ op: null, draft: null })} onDone={(no) => go({ op: null, draft: null, ...(op === 'SHP' ? { tab: 'shops', doc: no } : {}) })} onOpen={(no) => go({ doc: no })} />
+        ? <OpForm key={`${op}-${draftId ?? ''}-${skusP}-${inboxItem?.id ?? ''}-${round}`} d={d} type={op} draft={draft} prefill={prefill} inbox={op === 'RTN' && !draft ? inboxItem : undefined} onBack={() => go({ op: null, draft: null })} onSent={() => again()} onAnswered={() => again()} onDone={(no) => again(op === 'SHP' ? { doc: no } : {})} onOpen={(no) => go({ doc: no })} />
         : <Launcher d={d} onPick={(t) => t === 'RCV' ? nav('/deliveries') : go({ op: t, draft: null })} onDraft={(x) => go({ op: x.type, draft: x.id })} onHold={() => go({ tab: 'holds', new: null })} />)}
       {tab === 'docs' && <Docs d={d} onOpen={(no) => go({ doc: no })} />}
       {tab === 'counts' && <CountReport d={d} />}
       {tab === 'holds' && <Button variant="ghost" className="mb-2 print:hidden" onClick={() => go({ tab: null, new: null })}><ArrowLeft className="size-4 rotate-180" /> كل العمليات</Button>}
       {tab === 'holds' && <Holds d={d} openNew={sp.get('new') === 'yes'} onOpenNew={(v) => go({ new: v ? 'yes' : null })} />}
       {tab === 'shops' && <Shops d={d} onOpen={(no) => go({ doc: no })} />}
-      {openDoc && <DocDetails key={openDoc.no} d={d} doc={openDoc} onClose={() => go({ doc: null })} onOpen={(no) => go({ doc: no })}
-        actions={openDoc.type === 'RCV' ? <ReceiveActions d={d} doc={openDoc} /> : openDoc.type === 'RTN' ? <ReturnActions d={d} doc={openDoc} onEdit={(id) => go({ doc: null, tab: null, op: 'RTN', draft: id })} /> : (openDoc.type === 'SHP' || openDoc.type === 'SRT') && <ShopActions d={d} doc={openDoc} />} />}
+      {openDoc && (openDoc.type === 'SHP' || openDoc.type === 'SRT' ? <ShopDetails key={openDoc.no} d={d} doc={openDoc} onClose={() => go({ doc: null })} onOpen={(no) => go({ doc: no })} />
+        : <DocDetails key={openDoc.no} d={d} doc={openDoc} onClose={() => go({ doc: null })} onOpen={(no) => go({ doc: no })}
+          actions={openDoc.type === 'RCV' ? <ReceiveActions d={d} doc={openDoc} /> : openDoc.type === 'RTN' && <ReturnActions d={d} doc={openDoc} onEdit={(id) => go({ doc: null, tab: null, op: 'RTN', draft: id })} />} />)}
     </>
   );
 }

@@ -39,7 +39,7 @@ function placesFit(type: string, a: string, b: string): boolean {
     default: return false;
   }
 }
-const DOC_MUTABLE_HDR = ['delivered', 'file', 'shpRecv', 'emp'];
+const DOC_MUTABLE_HDR = ['delivered', 'file', 'shpRecv', 'emp', 'recv', 'notes'];
 const DOC_MUTABLE_TOP = ['log', 'photo'];
 
 class HttpError extends Error { constructor(public status: number, public code: string, msg: string) { super(msg); } }
@@ -77,7 +77,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
       // SyncService::push: after a restore, a page opened before it must reload first
       if (epoch && body.epoch !== epoch) throw new HttpError(409, 'restored', 'البيانات اترجعت من نسخة احتياطية. الصفحة هتتحدّث؛ أعد العملية بعدها.');
       const since = Math.max(0, Number(body.since) || 0); const prev = rev; const nrev = prev + 1; const today = cairoToday();
-      const conflicts: unknown[] = []; let changed = 0; const newMoves: Row[] = []; const pushedOrders: Row[] = []; const pushedHolds = new Set<string>();
+      const conflicts: unknown[] = []; let changed = 0; const newMoves: Row[] = []; const pushedOrders: Row[] = []; const pushedHolds = new Set<string>(); const shopAnswers = new Map<string, Row>();
       const openDay = (_date: string) => {};   // closing a day records its report only: it refuses nothing (Rules.php)
       const actorField = (by: unknown, old: unknown) => { if (by == null || by === old) return; if (by !== user.name && !['النظام', 'تلقائي'].includes(String(by))) throw new HttpError(403, 'forged_actor', 'اسم المنفّذ لازم يكون اسمك.'); };
       // moves
@@ -112,7 +112,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
           if (ex && ex.rev > since) { if (ex.payload !== payload || ex.gone) conflicts.push({ coll: name, k: key }); continue; }
           if (ex && ex.payload === payload && !ex.gone) continue;
           const old = ex ? JSON.parse(ex.payload) : null;
-          if (name === 'docs') checkDoc(row, old, { need, can, actorField, openDay, user, docs: () => [...R.docs.values()].map((e) => ({ ...JSON.parse(e.payload), _gone: e.gone })), hasDelivery: (k) => (body.coll?.fdel?.up ?? []).some((r: Row) => String(r.id) === k) || (R.fdel.has(k) && !R.fdel.get(k)!.gone && JSON.parse(R.fdel.get(k)!.payload).status !== 'draft') });
+          if (name === 'docs') checkDoc(row, old, { need, can, actorField, openDay, user, shopAnswered: (r) => shopAnswers.set(String(r.no), r), docs: () => [...R.docs.values()].map((e) => ({ ...JSON.parse(e.payload), _gone: e.gone })), hasDelivery: (k) => (body.coll?.fdel?.up ?? []).some((r: Row) => String(r.id) === k) || (R.fdel.has(k) && !R.fdel.get(k)!.gone && JSON.parse(R.fdel.get(k)!.payload).status !== 'draft') });
           else if (name === 'orders') { if (!['scan', 'cancel', 'returns', 'pickup', 'receive'].some(can)) throw new HttpError(403, 'forbidden', 'orders'); pushedOrders.push(JSON.parse(payload)); }
           else if (name === 'pickups') need('pickup');
           else checkRows(name, row, old, { need, can, actorField, today });
@@ -157,11 +157,13 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
         const type = Object.keys(types)[0]; const dates = types[type];
         if (type === 'CXL') { if (pushedOrders.some((o) => o.st === 'cx' && o.cx?.doc === doc)) continue; throw failM('مفيش أوردر ملغي بالرقم ده'); }
         if (type === 'HLD' && pushedHolds.has(doc)) continue;   // a hold's return / write-off: its hold record is updated in this push
-        const isRev = doc.endsWith(' (عكس)'); const no = isRev ? doc.slice(0, -' (عكس)'.length) : doc;
+        const isRev = doc.endsWith(' (عكس)'); const isFix = doc.endsWith(' (استلام)'); const no = isRev ? doc.slice(0, -' (عكس)'.length) : isFix ? doc.slice(0, -' (استلام)'.length) : doc;
+        if (isFix && (type !== 'SHP' || !shopAnswers.has(no))) throw failM('فرق الاستلام بيتسجل مع الرد على التوريد بس');
         const ent = [...R.docs.values()].find((x) => !x.gone && JSON.parse(x.payload).no === no);
         const d = ent ? JSON.parse(ent.payload) : null;
         if (!d || d.type !== type || d.status !== (isRev ? 'reversed' : 'done') || ent!.rev !== nrev) throw failM('مفيش مستند مؤكّد بالرقم ده في نفس الحفظ');
         for (const dt of dates) if (!isRev && dt !== d.date) throw failM('تاريخ الحركة مش تاريخ المستند');
+        if (isFix) continue;   // its quantities: the receipts below
         // a reversal may come in parts (e.g. orders moved later): count its distinct lines, each must mirror one of the original
         const total = isRev ? new Set(M.filter((x) => x.doc === doc).map((x) => `${x.sku}|${x.from}|${x.to}`)).size : M.filter((x) => x.doc === doc).length;
         if (Number.isInteger(d.nMoves) && (isRev ? total > d.nMoves : d.nMoves !== total)) throw failM(`عدد الحركات (${total}) مش زي اللي المستند معلنه (${d.nMoves})`);
@@ -177,6 +179,12 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
           const orig = sum(no);
           for (const [k, q] of Object.entries(sum(doc))) { const [sku, f, t] = k.split('|'); const mir = `${sku}|${t}|${f}`; if (q <= 0 || !(mir in orig) || q > orig[mir]) throw failM('حركة العكس لازم تكون عكس حركة من المستند الأصلي ومش أكتر منها'); }
         }
+      }
+      for (const [no, d] of shopAnswers) {   // SyncService::checkShopReceipts: the stock out equals what arrived
+        const net: Record<string, number> = {};
+        for (const x of M) if ([no, `${no} (استلام)`, `${no} (عكس)`].includes(x.doc)) net[x.sku] = (net[x.sku] ?? 0) + (x.to === 'EXT_SHOP' ? x.q : -x.q);
+        for (const l of d.hdr.recv.lines as Row[]) net[l.sku] = (net[l.sku] ?? 0) - l.q;
+        if (Object.values(net).some((v) => v !== 0)) throw new HttpError(409, 'bad_receipt', `حركات التوريد ${no} مش زي اللي اتكتب إنه وصل.`);
       }
       if (conflicts.length) throw Object.assign(new HttpError(409, 'stale', 'حد تاني عدّل نفس البيانات. اتحدّث البيانات.'), { conflicts });
       if (!changed) return { ok: true, rev: prev, prev };
@@ -241,7 +249,7 @@ function checkSwapDoc(doc: Row, existing: Row | null, x: { can: (p: string) => b
   if (all.some((d) => d.type === 'SWP' && d.status !== 'draft' && d.hdr?.fromDraft === id)) throw new HttpError(409, 'swap_done', 'طلب التبديل ده اتوافق عليه قبل كده.');
 }
 
-function checkDoc(doc: Row, existing: Row | null, x: { need: (p: string) => void; can: (p: string) => boolean; actorField: (b: unknown, o: unknown) => void; openDay: (d: string) => void; user: FakeUser; hasDelivery: (k: string) => boolean; docs: () => Row[] }) {
+function checkDoc(doc: Row, existing: Row | null, x: { need: (p: string) => void; can: (p: string) => boolean; actorField: (b: unknown, o: unknown) => void; openDay: (d: string) => void; user: FakeUser; hasDelivery: (k: string) => boolean; shopAnswered: (d: Row) => void; docs: () => Row[] }) {
   const type = String(doc.type ?? ''); let perm = DOC_PERM[type];
   if (!perm) throw new HttpError(422, 'bad_doc', `نوع مستند غير معروف: ${type}`);
   if (type === 'SWP') checkSwapDoc(doc, existing, x);   // Rules::checkSwapDoc: a request of one side, approved by the other
@@ -257,6 +265,25 @@ function checkDoc(doc: Row, existing: Row | null, x: { need: (p: string) => void
   // Rules::checkDoc: a receipt only answers a delivery the factory sent
   if (!existing && type === 'RCV' && String(doc.status ?? '') === 'done' && !x.hasDelivery(String(doc.hdr?.delivery ?? ''))) throw new HttpError(422, 'no_delivery', 'الاستلام لازم يكون على توريد المصنع بعته.');
   if (type === 'SHP') {   // Rules::checkShopDelivery: somebody else than whoever recorded the supply confirms it, once
+    const h = (doc.hdr ?? {}) as Row; const oh = (existing?.hdr ?? {}) as Row;
+    if (encode(h.notes ?? []) !== encode(oh.notes ?? [])) {
+      const was = (oh.notes ?? []) as Row[]; const now = (h.notes ?? []) as Row[];
+      if (!isAdmin) x.need('ship');
+      if (now.length <= was.length || encode(now.slice(0, was.length)) !== encode(was)) throw new HttpError(409, 'immutable', 'الملاحظات بتتزوّد بس.');
+      for (const n of now.slice(was.length)) { x.actorField(n.by, null); if (typeof n.text !== 'string' || !n.text.trim() || n.text.length > 500) throw new HttpError(422, 'bad_doc', 'الملاحظة فاضية أو طويلة.'); }
+    }
+    if (oh.recv && status !== existing!.status) throw new HttpError(409, 'immutable', 'التوريد اترد عليه؛ ما يتعكسش.');
+    if (encode(h.recv ?? null) !== encode(oh.recv ?? null)) {
+      const r = (h.recv ?? {}) as Row;
+      if (!existing || existing.by === x.user.name) throw new HttpError(409, 'same_person', 'اللي عمل التوريد مش بيأكّده: لازم حد تاني يأكّد التسليم للمحل.');
+      if (oh.recv || oh.delivered || existing.status !== 'done') throw new HttpError(409, 'immutable', 'التسليم متأكد قبل كده.');
+      if (!isAdmin) x.need('ship');
+      if (r.by !== x.user.name) throw new HttpError(403, 'forged_actor', 'اسم المنفّذ لازم يكون اسمك. حدّث الصفحة.');
+      const lines = Array.isArray(r.lines) ? r.lines as Row[] : null; const none = r.kind === 'none';
+      if (!lines || !['full', 'partial', 'none'].includes(r.kind) || none !== !lines.length || none !== (status === 'reversed') || none === !!h.delivered || (none && !String(r.note ?? '').trim())
+        || lines.some((l) => typeof l.sku !== 'string' || !Number.isInteger(l.q) || l.q < 1)) throw new HttpError(422, 'bad_doc', 'الرد على التوريد ناقص أو غلط.');
+      x.shopAnswered(doc);
+    }
     const was = existing ? (existing.hdr as Row | undefined)?.delivered : null; const now = (doc.hdr as Row | undefined)?.delivered;
     if (now || was) {
       const same = new HttpError(409, 'same_person', 'اللي عمل التوريد مش بيأكّده: لازم حد تاني يأكّد التسليم للمحل.');

@@ -86,7 +86,7 @@ describe.skipIf(!boot)('server edition on the live data', () => {
     await r.postOp({ type: 'CLN', date: T, hdr: { from: 'READY', to: 'LOST' }, lines: [{ sku: k, q: 1 }] }); await consistent(srv, r);
     await r.postOp({ type: 'LOS', date: T, hdr: {}, lines: [{ sku: k, q: 1, res: 'FOUND' }] }); await consistent(srv, r);
     const shp = await r.postOp({ type: 'SHP', date: T, hdr: { shop: 'FEMINI BY AURA' }, lines: [{ sku: k, q: 1 }] }); await consistent(srv, r);
-    await expect(r.confirmShopDelivery(shp.doc)).rejects.toThrow(/حد تاني/);   // whoever recorded it never confirms it
+    await expect(r.receiveShopSupply({ doc: shp.doc, kind: 'full' })).rejects.toThrow(/حد تاني/);   // whoever recorded it never confirms it
     s = await r.snapshot(); const now = qty(s.balances, ready[6] ?? k, 'READY');
     await r.postOp({ type: 'CNT', date: T, hdr: { state: 'READY', cnt: { [ready[6] ?? k]: now - 1 }, snap: { [ready[6] ?? k]: now }, reveal: true }, lines: [] }); await consistent(srv, r);
     // a size swap is a request the other side approves: one user can send it, never approve their own

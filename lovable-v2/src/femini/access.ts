@@ -56,3 +56,6 @@ export const confirmsShopSupply = (by: string, me: string) => !serverEdition || 
 
 /** The planner (التخطيط): what to make and what is over; the admin's and the managers'. It only reads what they already see. */
 export const seesPlanner = () => !serverEdition || isManagerUser();
+
+/** The activity log (سجل النشاط, a tab of the ledger): who opened the app and what they did; the admin's and whoever holds «team». */
+export const seesActivity = () => serverEdition && can('team');

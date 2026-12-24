@@ -1,4 +1,4 @@
-import type { OpDraft, ReturnReview } from '@/femini/domain/types';
+import type { Doc, OpDraft, ReturnReview } from '@/femini/domain/types';
 import type { MkPost } from '@/femini/domain/market';
 import { MK_NAME } from '@/femini/domain/market';
 
@@ -32,4 +32,10 @@ export function waitingItems(drafts: OpDraft[], posts: MkPost[], who: { approves
   }
   const old = (a: Waiting, b: Waiting) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0);   // the oldest first: it has waited longest
   return { todo: todo.sort(old), mine: mine.sort(old) };
+}
+
+/** Shop supplies nobody confirmed the delivery of yet, the oldest first: `todo` this user can confirm, `mine` wait for somebody else. */
+export function shopWaiting(docs: Doc[], who: { name: string; confirms: (by: string) => boolean }) {
+  const open = docs.filter((x) => x.type === 'SHP' && x.status === 'done' && !x.hdr.delivered).sort((a, b) => (a.date + a.no).localeCompare(b.date + b.no));
+  return { todo: open.filter((x) => who.confirms(x.by)), mine: open.filter((x) => !who.confirms(x.by) && x.by === who.name) };
 }

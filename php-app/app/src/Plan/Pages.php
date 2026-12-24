@@ -501,6 +501,14 @@ final class Pages
         if (is_array($h['refs'] ?? null)) {
             $r['orders'] = count($h['refs']);
         }
+        if ($d['type'] === 'SHP') {   // a shop supply: did it arrive, and what arrived
+            $x = is_array($h['recv'] ?? null) ? $h['recv'] : null;
+            $r['arrived'] = $x['kind'] ?? (empty($h['delivered']) ? 'waiting' : 'full');
+            if ($x !== null) {
+                $r['arrivedPieces'] = array_sum(array_column($x['lines'], 'q'));
+                $r['receivedBy'] = (string)$x['by'];
+            }
+        }
         if (is_array($h['review'] ?? null)) {
             $r['approval'] = ['state' => (string)($h['review']['state'] ?? ''), 'sentBy' => (string)($h['review']['by'] ?? ''), 'at' => self::time($h['review']['at'] ?? null)];
         }
@@ -515,7 +523,7 @@ final class Pages
                 if (strcasecmp((string)($d['no'] ?? ''), $n) !== 0 && (string)$d['id'] !== $n) {
                     continue;
                 }
-                $moves = array_values(array_filter($this->s->raw['moves'], static fn($m) => ($d['no'] ?? '') !== '' && ($m['doc'] === $d['no'] || str_starts_with((string)$m['doc'], $d['no'] . ' (عكس)'))));
+                $moves = array_values(array_filter($this->s->raw['moves'], static fn($m) => ($d['no'] ?? '') !== '' && ($m['doc'] === $d['no'] || str_starts_with((string)$m['doc'], $d['no'] . ' (عكس)') || $m['doc'] === $d['no'] . ' (استلام)')));
                 $refs = array_map(static fn($x) => preg_replace('/^man:/', '', (string)$x), array_values(array_filter((array)($d['hdr']['refs'] ?? []), 'is_scalar')));
                 return ['document' => $this->docRow($d) + ['orderCodes' => array_slice($refs, 0, 500)], 'lines' => array_map(fn($l) => $this->item((string)$l['sku']) + array_intersect_key($l, array_flip(['q', 'exp', 'r', 'd', 'x', 'to', 'from'])), array_values(array_filter((array)($d['lines'] ?? []), static fn($l) => is_array($l) && isset($l['sku'])))),
                     'linesMean' => 'q العدد، exp المتوقع، r سليم، d محتاج نظافة، x هالك', 'moves' => self::list($moves, $a, 200, fn($m) => $this->item($m['sku']) + ['pieces' => $m['q'], 'from' => $m['from'], 'to' => $m['to'], 'date' => $m['date'], 'document' => $m['doc']])];
@@ -567,11 +575,15 @@ final class Pages
         $at = $atValue = 0;
         $docs = $shops = $items = [];
         foreach ($this->s->raw['moves'] as $m) {
-            $out = $m['from'] === 'READY' && $m['to'] === 'EXT_SHOP';
+            $no = State::supplyOf((string)$m['doc']);
+            if ($fix = $no !== (string)$m['doc']) {   // a difference found on arrival changes what went out; it is not a return
+                $m['q'] = $m['from'] === 'EXT_SHOP' ? -$m['q'] : $m['q'];
+            }
+            $out = $fix || ($m['from'] === 'READY' && $m['to'] === 'EXT_SHOP');
             if (!$out && $m['from'] !== 'EXT_SHOP') {
                 continue;
             }
-            $d = $this->s->docs[$m['doc']] ?? null;
+            $d = $this->s->docs[$no] ?? null;
             if ($d === null || $d['status'] === 'reversed') {
                 continue;
             }

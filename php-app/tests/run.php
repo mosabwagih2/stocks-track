@@ -1109,6 +1109,61 @@ ok('but not more than the size holds when it is approved', $s === 422 && ($j['er
 foreach ([$admin, $packer, $mgr] as $c) {
     $c->autoDoc = true;
 }
+// ================= a shop supply that arrived different is answered like a factory delivery: the moves must add up to what arrived
+foreach ([$admin, $sup] as $c) {
+    $c->autoDoc = false;
+}
+$shpMid = (int)Database::value('SELECT COALESCE(MAX(id), 0) FROM moves') + 1;
+$shpMove = static function (string $doc, string $sku, int $q, bool $out) use (&$shpMid): array {
+    return array_merge(mv(++$shpMid, 'SHP', $sku, $q, $out ? 'READY' : 'EXT_SHOP', $out ? 'EXT_SHOP' : 'READY'), ['doc' => $doc]);
+};
+$shpPush = static function ($who, array $doc, array $moves) use (&$shpMid, $revNow, $ep): array {
+    return $who->call('POST', '/api/sync/push', ['since' => $revNow(), 'epoch' => $ep, 'moves' => $moves, 'coll' => ['docs' => ['up' => [$doc]]], 'meta' => ['mid' => $shpMid + 1]]);
+};
+$shpSent = static fn(string $id, string $no, string $sku, int $q): array => ['id' => $id, 'type' => 'SHP', 'status' => 'done', 'no' => $no, 'date' => date('Y-m-d'), 'by' => 'مشرف', 'hdr' => ['shop' => 'محل', 'delivered' => false], 'lines' => [['sku' => $sku, 'q' => $q]], 'log' => [], 'nMoves' => 1];
+$shpAnswer = static function (array $doc, string $kind, array $lines, string $note = '', string $by = 'المدير'): array {
+    $doc['hdr']['recv'] = ['kind' => $kind, 'at' => gmdate('c'), 'by' => $by, 'lines' => $lines, 'note' => $note];
+    if ($kind === 'none') {
+        $doc['status'] = 'reversed';
+    } else {
+        $doc['hdr']['delivered'] = ['by' => $by, 'at' => time()];
+    }
+    return $doc;
+};
+$shpA = $shpSent('dShA', 'SHP-0090', 'NEG-BLK-M', 2);
+$shpB = $shpSent('dShB', 'SHP-0091', 'NEG-BLK-L', 1);
+[$s, $j] = $shpPush($sup, $shpA, [$shpMove('SHP-0090', 'NEG-BLK-M', 2, true)]);
+ok('a shop supply with its move is recorded', $s === 200, $j);
+[$s, $j] = $shpPush($sup, $shpB, [$shpMove('SHP-0091', 'NEG-BLK-L', 1, true)]);
+ok('and another', $s === 200 && $readyOf('NEG-BLK-M') === 0 && $readyOf('NEG-BLK-L') === 1, $j);
+$got = [['sku' => 'NEG-BLK-M', 'q' => 1], ['sku' => 'NEG-BLK-L', 'q' => 1]];
+$fix = static fn(): array => [$shpMove('SHP-0090 (استلام)', 'NEG-BLK-M', 1, false), $shpMove('SHP-0090 (استلام)', 'NEG-BLK-L', 1, true)];
+[$s, $j] = $shpPush($sup, $shpAnswer($shpA, 'partial', $got, '', 'مشرف'), $fix());
+ok('whoever recorded a supply cannot answer it', $s === 409 && $j['error'] === 'same_person', $j);
+[$s, $j] = $shpPush($admin, $shpAnswer($shpA, 'partial', $got), []);
+ok('an answer without its moves is refused', $s === 409 && $j['error'] === 'bad_receipt', $j);
+[$s, $j] = $shpPush($admin, $shpA, $fix());
+ok('and moves without an answer are refused', $s >= 400, $j);
+[$s, $j] = $shpPush($admin, $shpAnswer($shpA, 'partial', $got), $fix());
+ok('what actually arrived is saved with the difference moved', $s === 200 && $readyOf('NEG-BLK-M') === 1 && $readyOf('NEG-BLK-L') === 0, $j);
+ok('and the difference opens a ticket for whoever sent it', (int)Database::value("SELECT COUNT(*) FROM tickets WHERE title LIKE '%SHP-0090%'") === 1);
+[$s, $j] = $shpPush($admin, $shpAnswer($shpA, 'full', [['sku' => 'NEG-BLK-M', 'q' => 2]]), []);
+ok('a supply is answered once', $s === 409 && $j['error'] === 'immutable', $j);
+[$s, $j] = $shpPush($admin, $shpAnswer($shpB, 'none', []), [$shpMove('SHP-0091 (عكس)', 'NEG-BLK-L', 1, false)]);
+ok('none arrived needs a reason', $s === 422, $j);
+[$s, $j] = $shpPush($admin, $shpAnswer($shpB, 'none', [], 'العربية رجعت'), [$shpMove('SHP-0091 (عكس)', 'NEG-BLK-L', 1, false)]);
+ok('none arrived: the whole supply goes back', $s === 200 && $readyOf('NEG-BLK-L') === 1, $j);
+$noted = $shpAnswer($shpB, 'none', [], 'العربية رجعت');
+$noted['hdr']['recv'] = json_decode((string)Database::value("SELECT payload FROM docs WHERE id = 'dShB'"), true)['hdr']['recv'];
+$noted['hdr']['notes'] = [['at' => gmdate('c'), 'by' => 'مشرف', 'text' => 'هبعته بكرة']];
+[$s, $j] = $shpPush($sup, $noted, []);
+ok('whoever sent it can add a note under it', $s === 200, $j);
+$noted['hdr']['notes'] = [];
+[$s, $j] = $shpPush($sup, $noted, []);
+ok('but a note is never taken away', $s === 409, $j);
+foreach ([$admin, $sup] as $c) {
+    $c->autoDoc = true;
+}
 // ================= a backup bigger than the server's upload limit goes up in parts (a real one holds ~15 MB of photos)
 $bk = ['app' => 'femini-stock', 'v' => 3, 'at' => 1797282263964, 'source' => 'test', 'rev' => 1,
     'state' => Femini\Sync\Snapshot::build(['id' => $adminId, 'name' => 'المدير', 'perms' => ['*']])['state'], 'photos' => (object)[], 'files' => [],

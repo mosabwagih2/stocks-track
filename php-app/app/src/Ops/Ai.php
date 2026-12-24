@@ -336,7 +336,7 @@ final class Ai
             $res[] = ['id' => 'order:' . $o, 'title' => (($x['ch'] ?? '') === 'NOON' ? 'نون' : 'أمازون') . ' · أوردر ' . $o, 'url' => '/insights?tab=market'];
         }
         foreach (Database::all('SELECT id, no, title FROM tickets WHERE no LIKE ? OR title LIKE ? OR refs LIKE ? LIMIT 15', [$like, $like, strtoupper($like)]) as $r) {
-            $res[] = ['id' => 'ticket:' . $r['id'], 'title' => $r['no'] . ' · ' . $r['title'], 'url' => '/orders?tab=tickets&id=' . $r['id']];
+            $res[] = ['id' => 'ticket:' . $r['id'], 'title' => $r['no'] . ' · ' . $r['title'], 'url' => '/tickets?id=' . $r['id']];
         }
         return $res;
     }

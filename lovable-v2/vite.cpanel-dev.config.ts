@@ -12,6 +12,7 @@ const BOOT = process.env.FEMINI_LIVE_BOOT || path.resolve(__dirname, '.local/boo
 function fakeServer(): Plugin {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let srv: any = null;
+  const answered = new Set<string>();
   const inboxState = new Map<number, { status: string; result: string }>();
   return {
     name: 'femini-fake-server',
@@ -22,14 +23,25 @@ function fakeServer(): Plugin {
       srv = createFakeServer(boot, { id: u.id, name: u.name, role: u.role, perms: u.perms ?? [] });
       const { createFakeOps } = await server.ssrLoadModule('/src/femini/data/cpanel/fake-ops.ts');
       const ops = createFakeOps({ id: u.id, name: u.name, role: u.role, perms: u.perms ?? [] },
-        (boot.state.users ?? [{ id: u.id, name: u.name }]).map((x: { id: string; name: string }) => ({ id: x.id, name: x.name })));
+        (boot.state.users ?? [{ id: u.id, name: u.name }]).map((x: { id: string; name: string }) => ({ id: x.id, name: x.name })), boot.tickets ?? []);
       const json = (res: import('node:http').ServerResponse, code: number, body: unknown) => { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(body)); };
       const read = (req: import('node:http').IncomingMessage) => new Promise<string>((ok) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => ok(b)); });
       server.middlewares.use(async (req, res, next) => {
         const url = req.url ?? '/';
         if (url.startsWith('/api/sync/rev')) return json(res, 200, { ok: true, rev: srv.rev });
         if (url.startsWith('/api/sync/pull')) return json(res, 200, srv.pull(Number(new URL(url, 'http://x').searchParams.get('since') ?? 0)));
-        if (url.startsWith('/api/sync/push')) { const r = srv.push(JSON.parse(await read(req))); return r.ok ? json(res, 200, { ok: true, rev: r.rev, prev: r.prev }) : json(res, r.status, { ok: false, error: r.error, message: r.message }); }
+        if (url.startsWith('/api/sync/push')) {
+          const body = JSON.parse(await read(req)); const r = srv.push(body);
+          // SyncService::shopNotices: a shop supply that arrived with a difference opens a ticket
+          if (r.ok) for (const x of body.coll?.docs?.up ?? []) if (x.type === 'SHP' && x.hdr?.recv?.kind === 'partial' && !answered.has(x.no)) {
+            answered.add(x.no); const m = new Map<string, [number, number]>();
+            for (const l of x.lines) m.set(l.sku, [(m.get(l.sku)?.[0] ?? 0) + l.q, 0]);
+            for (const l of x.hdr.recv.lines) m.set(l.sku, [m.get(l.sku)?.[0] ?? 0, (m.get(l.sku)?.[1] ?? 0) + l.q]);
+            const diff = [...m].filter(([, [s, g]]) => s !== g);
+            ops('POST', '/api/tickets', { action: 'create', force: true, t: { type: diff.some(([, [s, g]]) => g > s) ? 'wrong' : 'lost', title: `فرق في توريد المحل ${x.no}`, refs: '', follow: 'shop', owner: (boot.state.users ?? []).find((p: { name: string }) => p.name === x.by)?.id ?? u.id,
+              text: diff.map(([k, [s, g]]) => `${k}: بعت ${s}، وصل ${g}`).join('\n') + (x.hdr.recv.note ? `\n${x.hdr.recv.note}` : '') } });
+          }
+          return r.ok ? json(res, 200, { ok: true, rev: r.rev, prev: r.prev }) : json(res, r.status, { ok: false, error: r.error, message: r.message }); }
         // the WhatsApp inbox: every file in .local/inbox named "<slot>__<name>" (slot ops / returns / settle) is one item;
         // "cancel__<code> <message>.txt" is a cancel request without a photo, ".jpg" / ".png" one with the photo
         if (url.startsWith('/api/inbox') || /^\/api\/files\/9\d{5}\b/.test(url)) {
@@ -56,6 +68,23 @@ function fakeServer(): Plugin {
           res.setHeader('Content-Type', type); return res.end(fs.readFileSync(f));
         }
         if (url.startsWith('/api/files') && req.method === 'POST') { await read(req); return json(res, 201, { ok: true, file: { id: Date.now() % 100000, name: 'file', mime: 'image/jpeg', size: 1, hasThumb: false, uploadedAt: '2026-11-08 10:00:00' } }); }
+        // Amazon / noon orders with their history: samples next to the boot file (.local/trial/market-orders.json, never committed)
+        if (url.startsWith('/api/market/')) {
+          const f = path.join(path.dirname(BOOT), 'market-orders.json');
+          const all = (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : []) as { ch: string; order: string; day: string; lines: Record<string, { sku: string; qty: number; status: string; raw: Record<string, string> }>; events: unknown[] }[];
+          // the sales sheet the page reads, made of the same samples
+          if (url.startsWith('/api/market/sheets')) {
+            const rows = (ch: string) => all.filter((o) => o.ch === ch).flatMap((o) => Object.entries(o.lines).map(([item, l]) => ({ o, item, l })));
+            return json(res, 200, { ok: true, at: new Date().toISOString(),
+              amazon: [['amazon-order-id', 'order-item-id', 'purchase-date', 'order-status', 'sku', 'quantity'], ...rows('AMAZON').map(({ o, item, l }) => [o.order, item, `${o.day}T12:00:00Z`, l.status, l.sku, String(l.qty)])],
+              noon: [['item_nr', 'partner_sku', 'status', 'order_timestamp'], ...rows('NOON').map(({ o, item, l }) => [item, l.sku, l.status, `${o.day.slice(5, 7)}/${o.day.slice(8)}/${o.day.slice(0, 4)} 12:00`])] });
+          }
+          const u = new URL(url, 'http://x'); const one = /^\/api\/market\/orders\/([^/]+)\/([^/]+)$/.exec(u.pathname);
+          if (one) { const o = all.find((x) => x.ch === one[1] && x.order === decodeURIComponent(one[2])); return o ? json(res, 200, { ok: true, order: o }) : json(res, 404, { ok: false, message: 'الأوردر ده مش متسجل.' }); }
+          const q = (u.searchParams.get('q') ?? '').toLowerCase(); const ch = u.searchParams.get('ch');
+          return json(res, 200, { ok: true, orders: all.filter((o) => (!ch || o.ch === ch) && JSON.stringify([o.order, o.lines]).toLowerCase().includes(q)).sort((a, b) => b.day.localeCompare(a.day))
+            .map((o) => ({ ...o, events: o.events.length, lines: Object.entries(o.lines).map(([item, l]) => ({ item, sku: l.sku, qty: l.qty, status: l.status, shipped: l.raw.shipment_timestamp ?? '' })) })) });
+        }
         // the operations pages (tickets, attendance, notices, overview …): an in-memory stand-in
         if (/^\/api\/(notices|telegram|push|activity|tickets|attendance|overview|ai|admin\/migrations|admin\/backup)\b/.test(url)) {
           const raw = req.method === 'POST' ? await read(req) : '';

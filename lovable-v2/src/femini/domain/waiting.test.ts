@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { waitingItems } from './waiting';
-import type { OpDraft } from './types';
+import { shopWaiting, waitingItems } from './waiting';
+import type { Doc, OpDraft } from './types';
 import type { MkPost } from './market';
 
 const rv = (by: string, at: string, side?: 'mgr' | 'wh', state = 'pending') => ({ review: { state, by, at, side, notes: [] } });
@@ -25,5 +25,17 @@ describe('what waits for approval on the home page', () => {
     expect(todo.map((x) => x.key)).toEqual(['s1']);
     expect(mine.map((x) => x.key)).toEqual(['AMAZON|1', 'r1', 's2', 's3']);
     expect(mine.find((x) => x.key === 's3')?.back).toBe(true);   // sent back to fix
+  });
+});
+
+describe('shop supplies waiting for the delivery to be confirmed', () => {
+  const doc = (no: string, by: string, date: string, x: Partial<Doc> = {}): Doc => ({ no, type: 'SHP', date, by, status: 'done', hdr: { shop: 'Porto' }, lines: [], ...x });
+  const docs = [doc('SHP-2', 'عبدالله', '2026-12-19'), doc('SHP-1', 'عبدالله', '2026-12-17'), doc('SHP-3', 'المدير', '2026-12-20'), doc('SHP-4', 'عبدالله', '2026-12-20', { hdr: { delivered: true } }), doc('SHP-5', 'عبدالله', '2026-12-20', { status: 'reversed' }), doc('SRT-1', 'عبدالله', '2026-12-20', { type: 'SRT' })];
+  it('whoever recorded one never confirms it: it waits for somebody else', () => {
+    const r = shopWaiting(docs, { name: 'المدير', confirms: (by) => by !== 'المدير' });
+    expect(r.todo.map((x) => x.no)).toEqual(['SHP-1', 'SHP-2']); expect(r.mine.map((x) => x.no)).toEqual(['SHP-3']);
+  });
+  it('an account that may not confirm sees only its own', () => {
+    expect(shopWaiting(docs, { name: 'حد تاني', confirms: () => false })).toEqual({ todo: [], mine: [] });
   });
 });

@@ -11,14 +11,14 @@ const TYPES = { return: 'مرتجع', shipping: 'مشكلة شحن', lost: 'قط
 const FOLLOW = { courier: 'شركة الشحن', warehouse: 'المخزن', factory: 'المصنع', cs: 'خدمة العملاء', shop: 'المحل', other: 'مكان تاني' };
 const OUTCOMES = { solved: 'اتحلّت', replaced: 'اتبدّلت القطعة', back_stock: 'القطعة رجعت المخزن', compensated: 'اتعوّضنا', lost: 'اتأكد إنها ضاعت', cancelled: 'اتلغت', none: 'من غير إجراء' };
 
-export function createFakeOps(user: U, people: { id: string; name: string }[]) {
+export function createFakeOps(user: U, people: { id: string; name: string }[], seed: Json[] = []) {
   const admin = user.role === 'admin' || user.perms.includes('*');
   const can = (p: string) => admin || user.perms.includes(p);
   const now = () => new Date().toISOString();
   const day = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
   const hhmm = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' });
   const notices: Json[] = [{ id: 1, kind: 'test', title: 'السيرفر التجريبي شغّال', body: 'التنبيهات هنا تجريبية.', url: '/desk', at: now(), seen: false }];
-  const tickets: Json[] = [];
+  const tickets: Json[] = [...seed];
   const att: Json[] = [];
   const sessions = new Map<string, Json>();
   const keys: Json[] = [];

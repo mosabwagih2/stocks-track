@@ -25,3 +25,14 @@ export function coverLabel(c: Pick<Cell, 'ready' | 'velocity'>, estimated = fals
   const t = days < 1 ? 'أقل من يوم' : days > 60 ? '+60 يوم' : ((n) => (n === 1 ? 'يوم' : n === 2 ? 'يومين' : n <= 10 ? `${n} أيام` : `${n} يوم`))(Math.floor(days));
   return (estimated ? '~' : '') + t;
 }
+
+/**
+ * The items a typed code means, for the quick balance panel: every word (or part between dashes) must be in the item's code or
+ * its Arabic color. A word that is exactly a model, a color or a size counts as that alone, so «XL» does not bring 2XL.
+ */
+export function findStock(skus: Sku[], q: string): Sku[] {
+  const words = q.trim().toLowerCase().split(/[\s\-·]+/).filter(Boolean); if (!words.length) return [];
+  const parts = skus.map((k) => [...k.id.toLowerCase().split('-'), k.model.toLowerCase(), k.color.toLowerCase(), k.size.toLowerCase()]);
+  const whole = new Set(words.filter((w) => parts.some((p) => p.includes(w))));
+  return skus.filter((_, i) => words.every((w) => (whole.has(w) ? parts[i].includes(w) : parts[i].some((p) => p.includes(w)))));
+}

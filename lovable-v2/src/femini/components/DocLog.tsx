@@ -23,7 +23,7 @@ export function DocLog({ d, doc, limit, onOpen }: { d: Derived; doc: Doc; limit?
       {shown.map((e, i) => {
         const link = e.kind === 'link' && e.ref && onOpen;
         return (
-          <li key={i} className="grid grid-cols-[4.5rem_auto_minmax(0,1fr)_auto_3rem] items-center gap-x-3 py-2 text-sm">
+          <li key={i} className="grid grid-cols-[4.5rem_auto_minmax(0,1fr)_auto_3rem] items-center gap-x-2 py-2 text-sm sm:gap-x-3">
             <span className="num whitespace-nowrap text-muted">{when(e.at)}</span>
             <span className={cn('justify-self-start whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium', pill(e))}>{e.label}</span>
             {link ? <button type="button" className="num truncate text-start text-accent hover:underline" onClick={(ev) => { ev.stopPropagation(); onOpen(e.ref!); }}>{e.detail}</button>

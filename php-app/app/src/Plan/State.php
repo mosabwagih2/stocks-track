@@ -85,15 +85,21 @@ final class State
                 $this->docs[(string)($d['no'] ?? '')] = $d;
             }
         }
+        $store = [];
         for ($i = count($this->raw['moves']) - 1; $i >= 0; $i--) {   // the app keeps the newest first
             $m = $this->raw['moves'][$i];
-            if ($m['from'] === 'READY' && $m['to'] === 'EXT_SHOP') {
-                $d = $this->docs[(string)$m['doc']] ?? null;
+            $no = self::supplyOf((string)$m['doc']);
+            $fix = $no !== (string)$m['doc'];   // the difference found when the supply arrived
+            if ($fix || ($m['from'] === 'READY' && $m['to'] === 'EXT_SHOP')) {
+                $d = $this->docs[$no] ?? null;
                 if ($d !== null && $d['status'] !== 'reversed') {
-                    $this->store[] = ['date' => (string)($d['date'] ?? ''), 'sku' => (string)$m['sku'], 'qty' => (int)$m['q'], 'doc' => (string)$d['no']];
+                    $k = $no . '|' . $m['sku'];
+                    $store[$k] ??= ['date' => (string)($d['date'] ?? ''), 'sku' => (string)$m['sku'], 'qty' => 0, 'doc' => $no];
+                    $store[$k]['qty'] += $m['from'] === 'EXT_SHOP' ? -(int)$m['q'] : (int)$m['q'];
                 }
             }
         }
+        $this->store = array_values(array_filter($store, static fn(array $x) => $x['qty'] > 0));
         foreach ($state['mkrec'] ?? [] as $r) {
             $this->recipes[(string)$r['id']] = $r;
         }
@@ -101,6 +107,12 @@ final class State
             $this->lines = Sheet::lines($sheets);
             $this->refunds = Sheet::refunds($sheets);
         }
+    }
+
+    /** the shop supply a move belongs to: its own number, or the difference found when it arrived («<no> (استلام)»); domain/shop.ts supplyOf */
+    public static function supplyOf(string $doc): string
+    {
+        return str_ends_with($doc, ' (استلام)') ? substr($doc, 0, -strlen(' (استلام)')) : $doc;
     }
 
     private function catalog(array $cat): void

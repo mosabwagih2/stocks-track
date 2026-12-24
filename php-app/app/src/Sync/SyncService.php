@@ -62,7 +62,8 @@ final class SyncService
             $this->applyMeta((array)($req->meta ?? []), $rules, $ctx);
             $this->applyAudit((array)($req->audit ?? []), $ctx);
             if (!$this->trustActors) {
-                $this->checkMovesBelongToDocs($ctx);
+                $this->checkMovesBelongToDocs($ctx, $rules);
+                $this->checkShopReceipts($rules->shopEvents);
             }
 
             if ($ctx->conflicts) {
@@ -73,6 +74,7 @@ final class SyncService
             }
             Database::run('UPDATE sync_state SET rev = ? WHERE id = 1', [$rev]);
             $this->deliveryNotices($rules->deliveryEvents);   // saved with the push: a refused push sends nothing
+            $this->shopNotices($rules->shopEvents);
             return ['rev' => $rev, 'prev' => $prev];
         });
     }
@@ -269,8 +271,14 @@ final class SyncService
      * (same type, same date, and exactly the number of moves the document declares), or, for a cancellation, to an
      * order this push cancels with that number. So nobody can post stock movements without a signed document behind them.
      */
-    private function checkMovesBelongToDocs(PushContext $ctx): void
+    private function checkMovesBelongToDocs(PushContext $ctx, Rules $rules): void
     {
+        $answered = [];
+        foreach ($rules->shopEvents as [$kind, $d]) {
+            if ($kind === 'recv') {
+                $answered[(string)($d['no'] ?? '')] = true;
+            }
+        }
         $groups = [];
         foreach ($ctx->newMoves as $m) {
             $groups[$m['doc']][$m['type']][] = $m['date'];
@@ -296,7 +304,12 @@ final class SyncService
             }
             // a reversal files its counter-moves under "<no> (عكس)" and flips the document to "reversed"
             $isRev = str_ends_with($doc, ' (عكس)');
-            $no = $isRev ? substr($doc, 0, -strlen(' (عكس)')) : $doc;
+            // what arrived at the shop different from what was sent moves under "<no> (استلام)", with the answer to that supply only
+            $isFix = str_ends_with($doc, ' (استلام)');
+            $no = $isRev ? substr($doc, 0, -strlen(' (عكس)')) : ($isFix ? substr($doc, 0, -strlen(' (استلام)')) : $doc);
+            if ($isFix && ($type !== 'SHP' || !isset($answered[$no]))) {
+                throw $fail('فرق الاستلام بيتسجل مع الرد على التوريد بس');
+            }
             $row = Database::one('SELECT type, status, rev, on_date, payload FROM docs WHERE doc_no = ? AND gone = 0', [$no]);
             if ($row === null || $row['type'] !== $type || $row['status'] !== ($isRev ? 'reversed' : 'done') || (int)$row['rev'] !== $ctx->rev) {
                 throw $fail('مفيش مستند مؤكّد بالرقم ده في نفس الحفظ');
@@ -305,6 +318,9 @@ final class SyncService
                 if (!$isRev && $d !== $row['on_date']) {
                     throw $fail('تاريخ الحركة مش تاريخ المستند');
                 }
+            }
+            if ($isFix) {
+                continue;   // its quantities: checkShopReceipts
             }
             $declared = json_decode($row['payload'], true)['nMoves'] ?? null;
             // A reversal may come in parts (orders moved to their real day later): count its distinct lines (sku, from, to);
@@ -320,6 +336,61 @@ final class SyncService
             } elseif ($type === 'SWP') {
                 $this->checkSwapMatchesRequest($doc, (array)json_decode($row['payload'], true), $fail);
             }
+        }
+    }
+
+    /** An answered shop supply: what left the stock for it, with the difference moved now, is exactly what arrived. */
+    private function checkShopReceipts(array $events): void
+    {
+        foreach ($events as [$kind, $d]) {
+            if ($kind !== 'recv') {
+                continue;
+            }
+            $no = (string)$d['no'];
+            $net = [];
+            foreach (Database::all('SELECT sku, to_loc, SUM(q) AS q FROM moves WHERE doc IN (?, ?, ?) GROUP BY sku, to_loc', [$no, "$no (استلام)", "$no (عكس)"]) as $r) {
+                $net[$r['sku']] = ($net[$r['sku']] ?? 0) + ($r['to_loc'] === 'EXT_SHOP' ? 1 : -1) * (int)$r['q'];
+            }
+            foreach ($d['hdr']['recv']['lines'] as $l) {
+                $net[$l['sku']] = ($net[$l['sku']] ?? 0) - $l['q'];
+            }
+            if (array_filter($net)) {
+                throw new HttpError(409, 'bad_receipt', "حركات التوريد $no مش زي اللي اتكتب إنه وصل.");
+            }
+        }
+    }
+
+    /**
+     * Shop supplies tell the people concerned, as factory deliveries do: the answer and every note go to whoever handles shop
+     * supplies (and the admins), never to the one who did it; a difference opens a ticket for whoever sent the supply.
+     */
+    private function shopNotices(array $events): void
+    {
+        if (!$events || $this->trustActors) {
+            return;
+        }
+        try {
+            $who = (string)($this->user['name'] ?? '');
+            $to = array_values(array_diff(Notify::usersWith('ship'), [(string)$this->user['id']]));
+            $state = ['full' => 'وصل كله', 'partial' => 'وصل مع تعديل', 'none' => 'ما وصلش'];
+            foreach ($events as [$kind, $d, $note]) {
+                $label = (string)$d['no'] . ' (' . (string)($d['hdr']['shop'] ?? '') . ')';
+                $url = '/operations?tab=shops&doc=' . rawurlencode((string)$d['no']);
+                if ($kind === 'note') {
+                    Notify::send($to, 'delivery', "ملاحظة على توريد المحل $label من $who", (string)$note['text'], $url);
+                    continue;
+                }
+                $r = $d['hdr']['recv'];
+                $diff = $r['kind'] === 'partial' ? self::deliveryDiffText((array)($d['lines'] ?? []), $r['lines']) : '';
+                $body = trim($diff . "\n" . trim((string)($r['note'] ?? '')));
+                Notify::send($to, 'delivery', "توريد المحل $label: {$state[$r['kind']]} ($who)", $body, $url);
+                if ($diff !== '') {
+                    $owner = (string)(Database::value('SELECT id FROM users WHERE name = ? AND active = 1 AND arch = 0 ORDER BY id LIMIT 1', [(string)($d['by'] ?? '')]) ?? $this->user['id']);
+                    Tickets::create($this->user, ['type' => str_contains($diff, 'زيادة') ? 'wrong' : 'lost', 'title' => "فرق في توريد المحل $label", 'refs' => '', 'follow' => 'shop', 'owner' => $owner, 'text' => $body], true);
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('shop notices: ' . $e->getMessage());   // a notice never stops a save
         }
     }
 

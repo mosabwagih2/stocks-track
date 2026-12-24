@@ -1,3 +1,4 @@
+import { SUPPLY_AR, shopReceipt, supplyState } from './shop';
 import type { Doc, Order, Snapshot } from './types';
 import { TYPE_AR } from './constants';
 import { docPieces, movesPieces } from './ledger';
@@ -64,7 +65,9 @@ export function docLog(s: Snap, doc: Doc): LogEntry[] {
   if (refs.length) out.push({ at: String(doc.hdr.at ?? doc.date), by: doc.by, kind: 'order', label: refs.length === 1 ? 'بوليصة' : `${refs.length} بوليصة`, detail: list(refs.map((r) => (r.startsWith('man:') ? `${r.slice(4)} (يدوي)` : r))) });
 
   for (const f of s.files.filter((x) => x.owner === doc.no)) out.push({ at: f.at, by: '', kind: 'file', label: 'ملف', detail: f.name });
-  if (doc.hdr.deliveredAt) out.push({ at: String(doc.hdr.deliveredAt), by: String(doc.hdr.deliveredBy ?? ''), kind: 'deliver', label: 'اتسلم للمحل', detail: '' });
+  const got = doc.type === 'SHP' ? shopReceipt(doc) : null; const sent = doc.lines.reduce((a, l) => a + l.qty, 0);
+  if (got) out.push({ at: got.at, by: got.by, kind: 'deliver', label: SUPPLY_AR[supplyState(doc)], detail: [got.kind === 'partial' ? `وصل ${got.lines.reduce((a, l) => a + l.q, 0)} من ${sent}` : '', got.note].filter(Boolean).join(' · ') });
+  else if (doc.hdr.deliveredAt) out.push({ at: String(doc.hdr.deliveredAt), by: String(doc.hdr.deliveredBy ?? ''), kind: 'deliver', label: 'اتسلم للمحل', detail: '' });
 
   for (const x of s.docs) {
     if (x.no === doc.no) continue;
@@ -73,7 +76,7 @@ export function docLog(s: Snap, doc: Doc): LogEntry[] {
     }
   }
 
-  if (back.length || doc.status === 'reversed') {
+  if (got?.kind !== 'none' && (back.length || doc.status === 'reversed')) {
     const at = [...back].sort((a, b) => a.ts.localeCompare(b.ts))[0];
     out.push({ at: at?.ts ?? '', by: at?.by ?? '', kind: 'reverse', label: 'اتعكست', detail: flowText(back), qty: back.length ? movesPieces(doc.type, back) : undefined });
   }

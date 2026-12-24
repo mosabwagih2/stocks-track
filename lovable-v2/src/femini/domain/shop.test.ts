@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lostSettlement, shopFlow, shopMix } from './shop';
+import { lostSettlement, shopFlow, shopMix, storePieces } from './shop';
 import { lineOf } from './lines';
 import { buildOp } from './ops';
 import type { Doc, Move, Sku } from './types';
@@ -40,6 +40,21 @@ describe('shop supply', () => {
     expect(r.days.find((x) => x.day === '2026-11-02')).toMatchObject({ out: 14, outValue: 500, back: 0 });
     expect(r.atShop.pieces).toBe(2 + 14 + 6 - 4);   // all time, the reversed supply not included
     expect(r.days).toHaveLength(7);
+  });
+});
+
+describe('a supply that arrived different', () => {
+  it('counts what arrived, on the supply\'s day, and is not a return', () => {
+    const docs = [doc('SHP-1', 'SHP', '2026-11-02', 'المحل'), doc('SHP-2', 'SHP', '2026-11-03', 'المحل', 'reversed')];
+    const moves = [
+      mv('2026-11-02', 'a', 10, 'READY', 'EXT_SHOP', 'SHP-1'), mv('2026-11-02', 'b', 4, 'READY', 'EXT_SHOP', 'SHP-1'),
+      mv('2026-11-02', 'a', 3, 'EXT_SHOP', 'READY', 'SHP-1 (استلام)'), mv('2026-11-02', 'b', 4, 'EXT_SHOP', 'READY', 'SHP-1 (استلام)'), mv('2026-11-02', 'c', 2, 'READY', 'EXT_SHOP', 'SHP-1 (استلام)'),
+      mv('2026-11-03', 'a', 5, 'READY', 'EXT_SHOP', 'SHP-2'), mv('2026-11-03', 'a', 5, 'EXT_SHOP', 'READY', 'SHP-2 (عكس)'),
+    ];
+    const r = shopFlow({ skus, archivedSkus: [], costs, moves, docs }, '2026-11-01', '2026-11-07');
+    expect(r.out).toEqual({ n: 1, pieces: 9, value: 350, noCost: 2 }); expect(r.back.n).toBe(0); expect(r.atShop.pieces).toBe(9);
+    expect([...shopMix({ moves, docs }, '2026-11-01', '2026-11-07').bySku].filter(([, v]) => v.out || v.back)).toEqual([['a', { out: 7, back: 0 }], ['c', { out: 2, back: 0 }]]);
+    expect(storePieces({ moves, docs }).map((x) => [x.sku, x.qty, x.doc, x.date])).toEqual([['a', 7, 'SHP-1', '2026-11-02'], ['c', 2, 'SHP-1', '2026-11-02']]);
   });
 });
 

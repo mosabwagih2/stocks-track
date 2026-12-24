@@ -1,3 +1,4 @@
+import { SUPPLY_AR, SUPPLY_TONE, shopReceipt, suppliedLines, supplyState } from '@/femini/domain/shop';
 import { useState } from 'react';
 import { dmy } from '@/femini/domain/dates';
 import { ChevronDown, History } from 'lucide-react';
@@ -5,7 +6,7 @@ import type { Derived } from '@/femini/hooks/data';
 import type { Doc } from '@/femini/domain/types';
 import { docPieces } from '@/femini/domain/ledger';
 import { TONE } from './tones';
-import { Button, Empty } from './ui';
+import { Button, Empty, Pill } from './ui';
 import { cn, fmt } from '@/femini/cn';
 
 const KEY = 'femini.opHistory.open';
@@ -21,7 +22,7 @@ export function OpHistory({ d, type, label, onOpen }: { d: Derived; type: string
   const [open, setOpen] = useState(remembered);
   const [n, setN] = useState(STEP);
   const all = d.snap.docs.filter((x) => x.type === type).reverse();
-  const pieces = (x: Doc) => docPieces(x, d.snap.moves.filter((r) => r.doc === x.no));
+  const pieces = (x: Doc) => (shopReceipt(x)?.kind === 'partial' ? suppliedLines(x).reduce((a, l) => a + l.qty, 0) : docPieces(x, d.snap.moves.filter((r) => r.doc === x.no)));
   const toggle = () => { setOpen((v) => { remember(!v); return !v; }); };
   return (
     <section className="rounded-2xl border border-line bg-surface shadow-card">
@@ -43,7 +44,7 @@ export function OpHistory({ d, type, label, onOpen }: { d: Derived; type: string
                 {x.hdr.shop ? <span className="min-w-0 truncate">{String(x.hdr.shop)}</span> : null}
                 {x.type === 'RTN' && Array.isArray(x.hdr.sheets) && x.hdr.sheets.length ? <span className="min-w-0 truncate text-xs text-muted" dir="ltr">{(x.hdr.sheets as string[]).join('، ')}</span> : null}
                 <span className="num ms-auto whitespace-nowrap">{fmt(pieces(x))} قطعة</span>
-                {x.type === 'SHP' && !reversed && !x.hdr.delivered && <span className="whitespace-nowrap rounded-full bg-warn-bg px-2 py-0.5 text-xs font-medium text-warn">مستني التسليم</span>}
+                {x.type === 'SHP' && ['wait', 'partial', 'none'].includes(supplyState(x)) && <Pill tone={SUPPLY_TONE[supplyState(x)]}>{SUPPLY_AR[supplyState(x)]}</Pill>}
                 <span className={cn('whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium', reversed ? 'bg-crit-bg text-crit' : TONE[x.type] ?? 'bg-lav text-ink')}>{reversed ? `عكس ${label}` : label}</span>
               </button>
             </li>;

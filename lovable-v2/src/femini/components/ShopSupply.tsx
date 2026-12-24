@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { seesMoney } from '@/femini/access';
 import type { Derived } from '@/femini/hooks/data';
-import { shopFlow, shopMix, type ShopDoc } from '@/femini/domain/shop';
+import { shopFlow, shopMix, type ShopDoc, SUPPLY_AR, SUPPLY_TONE, supplyState } from '@/femini/domain/shop';
 import { lineOf } from '@/femini/domain/lines';
 import { addDays, dayDiff, dmy } from '@/femini/domain/dates';
 import { qty } from '@/femini/domain/ledger';
@@ -85,7 +85,7 @@ export function ShopSupplyView({ d, from, to }: { d: Derived; from: string; to: 
 }
 
 function DocCard({ x, onOpen }: { x: ShopDoc; onOpen: () => void }) {
-  const out = x.kind === 'out'; const delivered = !!x.doc.hdr.delivered;
+  const out = x.kind === 'out'; const state = supplyState(x.doc);
   return (
     <button type="button" onClick={onOpen} className={cn('fade-up grid content-start gap-2 rounded-2xl border bg-surface p-4 text-start shadow-card transition hover:-translate-y-0.5 hover:border-accent/50', out ? 'border-line' : 'border-crit-line')}>
       <span className="flex flex-wrap items-center gap-2">
@@ -97,7 +97,7 @@ function DocCard({ x, onOpen }: { x: ShopDoc; onOpen: () => void }) {
       <span className="text-xs text-muted"><b className="num text-ink">{fmt(x.pieces)}</b> قطعة · {x.shop}{x.noCost ? ` · ${fmt(x.noCost)} قطعة من غير سعر توريد` : ''}</span></>
         : <><span className="flex items-baseline gap-1.5"><b className="num text-2xl leading-none font-semibold">{fmt(x.pieces)}</b><span className="text-xs text-muted">قطعة</span></span><span className="text-xs text-muted">{x.shop}</span></>}
       {out
-        ? <span className="text-xs">{delivered ? <Pill tone="good">اتسلّم</Pill> : <Pill tone="warn">لسه ما اتسلّمش</Pill>}</span>
+        ? <span className="text-xs"><Pill tone={SUPPLY_TONE[state]}>{SUPPLY_AR[state]}</Pill></span>
         : <span className="flex flex-wrap gap-1.5 text-xs">{Object.entries(x.states).map(([loc, n]) => <span key={loc} className="rounded-full border border-line px-2 py-0.5">{LOC_AR[loc] ?? loc} <b className="num">{fmt(n)}</b></span>)}</span>}
     </button>
   );
@@ -109,7 +109,7 @@ export function shopSheets(d: Derived, from: string, to: string): ExportSheet[] 
   const items = [...mix.bySku].sort((a, b) => b[1].out - a[1].out).map(([sku, e]) => [skuLabel(d.skuMap, sku), lineOf(d.skuMap.get(sku)?.model ?? ''), e.out, e.back, e.out ? Math.round((e.back / e.out) * 100) : '', qty(d.snap.balances, sku, 'READY')]);
   return [{ name: 'حسب الصنف', rows: [['الصنف', 'الخط', 'اتورّد', 'مرتجع', 'نسبة المرتجع %', 'جاهز دلوقتي'], ...items] },
     { name: 'توريد المحل', rows: [['النوع', 'الرقم', 'التاريخ', 'المحل', 'قطع', 'القيمة بسعر التوريد', 'قطع من غير سعر توريد', 'الحالة'],
-      ...r.docs.map((x) => [x.kind === 'out' ? 'توريد' : 'مرتجع', x.doc.no, x.doc.date, x.shop, x.pieces, Math.round(x.value), x.noCost, x.kind === 'out' ? (x.doc.hdr.delivered ? 'اتسلّم' : 'لسه') : Object.entries(x.states).map(([l, n]) => `${LOC_AR[l] ?? l} ${n}`).join('، ')]),
+      ...r.docs.map((x) => [x.kind === 'out' ? 'توريد' : 'مرتجع', x.doc.no, x.doc.date, x.shop, x.pieces, Math.round(x.value), x.noCost, x.kind === 'out' ? SUPPLY_AR[supplyState(x.doc)] : Object.entries(x.states).map(([l, n]) => `${LOC_AR[l] ?? l} ${n}`).join('، ')]),
       ['الإجمالي', '', '', '', '', '', '', ''],
       ['توريد', `${r.out.n} توريدة`, '', '', r.out.pieces, Math.round(r.out.value), r.out.noCost, ''],
       ['مرتجع', `${r.back.n} مرتجع`, '', '', r.back.pieces, Math.round(r.back.value), r.back.noCost, '']] },

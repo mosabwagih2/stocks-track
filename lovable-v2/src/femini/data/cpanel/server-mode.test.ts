@@ -1,5 +1,6 @@
 // The server edition on a small server state (no live data needed): every action is pushed through the copy of the PHP
 // rules (fake-server.ts), must be accepted, and a fresh load from the server must show exactly what the app shows.
+import { suppliedLines, supplyState } from '@/femini/domain/shop';
 import { afterEach, describe, expect, it } from 'vitest';
 import seed from '../seed.json';
 import { createMemoryRepo } from '../memory';
@@ -104,16 +105,44 @@ describe('server edition', () => {
     const srv = createFakeServer(boot(), ADMIN); setActor(ADMIN.name);
     const r = createMemoryRepo(createServerBackend(srv.bootNow(), srv.transport)); await r.snapshot();
     const shp = await r.postOp({ type: 'SHP', date: T, hdr: { shop: 'المحل' }, lines: [{ sku: skus[7], q: 2 }] }); await check(srv, r);
-    await expect(r.confirmShopDelivery(shp.doc)).rejects.toThrow(/حد تاني/);   // whoever recorded it never confirms it
+    await expect(r.receiveShopSupply({ doc: shp.doc, kind: 'full' })).rejects.toThrow(/حد تاني/);   // whoever recorded it never confirms it
     const as = (u: FakeUser) => { const s2 = createFakeServer(srv.bootNow(), u); setActor(u.name); return { srv: s2, r: createMemoryRepo(createServerBackend(s2.bootNow(), s2.transport)) }; };
     const none = as({ id: 'u5', name: 'Omar', role: 'pack', perms: ['scan'] });   // without «توريد للمحل» the server refuses it
-    await expect(none.r.confirmShopDelivery(shp.doc)).rejects.toThrow();
+    await expect(none.r.receiveShopSupply({ doc: shp.doc, kind: 'full' })).rejects.toThrow();
     const other = as({ id: 'u7', name: 'Sara', role: 'sup', perms: ['ship'] });
-    await other.r.confirmShopDelivery(shp.doc); await check(other.srv, other.r);
+    await other.r.receiveShopSupply({ doc: shp.doc, kind: 'full' }); await check(other.srv, other.r);
     const reread = createMemoryRepo(createServerBackend(other.srv.bootNow(), other.srv.transport));   // as the server keeps it
     const d = (await reread.snapshot()).docs.find((x) => x.no === shp.doc);
     expect(d?.hdr.delivered).toMatchObject({ by: 'Sara' });
-    await expect(other.r.confirmShopDelivery(shp.doc)).rejects.toThrow(/متأكد قبل كده/);   // once
+    await expect(other.r.receiveShopSupply({ doc: shp.doc, kind: 'full' })).rejects.toThrow(/متأكد قبل كده/);   // once
+  });
+
+  it('a shop supply that arrived different: the stock follows what arrived, the number stays (Rules::checkShopReceipt)', async () => {
+    const srv = createFakeServer(boot(), ADMIN); setActor(ADMIN.name);
+    const r = createMemoryRepo(createServerBackend(srv.bootNow(), srv.transport)); await r.snapshot();
+    const send = () => r.postOp({ type: 'SHP', date: T, hdr: { shop: 'المحل' }, lines: [{ sku: skus[6], q: 3 }, { sku: skus[7], q: 2 }] });
+    const a = await send(); const b = await send(); const c = await send(); await check(srv, r);
+    const s2 = createFakeServer(srv.bootNow(), { id: 'u7', name: 'Sara', role: 'sup', perms: ['ship'] }); setActor('Sara');
+    const w = createMemoryRepo(createServerBackend(s2.bootNow(), s2.transport)); const ready = async () => { const x = (await w.snapshot()).balances; return [6, 7, 8].map((i) => x[skus[i]]?.READY); };
+    const [p6, p7, p8] = await ready();
+    // one less of the first, none of the second, and two of an item that was not sent
+    await expect(w.receiveShopSupply({ doc: a.doc, kind: 'partial', got: {} })).rejects.toThrow(/ما وصلش/);
+    expect(await w.receiveShopSupply({ doc: a.doc, kind: 'partial', got: { [skus[6]]: 2, [skus[7]]: 0, [skus[8]]: 2 } })).toEqual({ status: 'partial', pieces: 4 }); await check(s2, w);
+    expect(await ready()).toEqual([p6! + 1, p7! + 2, p8! - 2]);
+    // the same as sent is «all of it», and moves nothing
+    expect(await w.receiveShopSupply({ doc: b.doc, kind: 'partial', got: { [skus[6]]: 3, [skus[7]]: 2 } })).toEqual({ status: 'full', pieces: 5 }); await check(s2, w);
+    expect(await ready()).toEqual([p6! + 1, p7! + 2, p8! - 2]);
+    // none arrived: a reason, and everything goes back
+    await expect(w.receiveShopSupply({ doc: c.doc, kind: 'none' })).rejects.toThrow(/اكتب ليه/);
+    expect(await w.receiveShopSupply({ doc: c.doc, kind: 'none', note: 'العربية رجعت' })).toEqual({ status: 'none', pieces: 0 }); await check(s2, w);
+    expect(await ready()).toEqual([p6! + 4, p7! + 4, p8! - 2]);
+    for (const x of [a, b, c]) await expect(w.receiveShopSupply({ doc: x.doc, kind: 'full' })).rejects.toThrow(/متأكد قبل كده/);
+    await w.noteShopSupply(a.doc, 'فين الباقي؟'); await check(s2, w);
+    const docs = (await createMemoryRepo(createServerBackend(s2.bootNow(), s2.transport)).snapshot()).docs; const at = (no: string) => docs.find((x) => x.no === no)!;
+    expect([a, b, c].map((x) => supplyState(at(x.doc)))).toEqual(['partial', 'full', 'none']);
+    expect(at(a.doc).lines.map((l) => l.qty)).toEqual([3, 2]);   // what was sent is kept
+    expect(suppliedLines(at(a.doc))).toEqual([{ sku: skus[6], qty: 2 }, { sku: skus[8], qty: 2 }]);
+    expect(at(a.doc).hdr.notes).toMatchObject([{ by: 'Sara', text: 'فين الباقي؟' }]);
   });
 
   it('an admin moves a scan sheet to its real day and a pickup to its real day (one save each, server rules pass)', async () => {

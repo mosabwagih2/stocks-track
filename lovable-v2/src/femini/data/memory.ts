@@ -20,7 +20,8 @@ import type { Backend } from './cpanel/backend';
 import type { OriginalFile, DayClose } from '@/femini/domain/types';
 import { dayReport } from '@/femini/domain/reports';
 import { COVER_DEFAULT, LEVELS_DEFAULT, levelsError, mfgId, TARGET_DEFAULT, type Levels, type MfgOrder } from '@/femini/domain/mfg';
-import { nextDeliveryNo, pcs, receivedLines, type FactoryDelivery } from '@/femini/domain/delivery';
+import { deliveryDiff, nextDeliveryNo, pcs, receivedLines, type FactoryDelivery } from '@/femini/domain/delivery';
+import { shopFixDoc, shopNotes } from '@/femini/domain/shop';
 import { freeFold, isFreeSize, sizeCode, validSkuId } from '@/femini/domain/freeSize';
 import { applyFac, emptyFac, facOf, type FacState } from '@/femini/domain/factory';
 
@@ -517,12 +518,35 @@ export function createMemoryRepo(backend?: Backend): Repo {
       save(); return { closed: r.closes };
     },
     // a shop supply is confirmed by somebody else than whoever recorded it (like a return's approval): no photo
-    async confirmShopDelivery(doc) {
-      unlocked();
+    /** What reached the shop, answered once (domain/shop.ts ShopReceipt): the pieces left the stock when the supply was recorded, so only the difference moves now, on the supply's own day. */
+    async receiveShopSupply({ doc, kind, got, note, photo }) {
       const d = S.docs.find((x) => x.no === doc && x.type === 'SHP'); if (!d) return fail('إذن توريد غير معروف');
-      if (d.status !== 'done') fail('الإذن ده اتعكس'); if (d.hdr.delivered) fail('التسليم متأكد قبل كده');
+      if (d.hdr.delivered || d.hdr.recv) fail('التسليم متأكد قبل كده'); if (d.status !== 'done') fail('الإذن ده اتعكس');
       if (backend && d.by === actor()) fail('اللي عمل التوريد مش بيأكّده: لازم حد تاني يأكّد التسليم للمحل.');
-      d.hdr.delivered = true; d.hdr.deliveredAt = new Date().toISOString(); d.hdr.deliveredBy = actor(); save();
+      const text = (note ?? '').trim().slice(0, 500); if (kind === 'none' && !text) fail('اكتب ليه ما وصلش.');
+      unlocked(d.date);
+      const sent = d.lines.map((l) => ({ sku: l.sku, q: l.qty }));
+      const r = receivedLines({ lines: sent }, kind, got); if ('err' in r) return fail(kind === 'partial' && !Object.values(got ?? {}).some(Number) ? 'اكتب اللي وصل، أو اختار «ما وصلش».' : r.err);
+      const status = r.status as 'full' | 'partial' | 'none'; const diff = deliveryDiff(sent, r.lines);
+      { const known = new Set(allSkus().filter((k) => !S.cat.archived[k.id]).map((k) => k.id)); if (diff.some((f) => f.got > f.sent && !known.has(f.sku))) fail('في صنف مش موجود في الكتالوج.'); }
+      const row = { date: d.date, type: 'SHP', by: actor() };
+      if (status === 'none') {
+        const rev = `${doc} (عكس)`; if (S.moves.some((m) => m.doc === rev)) fail('تم عكس العملية مسبقًا');
+        post(S.moves.filter((m) => m.doc === doc).map((m) => ({ ...row, sku: m.sku, qty: m.qty, from: m.to, to: m.from, doc: rev, note: `ما وصلش المحل · ${doc}` })));
+        d.status = 'reversed';
+      } else {
+        post(diff.map((f) => ({ ...row, sku: f.sku, qty: Math.abs(f.got - f.sent), ...(f.got < f.sent ? { from: 'EXT_SHOP' as const, to: 'READY' as const } : { from: 'READY' as const, to: 'EXT_SHOP' as const }), doc: shopFixDoc(doc), note: `${f.got < f.sent ? 'ما وصلش المحل' : 'وصل المحل زيادة'} · ${doc}` })));
+        d.hdr.delivered = true;
+      }
+      d.hdr.recv = { kind: status, at: new Date().toISOString(), by: actor(), lines: r.lines, note: text };
+      if (photo) { const path = `documents/${doc}.jpg`; await keepShrunk(path, photo); await original(doc, 'photo', photo); d.attachment = path; }
+      save(); return { status, pieces: pcs(r.lines) };
+    },
+    async noteShopSupply(doc, text) {
+      guard();
+      const d = S.docs.find((x) => x.no === doc && x.type === 'SHP'); if (!d) return fail('إذن توريد غير معروف');
+      const t = String(text ?? '').trim(); if (!t) fail('اكتب الملاحظة الأول.'); if (t.length > 500) fail('الملاحظة طويلة؛ 500 حرف بالكتير.');
+      d.hdr.notes = [...shopNotes(d), { at: new Date().toISOString(), by: actor(), text: t }]; save();
     },
     async saveDraft(i) {
       unlocked(i.date);

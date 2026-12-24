@@ -1,5 +1,5 @@
 import { approvesReturns, seesMoney } from '@/femini/access';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Check, Minus, PackageCheck, Plus, RefreshCw, Search, ShieldCheck, Undo2, X } from 'lucide-react';
 import type { Derived } from '@/femini/hooks/data';
 import { mkTaken, useAct } from '@/femini/hooks/data';
@@ -12,6 +12,7 @@ import { addDays, dayDiff, dmy, timeCairo } from '@/femini/domain/dates';
 import { MarketOrdersCard } from './MarketOrders';
 import { MarketShort } from './MarketShort';
 import { fmt } from '@/femini/cn';
+import { AnswerBar, RequestNotes } from './AnswerBar';
 import { Alert, Button, Card, Empty, Field, Pill, Sheet, TableWrap, Tip, th, td } from './ui';
 import { Thumb } from './Thumb';
 import { ItemCard } from './DetailSheets';
@@ -321,25 +322,29 @@ function ReceiveSheet({ d, r, onClose }: { d: Derived; r: ExpectedReturn; onClos
   </Sheet>;
 }
 
-/** the approver: the warehouse's count as it was sent; approve (the pieces go in now) or send it back with a reason */
-function ReviewReturnSheet({ d, r, onClose }: { d: Derived; r: ExpectedReturn; onClose: () => void }) {
+/** a count to answer: the kind, and the pieces expected, are only known while its line is in the channel's sheet */
+export type CountedReturn = Omit<ExpectedReturn, 'kind'> & { kind?: ExpectedReturn['kind'] };
+/** the approver: the warehouse's count as it was sent; approve (the pieces go in now) or send it back with a reason. On the home page: a card, with `top` above it. */
+export function ReviewReturnSheet({ d, r, onClose, onAnswered = onClose, card, top }: { d: Derived; r: CountedReturn; onClose: () => void; onAnswered?: () => void; card?: boolean; top?: ReactNode }) {
+  const approver = approvesReturns();
   const act = useAct(); const c = r.count!;
   const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
   const total = c.pieces.reduce((a, x) => a + x.qty, 0); const expected = r.pieces.reduce((a, x) => a + x.qty, 0);
   const answer = async (ok: boolean) => {
     setBusy(true);
     const res = await act(() => repo.reviewMarketReturn({ id: r.id, ok, note }), (x) => (x ? `اتوافق واتسجل ${x.doc}: ${x.pieces} قطعة دخلت المخزن` : 'رجع الجرد للمخزن مع السبب'));
-    setBusy(false); if (res !== undefined) onClose();
+    setBusy(false); if (res !== undefined) onAnswered();
   };
-  return <Sheet title="مراجعة جرد مرتجع" onClose={onClose} wide footer={<div className="grid w-full gap-2 sm:grid-cols-2">
-    <Button variant="primary" disabled={busy} onClick={() => void answer(true)}><Check className="size-4" />موافقة ({total} قطعة تدخل المخزن)</Button>
-    <Button variant="ghost" disabled={busy || !note.trim()} onClick={() => void answer(false)}><Undo2 className="size-4" />رجّعه للتعديل</Button></div>}>
-    <div className="flex flex-wrap items-center gap-2">{chPill(r.ch)}<bdi dir="ltr" className="font-mono">{r.order}</bdi><Pill tone={r.kind === 'rto' ? 'info' : 'warn'}>{RETURN_KIND_AR[r.kind]}</Pill></div>
-    <Alert tone="info"><b>{c.by}</b> جرد المرتجع · {dmy(c.at.slice(0, 10))} {timeCairo(c.at)} · {total} قطعة (المتوقع {expected}){c.note ? ` · ${c.note}` : ''}</Alert>
+  return <Sheet title="مراجعة جرد مرتجع" onClose={onClose} wide card={card} footer={approver && <AnswerBar ok={`موافقة (${total} قطعة تدخل المخزن)`} back="رجّعه للمخزن" busy={busy} note={note} setNote={setNote} onAnswer={(ok) => void answer(ok)} />}>
+    {top}
+    <div className="flex flex-wrap items-center gap-2">{chPill(r.ch)}<bdi dir="ltr" className="font-mono">{r.order}</bdi>{r.kind && <Pill tone={r.kind === 'rto' ? 'info' : 'warn'}>{RETURN_KIND_AR[r.kind]}</Pill>}</div>
+    <div className="text-sm text-muted"><bdi dir="ltr" className="font-mono">{r.code}</bdi>{r.kind && r.qty < r.of ? ` · مرتجع جزئي: ${r.qty} من ${r.of}` : ''}{r.reason ? ` · ${r.reason}` : ''}{r.status && <> · <bdi dir="ltr">{r.status}</bdi></>}{r.date ? ` · ${dmy(r.date)}` : ''}</div>
+    {top ? c.note && <RequestNotes notes={[{ at: c.at, by: c.by, kind: 'note', text: c.note }]} /> : <Alert tone="info"><b>{c.by}</b> جرد المرتجع · {dmy(c.at.slice(0, 10))} {timeCairo(c.at)} · {total} قطعة{r.kind ? ` (المتوقع ${expected})` : ''}{c.note ? ` · ${c.note}` : ''}</Alert>}
+    {top && r.kind && expected !== total && <Alert tone="warn">المتوقع {expected} قطعة، واللي اتجرد {total}.</Alert>}
     <TableWrap><table className="text-sm"><thead><tr>{['الصنف', 'العدد', 'يروح فين'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>
       {c.pieces.map((x, i) => <tr key={x.sku + i}><td className={td}>{skuLabel(d.skuMap, x.sku)}</td><td className={td + ' font-mono'}>{x.qty}</td><td className={td}>{retTo(x.to)}</td></tr>)}
     </tbody></table></TableWrap>
-    <Field label="ملاحظة (إجبارية لو هترجّعه)"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="مثلًا: اعد القطع تاني، الأحمر ناقص" /></Field>
+    {!approver && <p className="text-sm text-muted">مستني موافقة المدير. القطع مش هتدخل المخزن قبلها.</p>}
   </Sheet>;
 }
 

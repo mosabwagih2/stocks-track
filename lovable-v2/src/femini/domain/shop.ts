@@ -1,6 +1,27 @@
 import type { Doc, Snapshot } from './types';
 import { addDays } from './dates';
 import { supplyPrice } from './price';
+import type { DeliveryLine, DeliveryNote } from './delivery';
+
+/**
+ * The answer to a shop supply, as the warehouse answers a factory delivery: all of it arrived, part of it / something else
+ * («وصل مع تعديل»: `lines` is what actually arrived), or none. The document keeps what was sent; the stock follows what
+ * arrived. The difference is moved under «<no> (استلام)» on the supply's own day (missing: back to READY, extra: out of it);
+ * none arrived undoes the whole supply («<no> (عكس)»). Kept in hdr.recv; the server checks it (Rules::checkShopDelivery).
+ */
+export interface ShopReceipt { kind: 'full' | 'partial' | 'none'; at: string; by: string; lines: DeliveryLine[]; note: string }
+export const shopReceipt = (doc: Doc) => (doc.hdr.recv && typeof doc.hdr.recv === 'object' ? doc.hdr.recv as ShopReceipt : null);
+export const shopNotes = (doc: Doc) => (Array.isArray(doc.hdr.notes) ? doc.hdr.notes as DeliveryNote[] : []);
+const FIX = ' (استلام)';
+export const shopFixDoc = (no: string) => no + FIX;
+/** the supply a move belongs to: its own document, or the difference found when it arrived */
+const supplyOf = (doc: string) => (doc.endsWith(FIX) ? doc.slice(0, -FIX.length) : doc);
+/** what went to the shop: what arrived once that is known, else what was sent */
+export const suppliedLines = (doc: Doc): { sku: string; qty: number }[] => { const r = shopReceipt(doc); return r ? r.lines.map((l) => ({ sku: l.sku, qty: l.q })) : doc.lines; };
+export type SupplyState = 'wait' | 'full' | 'partial' | 'none' | 'reversed';
+export const supplyState = (doc: Doc): SupplyState => { const r = shopReceipt(doc); return r?.kind === 'none' ? 'none' : doc.status === 'reversed' ? 'reversed' : r?.kind ?? (doc.hdr.delivered ? 'full' : 'wait'); };
+export const SUPPLY_AR: Record<SupplyState, string> = { wait: 'مستني التسليم', full: 'اتسلم للمحل', partial: 'اتسلم مع تعديل', none: 'ما وصلش', reversed: 'معكوسة' };
+export const SUPPLY_TONE: Record<SupplyState, 'warn' | 'good' | 'info' | 'crit' | 'neutral'> = { wait: 'warn', full: 'good', partial: 'info', none: 'crit', reversed: 'neutral' };
 
 /**
  * Money and pieces of things that left the stock in a period, valued at the سعر التوريد recorded NOW for each model (there is
@@ -42,15 +63,16 @@ export function shopFlow(s: S & Pick<Snapshot, 'moves' | 'docs'>, from: string, 
   const atShop = zero(); const shops: Record<string, { out: number; back: number; outValue: number; backValue: number }> = {};
   const docMap = new Map(s.docs.map((x) => [x.no, x]));
   for (const m of s.moves) {
-    const out = m.from === 'READY' && m.to === 'EXT_SHOP'; const back = m.from === 'EXT_SHOP';
+    const no = supplyOf(m.doc); const fix = no !== m.doc;   // a difference found on arrival changes what went out; it is not a return
+    const out = fix || (m.from === 'READY' && m.to === 'EXT_SHOP'); const back = !fix && m.from === 'EXT_SHOP';
     if (!out && !back) continue;
-    const doc = docMap.get(m.doc); if (!doc || doc.status === 'reversed') continue;
-    const c = cost(m.sku); const shop = String(doc.hdr.shop ?? '') || 'بدون اسم';
+    const doc = docMap.get(no); if (!doc || doc.status === 'reversed') continue;
+    const q = fix && m.from === 'EXT_SHOP' ? -m.qty : m.qty; const c = cost(m.sku); const shop = String(doc.hdr.shop ?? '') || 'بدون اسم';
     const sh = (shops[shop] ??= { out: 0, back: 0, outValue: 0, backValue: 0 });
-    if (out) { sh.out += m.qty; sh.outValue += m.qty * c; addTo(atShop, m.qty, c); } else { sh.back += m.qty; sh.backValue += m.qty * c; atShop.pieces -= m.qty; atShop.value -= m.qty * c; }
+    if (out) { sh.out += q; sh.outValue += q * c; addTo(atShop, q, c); } else { sh.back += m.qty; sh.backValue += m.qty * c; atShop.pieces -= m.qty; atShop.value -= m.qty * c; }
     if (doc.date < from || doc.date > to) continue;   // a document counts on its own date, as its card and the graph show it
     const e = byDoc.get(doc.no) ?? { doc, kind: out ? 'out' : 'back', shop, pieces: 0, value: 0, noCost: 0, states: {} };
-    e.pieces += m.qty; e.value += m.qty * c; if (!c) e.noCost += m.qty;
+    e.pieces += q; e.value += q * c; if (!c) e.noCost += q;
     if (back) e.states[m.to] = (e.states[m.to] ?? 0) + m.qty;
     byDoc.set(doc.no, e);
   }
@@ -71,11 +93,12 @@ export function shopMix(s: Pick<Snapshot, 'moves' | 'docs'>, from: string, to: s
   const docMap = new Map(s.docs.map((x) => [x.no, x]));
   const bySku = new Map<string, { out: number; back: number }>(); const backTo: Record<string, number> = {};
   for (const m of s.moves) {
-    const out = m.from === 'READY' && m.to === 'EXT_SHOP'; const back = m.from === 'EXT_SHOP';
+    const no = supplyOf(m.doc); const fix = no !== m.doc;
+    const out = fix || (m.from === 'READY' && m.to === 'EXT_SHOP'); const back = !fix && m.from === 'EXT_SHOP';
     if (!out && !back) continue;
-    const doc = docMap.get(m.doc); if (!doc || doc.status === 'reversed' || doc.date < from || doc.date > to) continue;
+    const doc = docMap.get(no); if (!doc || doc.status === 'reversed' || doc.date < from || doc.date > to) continue;
     const e = bySku.get(m.sku) ?? { out: 0, back: 0 };
-    if (out) e.out += m.qty; else { e.back += m.qty; backTo[m.to] = (backTo[m.to] ?? 0) + m.qty; }
+    if (out) e.out += fix && m.from === 'EXT_SHOP' ? -m.qty : m.qty; else { e.back += m.qty; backTo[m.to] = (backTo[m.to] ?? 0) + m.qty; }
     bySku.set(m.sku, e);
   }
   return { bySku, backTo };
@@ -85,17 +108,19 @@ export function shopMix(s: Pick<Snapshot, 'moves' | 'docs'>, from: string, to: s
 export interface StorePiece { date: string; sku: string; qty: number; doc: string }
 /**
  * Everything that went out to the shop, as a sales channel beside Vendoor, Amazon and noon: one row per item per supply
- * document (reversed documents left out). What came back from the shop is not taken off, as a Vendoor return is not
+ * document (reversed documents left out), as it arrived. What came back from the shop is not taken off, as a Vendoor return is not
  * taken off its pickups. Pure.
  */
 export function storePieces(s: Pick<Snapshot, 'moves' | 'docs'>): StorePiece[] {
-  const docMap = new Map(s.docs.map((x) => [x.no, x])); const out: StorePiece[] = [];
+  const docMap = new Map(s.docs.map((x) => [x.no, x])); const out = new Map<string, StorePiece>();
   for (const m of s.moves) {
-    if (m.from !== 'READY' || m.to !== 'EXT_SHOP') continue;
-    const doc = docMap.get(m.doc); if (!doc || doc.status === 'reversed') continue;
-    out.push({ date: doc.date, sku: m.sku, qty: m.qty, doc: doc.no });
+    const no = supplyOf(m.doc); const fix = no !== m.doc;
+    if (!fix && (m.from !== 'READY' || m.to !== 'EXT_SHOP')) continue;
+    const doc = docMap.get(no); if (!doc || doc.status === 'reversed') continue;
+    const k = `${no}|${m.sku}`; const row = out.get(k) ?? { date: doc.date, sku: m.sku, qty: 0, doc: no };
+    row.qty += fix && m.from === 'EXT_SHOP' ? -m.qty : m.qty; out.set(k, row);
   }
-  return out;
+  return [...out.values()].filter((x) => x.qty > 0);
 }
 
 /** The shop's pull over the last `days` days up to `today`: pieces per item, and the days counted (from its first supply in the window to today). */

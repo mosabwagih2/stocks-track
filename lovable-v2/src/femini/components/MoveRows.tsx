@@ -32,14 +32,14 @@ export function EventTable({ events, onOpen, showDate = false }: { events: DocEv
       <table className="text-sm">
         <thead><tr>{[showDate ? 'التاريخ' : 'الوقت', 'العملية', 'الكود', 'بواسطة', 'من ← إلى', 'القطع'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
         <tbody>{events.map((e) => {
-          const rev = e.doc.endsWith('(عكس)');
+          const rev = e.doc.endsWith('(عكس)'); const fix = e.doc.endsWith('(استلام)');   // a shop supply that arrived different
           return (
             <tr key={`${e.date}|${e.doc}`} onClick={onOpen ? () => onOpen(e) : undefined} className={cn(onOpen && 'cursor-pointer hover:bg-lav')}>
               <td className={td + ' whitespace-nowrap font-mono text-muted'}>{showDate ? e.date : timeCairo(e.ts)}{showDate && <span className="ms-1.5 text-[11px]">{timeCairo(e.ts)}</span>}</td>
-              <td className={td}><span className={cn('inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium', rev ? 'bg-crit-bg text-crit' : TONE[e.type] ?? 'bg-lav text-ink')}>{rev ? `عكس ${TYPE_AR[e.type] ?? e.type}` : TYPE_AR[e.type] ?? e.type}</span></td>
-              <td className={td + ' whitespace-nowrap font-mono'}>{e.doc.replace(' (عكس)', '')}</td>
+              <td className={td}><span className={cn('inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium', rev ? 'bg-crit-bg text-crit' : TONE[e.type] ?? 'bg-lav text-ink')}>{fix ? 'فرق توريد المحل' : rev ? `عكس ${TYPE_AR[e.type] ?? e.type}` : TYPE_AR[e.type] ?? e.type}</span></td>
+              <td className={td + ' whitespace-nowrap font-mono'}>{e.doc.replace(/ \((عكس|استلام)\)$/, '')}</td>
               <td className={td + ' whitespace-nowrap'}>{e.by}</td>
-              <td className={td + ' whitespace-nowrap text-muted'}>{SHORT[e.from] ?? e.from} ← {SHORT[e.to] ?? e.to}</td>
+              <td className={td + ' whitespace-nowrap text-muted'}>{SHORT[e.from] ?? e.from} {fix && new Set(e.moves.map((m) => m.from)).size > 1 ? '↔' : '←'} {SHORT[e.to] ?? e.to}</td>
               <td className={td + ' font-mono tabular-nums font-semibold'}>{fmt(e.pieces)}</td>
             </tr>
           );

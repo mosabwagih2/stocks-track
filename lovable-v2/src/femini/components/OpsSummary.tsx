@@ -43,7 +43,7 @@ export function OpsSummary() {
     k === 'ordersMonth' ? w.orders : k === 'shippedMonth' ? w.shipped : k === 'shipRate' ? w.rate : (w.orders + w.cancelled ? Math.round((w.cancelled / (w.orders + w.cancelled)) * 100) : 0);
   const waiting: { tone: 'crit' | 'warn' | 'info'; title: string; body: string; to: string }[] = [];
   for (const a of alerts) waiting.push({ tone: a.level === 'crit' ? 'crit' : 'warn', title: a.title, body: a.body, to: a.to });
-  if (ov?.tickets.stale) waiting.push({ tone: 'warn', title: `${ov.tickets.stale} تذكرة بقالها 3 أيام من غير تحديث`, body: `أقدم تذكرة مفتوحة من ${ov.tickets.oldestDays} يوم.`, to: '/orders?tab=tickets' });
+  if (ov?.tickets.stale) waiting.push({ tone: 'warn', title: `${ov.tickets.stale} تذكرة بقالها 3 أيام من غير تحديث`, body: `أقدم تذكرة مفتوحة من ${ov.tickets.oldestDays} يوم.`, to: '/tickets' });
   if (ov?.team && ov.team.tracked && ov.team.in < ov.team.tracked) waiting.push({ tone: 'info', title: `${ov.team.tracked - ov.team.in} من الفريق لسه ما سجلوش حضور`, body: ov.team.late ? `${ov.team.late} اتأخروا النهارده.` : 'لحد دلوقتي.', to: '/team?tab=report' });
   if (ov?.admin?.pending.length) waiting.push({ tone: 'crit', title: 'فيه تحديث لقاعدة البيانات لسه ما اتطبقش', body: ov.admin.pending.join('، '), to: '/settings?tab=data' });
   if (ov?.admin && ov.admin.backup.last && !ov.admin.backup.last.ok) waiting.push({ tone: 'crit', title: 'آخر نسخة احتياطية فشلت', body: ov.admin.backup.last.error ?? '', to: '/settings?tab=data' });

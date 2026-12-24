@@ -26,7 +26,7 @@ export const pcs = (ls: DeliveryLine[]) => ls.reduce((a, l) => a + l.q, 0);
  * actually came, written like a delivery: any item, any count — fewer, more, another colour or model. Whole pieces only.
  * If it matches what was sent it is «full» after all. Pure.
  */
-export function receivedLines(d: FactoryDelivery, kind: 'full' | 'partial' | 'none', got?: Record<string, number>): { lines: DeliveryLine[]; status: DeliveryStatus } | { err: string } {
+export function receivedLines(d: Pick<FactoryDelivery, 'lines'>, kind: 'full' | 'partial' | 'none', got?: Record<string, number>): { lines: DeliveryLine[]; status: DeliveryStatus } | { err: string } {
   if (kind === 'none') return { lines: [], status: 'none' };
   if (kind === 'full') return { lines: d.lines.map((l) => ({ ...l })), status: 'full' };
   const lines: DeliveryLine[] = [];

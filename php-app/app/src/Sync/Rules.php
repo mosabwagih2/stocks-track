@@ -23,7 +23,7 @@ final class Rules
     private const MAX_COUNTER_JUMP = 100000;
 
     /** Fields of a confirmed document that may still change (delivery proof, attached files, history). */
-    private const DOC_MUTABLE_HDR = ['delivered', 'file', 'shpRecv', 'emp'];   // 'emp': a scan sheet's employee name can be corrected (logged in the document's history)
+    private const DOC_MUTABLE_HDR = ['delivered', 'file', 'shpRecv', 'emp', 'recv', 'notes'];   // 'recv', 'notes': a shop supply's answer and the notes under it (checkShopDelivery); 'emp': a scan sheet's employee name can be corrected (logged in the document's history)
     private const DOC_MUTABLE_TOP = ['log', 'photo'];
 
     /** @param bool $trustActors true only for the CLI import: documents keep the author recorded in the backup */
@@ -196,15 +196,86 @@ final class Rules
         }
     }
 
+    /** @var array<int,array{0:string,1:array,2:?array}> what happened to shop supplies in this push: ['recv' | 'note', document, note] */
+    public array $shopEvents = [];
+
+    /** Notes under a shop supply are only added, each signed by whoever writes it. */
+    private function checkShopNotes(array $doc, ?array $existing): void
+    {
+        $was = array_values((array)(($existing['hdr'] ?? [])['notes'] ?? []));
+        $now = array_values((array)(($doc['hdr'] ?? [])['notes'] ?? []));
+        if (Collections::encode($was) === Collections::encode($now)) {
+            return;
+        }
+        if (!Permissions::isManager($this->user)) {
+            $this->need('ship');
+        }
+        if (count($now) <= count($was) || Collections::encode(array_slice($now, 0, count($was))) !== Collections::encode($was)) {
+            throw new HttpError(409, 'immutable', 'الملاحظات بتتزوّد بس.');
+        }
+        foreach (array_slice($now, count($was)) as $n) {
+            $text = is_array($n) ? ($n['text'] ?? null) : null;
+            if (!is_string($text) || trim($text) === '' || mb_strlen($text) > 500 || !is_string($n['by'] ?? null)) {
+                throw new HttpError(422, 'bad_doc', 'الملاحظة فاضية أو طويلة.');
+            }
+            $this->checkActorField($n['by'], null);
+            $this->shopEvents[] = ['note', $doc, $n];
+        }
+    }
+
+    private function checkShopReceipt(array $doc, ?array $existing): void
+    {
+        $hdr = $doc['hdr'] ?? [];
+        $old = $existing['hdr'] ?? [];
+        $status = (string)($doc['status'] ?? '');
+        if (!empty($old['recv']) && $status !== ($existing['status'] ?? '')) {
+            throw new HttpError(409, 'immutable', 'التوريد اترد عليه؛ ما يتعكسش.');
+        }
+        if (Collections::encode($hdr['recv'] ?? null) === Collections::encode($old['recv'] ?? null)) {
+            return;
+        }
+        if ($existing === null || ($existing['by'] ?? '') === $this->user['name']) {
+            throw new HttpError(409, 'same_person', 'اللي عمل التوريد مش بيأكّده: لازم حد تاني يأكّد التسليم للمحل.');
+        }
+        if (!empty($old['recv']) || !empty($old['delivered']) || ($existing['status'] ?? '') !== 'done') {
+            throw new HttpError(409, 'immutable', 'التسليم متأكد قبل كده.');
+        }
+        if (!Permissions::isManager($this->user)) {
+            $this->need('ship');
+        }
+        $r = is_array($hdr['recv'] ?? null) ? $hdr['recv'] : [];
+        if (!is_string($r['by'] ?? null) || $r['by'] === '') {
+            throw new HttpError(422, 'bad_doc', 'الرد على التوريد لازم يكون باسم اللي رد.');
+        }
+        $this->checkActorField($r['by'], null);
+        $kind = $r['kind'] ?? '';
+        $none = $kind === 'none';
+        $lines = $r['lines'] ?? null;
+        $ok = in_array($kind, ['full', 'partial', 'none'], true) && is_array($lines) && array_is_list($lines)
+            && $none === ($lines === []) && $none === ($status === 'reversed') && $none === empty($hdr['delivered'])
+            && (!$none || trim((string)($r['note'] ?? '')) !== '') && mb_strlen((string)($r['note'] ?? '')) <= 500;
+        foreach ($ok ? $lines : [] as $l) {
+            $ok = $ok && is_array($l) && is_string($l['sku'] ?? null) && is_int($l['q'] ?? null) && $l['q'] > 0;
+        }
+        if (!$ok) {
+            throw new HttpError(422, 'bad_doc', 'الرد على التوريد ناقص أو غلط.');
+        }
+        $this->shopEvents[] = ['recv', $doc, null];
+    }
+
     /**
      * A shop supply (SHP) is confirmed by somebody else: whoever recorded it cannot mark it delivered. The confirmer needs
      * «توريد للمحل» (or is a manager / the admin), signs it with their own name, and it is confirmed once.
+     * The answer (hdr.recv) is like the warehouse's to a factory delivery: all of it, what actually arrived («partial»), or none
+     * (with a reason; the supply is reversed). The stock moves with it are checked in SyncService::checkShopReceipts.
      */
     private function checkShopDelivery(array $doc, ?array $existing): void
     {
         if ($this->trustActors) {
             return;
         }
+        $this->checkShopNotes($doc, $existing);
+        $this->checkShopReceipt($doc, $existing);
         $was = $existing === null ? null : (($existing['hdr'] ?? [])['delivered'] ?? null);
         $now = ($doc['hdr'] ?? [])['delivered'] ?? null;
         if (empty($now) && empty($was)) {

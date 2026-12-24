@@ -173,7 +173,9 @@ function docV(x: Doc, orig: Row | undefined, ctx: { id: string; actor: string; n
   if (x.type === 'SCN' && x.hdr.employee !== before.hdr.employee) { row.hdr = { ...row.hdr, emp: x.hdr.employee }; log(`اتعدّل اسم الموظف إلى ${String(x.hdr.employee)}`); }
   const note = typeof x.hdr._note === 'string' ? x.hdr._note : '';
   if (note && !(Array.isArray(row.log) ? row.log : []).some((l: Row) => l.m === note)) log(note);
-  if (x.hdr.delivered && !before.hdr.delivered) { row.hdr = { ...row.hdr, delivered: { at: ctx.now, date: cairoDay(new Date(ctx.now).toISOString()), by: ctx.actor } }; log('اتأكد التسليم للمحل'); }
+  if (x.hdr.delivered && !before.hdr.delivered) { row.hdr = { ...row.hdr, delivered: { at: ctx.now, date: cairoDay(new Date(ctx.now).toISOString()), by: ctx.actor } }; if (!x.hdr.recv) log('اتأكد التسليم للمحل'); }
+  if (x.hdr.recv && !before.hdr.recv) { row.hdr = { ...row.hdr, recv: structuredClone(x.hdr.recv) }; log({ full: 'وصل المحل كله', partial: 'وصل المحل مع تعديل', none: 'ما وصلش المحل' }[(x.hdr.recv as { kind: 'full' | 'partial' | 'none' }).kind]); }
+  if (x.type === 'SHP' && Array.isArray(x.hdr.notes) && !same(x.hdr.notes, before.hdr.notes)) row.hdr = { ...row.hdr, notes: structuredClone(x.hdr.notes) };
   return row;
 }
 

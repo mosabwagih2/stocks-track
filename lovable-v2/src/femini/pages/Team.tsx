@@ -26,7 +26,7 @@ export default function Team() {
   const manager = can('team');
   const nav = useNavigate();
   const tab = (sp.get('tab') as 'att' | 'orders' | 'report' | 'devices' | 'activity' | 'settings') ?? 'att';
-  useEffect(() => { if (tab === 'activity') nav('/activity'); }, [tab, nav]);   // the activity log has its own page in the side menu now
+  useEffect(() => { if (tab === 'activity') nav('/ledger?tab=activity'); }, [tab, nav]);   // the activity log is a tab of the ledger now
   const go = (t: string) => { const p = new URLSearchParams(sp); p.set('tab', t); setSp(p, { replace: true }); };
   return (
     <>
@@ -206,13 +206,8 @@ function FixSheet({ row, onClose, onDone }: { row: { user: string; name: string;
   );
 }
 
-/** Its own page in the side menu: who opened the app, when, from which device, for how long, and what they did. */
-export function Activity() {
-  if (!can('team')) return <Card><Empty>سجل النشاط للأدمن والمدير بس.</Empty></Card>;
-  return <><PageHead title="سجل النشاط" sub="كل واحد فتح السيستم إمتى، من أنهي جهاز، قعد قد إيه، وعمل إيه." /><ActivityLog /></>;
-}
-
-function ActivityLog() {
+/** A tab of the ledger (access.ts `seesActivity`): who opened the app, when, from which device, for how long, and what they did. */
+export function ActivityLog() {
   const today = cairoToday();
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
@@ -507,7 +502,7 @@ const TAB_AR: Record<string, string> = {
   me: 'حسابي', users: 'المستخدمين', prices: 'الأسعار والنواقص', data: 'النسخ الاحتياطية', ai: 'الذكاء الاصطناعي',
   summary: 'الملخص', market: 'أمازون ونون', collect: 'التحصيل', whday: 'تقفيل اليوم', shop: 'توريد المحل', finance: 'قيمة المخزون',
   pk: 'البيك أب', sc: 'ملفات الشحن', st: 'شيتات التسوية', list: 'الأوردرات', pick: 'قائمة التجهيز', tickets: 'التذاكر',
-  docs: 'آخر العمليات', shops: 'توريد المحل', holds: 'الهولد', counts: 'تقرير الجرد', events: 'اللي حصل', sku: 'تتبّع صنف', archive: 'المؤرشف',
+  docs: 'آخر العمليات', shops: 'توريد المحل', holds: 'الهولد', counts: 'تقرير الجرد', events: 'اللي حصل', sku: 'تتبّع صنف', archive: 'المؤرشف', activity: 'سجل النشاط', late: 'المتأخرة',
   att: 'حضوري', orders: 'أوردرات الفريق', report: 'تقرير الحضور', devices: 'الأجهزة', settings: 'المواعيد والبصمة',
 };
 export function pageName(v: string): string {

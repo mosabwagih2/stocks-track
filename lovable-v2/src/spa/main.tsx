@@ -18,7 +18,7 @@ import Ledger from '@/femini/pages/Ledger';
 import Insights from '@/femini/pages/Insights';
 import Files from '@/femini/pages/Files';
 import Settings from '@/femini/pages/Settings';
-import Team, { Activity } from '@/femini/pages/Team';
+import Team from '@/femini/pages/Team';
 import Late from '@/femini/pages/Late';
 import TicketsPage from '@/femini/pages/Tickets';
 import Planner from '@/femini/pages/Planner';
@@ -57,26 +57,29 @@ const root = createRootRoute({
   notFoundComponent: NotFound,
   errorComponent: Failed,
 });
-const page = (path: string, C: ComponentType, title: string) => createRoute({
-  getParentRoute: () => root, path,
+/** the tickets were a tab of Orders: links already sent (notifications, Telegram) open them on their own page, on the same ticket */
+const oldTickets = (search: Record<string, unknown>) => { const { tab, ...rest } = search; if (tab === 'tickets') throw redirect({ to: '/tickets', search: rest as never, replace: true }); };
+const page = (path: string, C: ComponentType, title: string, enter?: (search: Record<string, unknown>) => void) => createRoute({
+  getParentRoute: () => root, path, beforeLoad: ({ search }) => enter?.(search as Record<string, unknown>),
   component: function Page() { useEffect(() => { document.title = `${title} · Fémini Stock`; }, []); return <C />; },
 });
 /** a factory page; one that is hidden (MFG_PAUSED) sends an old link to the factory's first page */
 const facPage = (path: string, C: ComponentType, title: string) => (FAC_NAV.some((n) => n.to === path) ? page(path, C, title)
   : createRoute({ getParentRoute: () => root, path, beforeLoad: () => { throw redirect({ href: FAC_HOME }); } }) as unknown as ReturnType<typeof page>);
 const routeTree = root.addChildren([
-  page('/', Today, 'اليوم'), page('/stock', Stock, 'المخزون'), page('/orders', Orders, 'الأوردرات'), page('/operations', Operations, 'العمليات'),
+  page('/', Today, 'اليوم'), page('/stock', Stock, 'المخزون'), page('/orders', Orders, 'الأوردرات', oldTickets), page('/operations', Operations, 'العمليات'),
   page('/ledger', Ledger, 'السجل'), ...(seesPlanner() ? [page('/plan', Planner, 'التخطيط')] : []),
   page('/insights', Insights, 'التحليلات'), page('/files', Files, 'الملفات'), page('/settings', Settings, 'الإعدادات'),
   // server-only pages (php-app/app/src/Ops)
-  page('/team', Team, 'الحضور والفريق'), page('/late', Late, 'أوردرات متأخرة'), page('/mfg', Mfg, 'التصنيع'), page('/deliveries', Deliveries, 'توريدات المصنع'), page('/market', MarketPage, 'أمازون ونون'), page('/activity', Activity, 'سجل النشاط'), page('/tickets', TicketsPage, 'التذاكر'),
+  page('/team', Team, 'الحضور والفريق'), page('/late', Late, 'أوردرات متأخرة'), page('/mfg', Mfg, 'التصنيع'), page('/deliveries', Deliveries, 'توريدات المصنع'), page('/market', MarketPage, 'أمازون ونون'), page('/tickets', TicketsPage, 'التذاكر'),
   // the factory (المصنع / MRP): the admin's alone; for anyone else these addresses do not exist
   ...(seesFactory() ? [
     facPage('/factory', FacHome, 'المصنع'), facPage('/factory/jobs', FacJobs, 'أوامر الشغل'), facPage('/factory/sales', FacSales, 'المبيعات'), facPage('/factory/workers', FacWorkers, 'العمال والجودة'), facPage('/factory/plan', FacPlan, 'التخطيط والاحتياجات'), facPage('/factory/purchasing', FacPurchasing, 'المشتريات والموردين'),
     facPage('/factory/materials', FacMaterials, 'الخامات'), facPage('/factory/models', FacModels, 'الموديلات'), facPage('/factory/clients', FacClients, 'العملاء والحسابات'),
   ] : []),
-  // old addresses (and links already sent in notifications): the decisions are on Insights, the ledger in Files (tickets: their own page, and still a tab of Orders)
+  // old addresses (and links already sent in notifications): the decisions are on Insights, the ledger in Files (tickets: `oldTickets`)
   createRoute({ getParentRoute: () => root, path: '/desk', beforeLoad: () => { throw redirect({ href: '/insights' }); } }),
+  createRoute({ getParentRoute: () => root, path: '/activity', beforeLoad: () => { throw redirect({ to: '/ledger', search: { tab: 'activity' } as never }); } }),
   createRoute({ getParentRoute: () => root, path: '/supplies', beforeLoad: () => { throw redirect({ to: '/stock', search: { view: 'supplies' } as never }); } }),
 ]);
 const router = createRouter({ routeTree, scrollRestoration: true, defaultPreloadStaleTime: 0 });

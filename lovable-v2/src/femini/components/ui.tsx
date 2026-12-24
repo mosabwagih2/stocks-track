@@ -224,7 +224,7 @@ export function lockPage(): () => void {
   return () => { if (done) return; done = true; locks = Math.max(0, locks - 1); if (!locks) document.documentElement.style.overflow = ''; };
 }
 
-export function Sheet({ title, onClose, children, wide, footer }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean; footer?: ReactNode }) {
+export function Sheet({ title, onClose, children, wide, card, footer }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean; /** a card in the middle of the screen instead of a drawer at its side (on a phone: the same sheet from the bottom); 'wide' for a list with details */ card?: boolean | 'wide'; footer?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const id = useId();
   // Callers pass a fresh onClose on every render. Keep it in a ref so the effect below runs once on open:
@@ -260,7 +260,7 @@ export function Sheet({ title, onClose, children, wide, footer }: { title: React
     <>
       <div className="backdrop-in fixed inset-0 z-40 touch-none bg-ink/40 backdrop-blur-[2px]" onClick={onClose} />
       <aside ref={ref} role="dialog" aria-modal="true" aria-labelledby={id} dir="rtl"
-        className={cn('sheet-in fixed inset-y-0 left-0 z-50 flex w-full flex-col border-e border-line bg-page shadow-pop max-md:top-auto max-md:max-h-[85dvh] max-md:rounded-t-3xl', wide ? 'md:w-[720px]' : 'md:w-[580px]')}>
+        className={cn('sheet-in fixed inset-y-0 left-0 z-50 flex w-full flex-col border-e border-line bg-page shadow-pop max-md:top-auto max-md:max-h-[85dvh] max-md:rounded-t-3xl', card ? 'md:pop-in md:right-0 md:m-auto md:h-fit md:max-h-[92dvh] md:overflow-hidden md:rounded-3xl md:border' + (card === 'wide' ? ' md:w-[min(860px,94vw)]' : ' md:w-[min(600px,94vw)]') : wide ? 'md:w-[720px]' : 'md:w-[580px]')}>
         {/* on a phone: a handle on top; drag the sheet down by it (or by the header) to close */}
         <div className="flex shrink-0 touch-none justify-center bg-surface pt-2.5 pb-1 md:hidden max-md:rounded-t-3xl" {...drag}><span className="h-1.5 w-11 rounded-full bg-line2" /></div>
         <header className="flex shrink-0 touch-none items-center gap-2 border-b border-line bg-surface px-5 pt-1.5 pb-3.5 md:py-4" {...drag}>

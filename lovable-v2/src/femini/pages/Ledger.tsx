@@ -1,4 +1,7 @@
 import { useDeferredValue, useMemo, useState } from 'react';
+import { seesActivity } from '@/femini/access';
+import { ActivityLog } from '@/femini/pages/Team';
+import { useSearchParams } from '@/femini/router';
 import { useAct, useDerived } from '@/femini/hooks/data';
 import { PageHead } from '@/femini/components/PageHead';
 import { Button, Empty, Sheet, TableWrap, Tabs, th, td } from '@/femini/components/ui';
@@ -16,9 +19,15 @@ import { EventTable, docEvents, type DocEvent } from '@/femini/components/MoveRo
 import { DateFilter } from '@/femini/components/PeriodPicker';
 import type { Range } from '@/femini/domain/range';
 
+type LedgerTab = 'events' | 'sku' | 'archive' | 'activity';
+
 export default function Ledger({ embedded = false }: { embedded?: boolean } = {}) {
   const { d, isLoading, error } = useDerived();
-  const act = useAct(); const [tab, setTab] = useState<'events' | 'sku' | 'archive'>('events'); const [person, setPerson] = useState(''); const [range, setRange] = useState<Range | null>(null); const [event, setEvent] = useState<Move[] | null>(null);
+  const act = useAct(); const [person, setPerson] = useState(''); const [range, setRange] = useState<Range | null>(null); const [event, setEvent] = useState<Move[] | null>(null);
+  // the tab is in the address, so the activity log has a link of its own (/ledger?tab=activity)
+  const [sp, setSp] = useSearchParams(); const at = sp.get('tab');
+  const tab: LedgerTab = at === 'sku' || at === 'archive' || (at === 'activity' && seesActivity()) ? at : 'events';
+  const setTab = (t: LedgerTab) => { const p = new URLSearchParams(sp); if (t === 'events') p.delete('tab'); else p.set('tab', t); setSp(p, { replace: true }); };
   const [restore, setRestore] = useState<{ label: string; run: () => Promise<unknown> } | null>(null);
   const [q, setQ] = useState(''); const dq = useDeferredValue(q); const [type, setType] = useState('');
   const rows = useMemo(() => {
@@ -53,8 +62,8 @@ export default function Ledger({ embedded = false }: { embedded?: boolean } = {}
   return (
     <>
       {embedded ? <p className="mb-3 text-sm text-muted">كل اللي حصل في المخزن، وتتبّع أي صنف، والأرشيف.</p> : <PageHead title="السجل" sub="كل اللي حصل في المخزن، وتتبّع أي صنف، والأرشيف." />}
-      <Tabs value={tab} onChange={setTab} tabs={[['events','اللي حصل'],['sku','تتبّع صنف'],['archive','المؤرشف']]} />
-      {tab === 'archive' ? <div className="grid gap-3">
+      <Tabs value={tab} onChange={setTab} tabs={[['events','اللي حصل'],['sku','تتبّع صنف'],['archive','المؤرشف'], ...(seesActivity() ? [['activity','سجل النشاط'] as [LedgerTab, string]] : [])]} />
+      {tab === 'activity' ? <ActivityLog /> : tab === 'archive' ? <div className="grid gap-3">
         {archivedPickups.map((x) => <ArchivedPickup key={x.pickup.id} x={x} d={d} who={who} dup={dupOf(x)} returned={x.orders.filter((o) => retRefs.has(o.ref)).length} onRestore={() => setRestore({ label: x.pickup.label, run: () => repo.restoreArchive('pickup', x.pickup.id) })} />)}
         {d.snap.archivedDrafts.map((x)=><div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface p-4" key={x.id}><div><b>{TYPE_AR[x.type]} · {x.id}</b><p className="text-xs text-muted">مسودة · يوم {dmy(x.date)} · {fmt(x.lines.reduce((a, l) => a + Number((l as { q?: number; qty?: number }).q ?? (l as { qty?: number }).qty ?? 0), 0))} قطعة في {fmt(x.lines.length)} صنف{Array.isArray(x.hdr.refs) ? ` · ${fmt((x.hdr.refs as unknown[]).length)} بوليصة` : ''}{x.hdr.shop ? ` · ${String(x.hdr.shop)}` : ''}{Array.isArray(x.hdr.sheets) && x.hdr.sheets.length ? ` · ${(x.hdr.sheets as string[]).join('، ')}` : ''} · آخر تعديل {dmy(x.updatedAt.slice(0, 10))} · {who(x.archivedBy, x.archivedAt)}</p></div><Button onClick={()=>setRestore({label:x.id,run:()=>repo.restoreArchive('draft',x.id)})}>استرجاع</Button></div>)}
         {d.snap.supplies.filter((x)=>x.archived).map((x)=><div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface p-4" key={x.id}><div><b>{x.name}</b><p className="text-xs text-muted">مستلزم · {who(x.archivedBy)}</p></div><Button onClick={()=>setRestore({label:x.name,run:()=>repo.supplyArchive(x.id,false)})}>استرجاع</Button></div>)}

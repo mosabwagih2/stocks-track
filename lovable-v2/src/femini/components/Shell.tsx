@@ -1,16 +1,17 @@
 import logo from '@/femini/assets/femini-logo.png';
-import { approvesReturns, canSwap, seesCollections, seesFactory, swapSide, seesPlanner } from '@/femini/access';
+import { approvesReturns, canSwap, seesActivity, seesCollections, seesFactory, swapSide, seesPlanner } from '@/femini/access';
 import { FAC_HOME, FAC_NAV } from '@/femini/components/factory/kit';
 import { Notifications } from '@/femini/components/Notifications';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { whenIdle } from '@/femini/components/Deferred';
-import { AlarmClock, BarChart3, Boxes, Factory, ClipboardList, FileText, Package, ReceiptText, History, Truck, ShoppingBag, Search, Settings as Cog, LayoutGrid, Menu, PanelRightClose, PanelRightOpen, UserCheck, LifeBuoy, TrendingUp, X } from 'lucide-react';
+import { AlarmClock, BarChart3, Boxes, Factory, ClipboardList, FileText, Package, ReceiptText, Truck, ShoppingBag, Search, Settings as Cog, LayoutGrid, Menu, PanelRightClose, PanelRightOpen, UserCheck, LifeBuoy, TrendingUp, X } from 'lucide-react';
 import { serverEdition } from '@/femini/data';
 import { can, type TicketsData } from '@/femini/data/cpanel/ops';
 import { useServer } from '@/femini/hooks/ops';
 import { CommandPalette, openPalette } from '@/femini/components/CommandPalette';
 import { useActivityReport } from '@/femini/components/ActivityReport';
+import { QuickStock } from '@/femini/components/QuickStock';
 import { useSwipeMenu } from '@/femini/components/useSwipeMenu';
 import { lockPage, resetPageLock } from '@/femini/components/ui';
 import { useWorkplacePing } from '@/femini/components/WorkplacePing';
@@ -25,36 +26,36 @@ import { startAccount } from '@/femini/data/account';
 import { isFactoryOnly, useFreeSizeFix, useMfgAuto } from '@/femini/hooks/mfg';
 import { mfgId } from '@/femini/domain/mfg';
 
-const NAV = [
+type NavItem = { to: string; label: string; icon: typeof Boxes };
+const MFG_NAV: NavItem = { to: '/mfg', label: 'التصنيع', icon: Factory };
+const DELIVERIES_NAV: NavItem = { to: '/deliveries', label: 'توريدات المصنع', icon: Truck };
+/** pages that need the server (php-app/app/src/Ops) */
+const onServer = (...n: NavItem[]) => (serverEdition ? n : []);
+/** an account that holds only the factory's permission (role «المصنع») */
+const factoryOnly = isFactoryOnly();
+/** The side menu, in the order the owner chose: Today, the stock and the operations first, the files and the ledger last. */
+const MENU: NavItem[] = factoryOnly ? [MFG_NAV, DELIVERIES_NAV] : [
   { to: '/', label: 'اليوم', icon: LayoutGrid },
   { to: '/stock', label: 'المخزون', icon: Boxes },
   { to: '/operations', label: 'العمليات', icon: ClipboardList },
-  { to: '/deliveries', label: 'توريدات المصنع', icon: Truck },
-  { to: '/market', label: 'أمازون ونون', icon: ShoppingBag },
+  DELIVERIES_NAV,
+  // looks forward (domain/planner.ts): what will run out, what to order, what if
+  ...(serverEdition && seesPlanner() ? [{ to: '/plan', label: 'التخطيط', icon: TrendingUp }] : []),
+  // production orders: one a day, made by the system after the pickup; the factory's account sees only this page
+  ...onServer(MFG_NAV),
   { to: '/insights', label: 'التحليلات', icon: BarChart3 },
+  { to: '/market', label: 'أمازون ونون', icon: ShoppingBag },
   { to: '/orders', label: 'الأوردرات', icon: Package },
+  ...onServer(
+    // open orders from an earlier pickup, with their number always in view (the same list as Today's «متأخر من أيام سابقة»)
+    { to: '/late', label: 'أوردرات متأخرة', icon: AlarmClock },
+    // tickets on orders with a problem (a return to follow, a shipping problem …)
+    { to: '/tickets', label: 'التذاكر', icon: LifeBuoy },
+    { to: '/team', label: 'الحضور والفريق', icon: UserCheck }),
   { to: '/files', label: 'الملفات', icon: FileText },
-  { to: '/ledger', label: 'السجل', icon: ReceiptText },
+  { to: '/ledger', label: 'السجل', icon: ReceiptText },   // the activity log is a tab in it
   { to: '/settings', label: 'الإعدادات', icon: Cog },
-] as const;
-/** server edition only: pages that need the server (php-app/app/src/Ops) */
-// the decisions sit on top of Insights' summary, and the ledger a tab of Files
-const TEAM_NAV = { to: '/team', label: 'الحضور والفريق', icon: UserCheck } as const;
-/** open orders from an earlier pickup, with their number always in view (the same list as Today's «متأخر من أيام سابقة») */
-const LATE_NAV = { to: '/late', label: 'أوردرات متأخرة', icon: AlarmClock } as const;
-/** production orders: one a day, made by the system after the pickup; the factory's account sees only this page */
-const MFG_NAV = { to: '/mfg', label: 'التصنيع', icon: Factory } as const;
-/** who did what: every opening of the app and what was done in it (admins and the «team» permission) */
-/** tickets on orders with a problem (a return to follow, a shipping problem …) */
-const TICKETS_NAV = { to: '/tickets', label: 'التذاكر', icon: LifeBuoy } as const;
-const ACTIVITY_NAV = { to: '/activity', label: 'سجل النشاط', icon: History } as const;
-/** looks forward (domain/planner.ts): what will run out, what to order, what if */
-const PLAN_NAV = { to: '/plan', label: 'التخطيط', icon: TrendingUp } as const;
-type NavItem = { to: string; label: string; icon: typeof TEAM_NAV.icon };
-/** an account that holds only the factory's permission (role «المصنع») */
-const factoryOnly = isFactoryOnly();
-const DELIVERIES_NAV = { to: '/deliveries', label: 'توريدات المصنع', icon: Truck } as const;
-const MENU: NavItem[] = factoryOnly ? [MFG_NAV, DELIVERIES_NAV] : serverEdition ? NAV.flatMap((n): NavItem[] => (n.to === '/files' ? [TEAM_NAV, n] : n.to === '/orders' ? [n, TICKETS_NAV] : n.to === '/' ? [n, ...(seesPlanner() ? [PLAN_NAV] : []), LATE_NAV] : n.to === '/operations' ? [n, MFG_NAV] : n.to === '/ledger' ? [n, ...(can('team') ? [ACTIVITY_NAV] : [])] : [n])) : [...NAV];
+];
 
 /** the factory (المصنع / MRP): its own menu, behind the switch at the top of the side menu */
 const FAC_MENU: NavItem[] = seesFactory() ? [...FAC_NAV] : [];
@@ -197,9 +198,10 @@ export default function Shell({ children }: { children: ReactNode }) {
             <button type="button" onClick={openPalette} className="flex h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3 text-sm text-muted transition hover:bg-lav" aria-label="بحث سريع (Ctrl+K)" title="بحث سريع (Ctrl+K)">
               <Search className="size-4" /><span className="hidden lg:inline">بحث</span><kbd className="hidden rounded border border-line px-1 font-mono text-[10px] lg:inline" dir="ltr">Ctrl K</kbd>
             </button>
+            {d && !factoryOnly && <QuickStock d={d} />}
             <Notifications key={String(inFactory)} factory={inFactory} />
           </div>
-          <CommandPalette items={ALL_MENU.map((n) => ({ to: n.to, label: n.to.startsWith('/factory') ? `المصنع › ${n.label}` : n.label }))} />
+          <CommandPalette items={[...ALL_MENU.map((n) => ({ to: n.to, label: n.to.startsWith('/factory') ? `المصنع › ${n.label}` : n.label })), ...(seesActivity() ? [{ to: '/ledger?tab=activity', label: 'السجل › سجل النشاط' }] : [])]} />
         </header>
         <main className="mx-auto max-w-[1320px] px-4 pt-6 pb-12 md:px-8 md:pb-14 print:max-w-none print:p-0">{children}</main>
       </div>

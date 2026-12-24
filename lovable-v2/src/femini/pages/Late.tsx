@@ -28,9 +28,9 @@ const daysLate = (d: Derived, o: Order) => dayDiff(d.pickupDate.get(o.pickupId) 
 /**
  * أوردرات متأخرة: open orders from a pickup before today, the oldest first (the same list as Today's «متأخر من أيام سابقة»
  * and the side menu's number). Each with its waybill, pickup day, days late, pieces, and what stock it is waiting for.
- * Customer names and phones are never stored, so they are not here.
+ * Customer names and phones are never stored, so they are not here. `embedded`: the «المتأخرة» tab of Today.
  */
-export default function Late() {
+export default function Late({ embedded = false }: { embedded?: boolean } = {}) {
   const { d, isLoading, error } = useDerived();
   const toast = useToast();
   const [f, setF] = useState<Filter>('all'); const [day, setDay] = useState(''); const [q, setQ] = useState(''); const dq = useDeferredValue(q);
@@ -69,13 +69,16 @@ export default function Late() {
     try { await navigator.clipboard.writeText(text); toast(`اتنسخ ${fmt(list.length)} أوردر (البوليصة، رقم الشحنة، البيك أب، المحافظة، القطع)`); }
     catch { toast('المتصفح ما سمحش بالنسخ', { tone: 'err' }); }
   };
+  const tools = <>
+    <Button onClick={copy} disabled={!list.length}><Copy className="size-4" /> نسخ البوالص</Button>
+    <Button onClick={() => window.print()} disabled={!list.length}><Printer className="size-4" /> طباعة</Button>
+  </>;
 
   return (
     <>
-      <PageHead title="أوردرات متأخرة" sub="أوردرات من أيام فاتت لسه ما اتشحنتش، الأقدم الأول.">
-        <Button onClick={copy} disabled={!list.length}><Copy className="size-4" /> نسخ البوالص</Button>
-        <Button onClick={() => window.print()} disabled={!list.length}><Printer className="size-4" /> طباعة</Button>
-      </PageHead>
+      {embedded
+        ? <div className="mb-4 flex flex-wrap items-center gap-2"><p className="text-sm text-muted">أوردرات من أيام فاتت لسه ما اتشحنتش، الأقدم الأول.</p><div className="ms-auto flex flex-wrap gap-2 print:hidden">{tools}</div></div>
+        : <PageHead title="أوردرات متأخرة" sub="أوردرات من أيام فاتت لسه ما اتشحنتش، الأقدم الأول.">{tools}</PageHead>}
       {!late.length ? <Card><Empty>مفيش أوردرات متأخرة. كل البيك أب اللي فات اتشحن.</Empty></Card> : <>
         <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4 print:hidden">
           <Kpi label="أوردرات متأخرة" value={fmt(late.length)} sub={`${fmt(pcs(late))} قطعة`} tone="crit" onClick={() => setF('all')} />

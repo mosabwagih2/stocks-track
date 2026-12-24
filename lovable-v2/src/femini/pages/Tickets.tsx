@@ -9,7 +9,7 @@ import { ApiError, fmtDateTime, opsApi, uploadTicketFile, type Ticket, type Tick
 
 const ageDays = (iso: string) => Math.floor((Date.now() - Date.parse(iso)) / 864e5);
 
-/** Server edition: the tickets page (also a tab of Orders, where old links and notifications still open them) */
+/** Server edition: the tickets page, the only place they open (old links to the tab of Orders come here: spa/main.tsx) */
 export default function TicketsPage() {
   return (
     <>
@@ -20,14 +20,18 @@ export default function TicketsPage() {
 }
 
 /** Server edition: tickets on orders (a return, a shipping problem, a lost or damaged piece …), followed until closed with an outcome. */
-export function TicketsPanel() {
+function TicketsPanel() {
   const [sp, setSp] = useSearchParams();
   const [status, setStatus] = useState<'open' | 'closed' | 'all'>('open');
   const [q, setQ] = useState(sp.get('q') ?? '');
   const { data, error, reload, set } = useServer<TicketsData>(`/api/tickets${status === 'all' ? '' : `?status=${status}`}`, 120000);
   const openId = Number(sp.get('id') ?? 0);
   const [creating, setCreating] = useState(sp.get('new') === '1');
-  const setOpen = (id: number) => { const p = new URLSearchParams(sp); if (id) p.set('id', String(id)); else p.delete('id'); setSp(p, { replace: true }); };
+  const setOpen = (id: number) => { const p = new URLSearchParams(sp); p.delete('new'); if (id) p.set('id', String(id)); else p.delete('id'); setSp(p, { replace: true }); };
+  // a link from the quick search while the page is already open
+  const askQ = sp.get('q'); const askNew = sp.get('new') === '1';
+  useEffect(() => { if (askQ) setQ(askQ); }, [askQ]);
+  useEffect(() => { if (askNew) setCreating(true); }, [askNew]);
   const list = useMemo(() => {
     const t = q.trim().toUpperCase();
     return (data?.list ?? []).filter((x) => !t || x.no.includes(t) || x.refs.some((r) => r.includes(t)) || x.title.toUpperCase().includes(t));
@@ -64,7 +68,7 @@ export function TicketsPanel() {
           </table>
         </TableWrap>
       )}
-      {creating && data && <NewTicket data={data} preset={sp.get('refs') ?? ''} onClose={() => setCreating(false)} onDone={(t) => { setCreating(false); replace(t); setOpen(t.id); }} />}
+      {creating && data && <NewTicket data={data} preset={sp.get('refs') ?? ''} onClose={() => { setCreating(false); if (askNew) setOpen(0); }} onDone={(t) => { setCreating(false); replace(t); setOpen(t.id); }} />}
       {current && data && <TicketSheet t={current} data={data} onClose={() => setOpen(0)} onChange={replace} reload={reload} />}
     </>
   );

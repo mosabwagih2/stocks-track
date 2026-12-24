@@ -5,17 +5,19 @@ import { useMemo, useState } from 'react';
 import { MarketWaiting } from '@/femini/components/Market';
 import { MarketShort } from '@/femini/components/MarketShort';
 import { WaitingApproval } from '@/femini/components/WaitingApproval';
+import { ShopWaiting } from '@/femini/components/ShopWaiting';
 import { InboxCard } from '@/femini/components/Inbox';
 import { useMarketData } from '@/femini/hooks/market';
 import { storeDaily } from '@/femini/domain/shop';
 import { marketDaily, marketDayFlow, MK_NAME, type Channel, type Recipe } from '@/femini/domain/market';
-import { useNavigate } from '@/femini/router';
+import { useNavigate, useSearchParams } from '@/femini/router';
+import Late from '@/femini/pages/Late';
 import { AlertTriangle, Info, Upload, ArrowDownToLine, Shuffle, ChevronRight, ChevronLeft, LockKeyhole, XCircle } from 'lucide-react';
 import { useAct, useDerived } from '@/femini/hooks/data';
 import { repo } from '@/femini/data';
 import { EventDetails } from '@/femini/components/EventDetails';
 import type { Move } from '@/femini/domain/types';
-import { Alert, Button, Card, Kpi, Pill, Sheet, TableWrap, th, td, Empty } from '@/femini/components/ui';
+import { Alert, Button, Card, Kpi, Pill, Sheet, TableWrap, Tabs, th, td, Empty } from '@/femini/components/ui';
 import { OrderPill, ErrorBox } from '@/femini/components/shared';
 import { FlowArea, Sparkline, StateDonut, StockArea, useDaily, useStockDaily, C } from '@/femini/components/charts';
 import { EventTable, docEvents } from '@/femini/components/MoveRows';
@@ -72,14 +74,29 @@ function FlowSheet({ d, w, orders, onClose, onOrder }: { d: Derived; w: FlowKey;
             <TableWrap><table className="text-sm"><thead><tr><th className={th}>الصنف</th><th className={th}>جاهز</th><th className={th}>{w === 'blocked' || w === 'older' ? 'ناقص' : 'مطلوب'}</th><th className={th}>أوردرات</th></tr></thead>
               <tbody>{byVariant.map(([s, e]) => <tr key={s}><td className={td}>{skuLabel(d.skuMap, s)}</td><td className={td + ' font-mono'}>{fmt(qty(d.snap.balances, s, 'READY'))}</td><td className={td}>{w === 'blocked' || w === 'older' ? <Pill tone="crit">{e.q}</Pill> : <span className="font-mono">{e.q}</span>}</td><td className={td + ' font-mono'}>{e.n}</td></tr>)}</tbody></table></TableWrap>
           )}
-          <Button onClick={() => { onClose(); nav(w === 'older' ? (serverEdition ? '/late' : '/orders?f=wait') : '/orders'); }}>{w === 'older' && serverEdition ? 'صفحة الأوردرات المتأخرة' : 'عرضها في صفحة الأوردرات'}</Button>
+          <Button onClick={() => { onClose(); nav(w === 'older' ? '/orders?f=wait' : '/orders'); }}>عرضها في صفحة الأوردرات</Button>
         </>
       )}
     </Sheet>
   );
 }
 
+/** Today, and beside it the late orders of earlier days (server edition), so going between the two never leaves the page. */
 export default function Today() {
+  const { d } = useDerived(); const [sp, setSp] = useSearchParams();
+  if (!serverEdition) return <Day />;
+  const late = sp.get('tab') === 'late'; const show = (t: 'day' | 'late') => setSp(new URLSearchParams(t === 'late' ? { tab: t } : {}), { replace: true });
+  return (
+    <>
+      <Tabs value={late ? 'late' : 'day'} onChange={show} className="mb-5 print:hidden" tabs={[['day', 'النهارده'], ['late', `المتأخرة${d ? ` (${fmt(d.late.length)})` : ''}`]]} />
+      {/* the day stays as it was left (the chosen date, an open list) while the late orders are looked at */}
+      <div hidden={late}><Day onLate={() => show('late')} /></div>
+      {late && <Late embedded />}
+    </>
+  );
+}
+
+function Day({ onLate }: { onLate?: () => void }) {
   const { d, isLoading, error } = useDerived();
   const act = useAct(); const [date, setDate] = useState(''); const [closing, setClosing] = useState(false); const [event, setEvent] = useState<Move[] | null>(null);
   const selected = date || d?.today || ''; const historical = !!d && selected !== d.today;  const nav = useNavigate();
@@ -180,12 +197,13 @@ export default function Today() {
       <div className="grid gap-4">
         {!historical && <InboxCard d={d} />}
         {!historical && <WaitingApproval d={d} />}
+        {!historical && <ShopWaiting d={d} />}
         {!historical && <MarketWaiting d={d} onOpen={() => nav('/market')} />}
         {!historical && <MarketShort d={d} />}
         <Card title="تدفق اليوم" hint="فيندور بيتخصم بالإسكان، وأمازون ونون لما الشيت يقول إن الأوردر خرج.">
           {/* always there, also on a new day with no pickup yet: what is still waiting from earlier days */}
           <div className={cn('grid gap-3', total ? 'mb-4 grid-cols-2 md:grid-cols-5' : 'mb-2 grid-cols-1 sm:grid-cols-2 md:grid-cols-5')}>
-            <Kpi label="متأخر من أيام سابقة" value={fmt(x.older.length)} sub={x.older.length ? `${fmt(x.pcs(x.older))} قطعة · من ${dmy(x.oldDay)}${x.olderBlk.length ? ` · ${x.olderBlk.length} متوقف` : ''}` : 'مفيش حاجة متأخرة'} tone={x.olderBlk.length ? 'crit' : x.older.length ? 'warn' : 'good'} onClick={x.older.length ? () => setFlow('older') : undefined}>{x.olderDays.length > 1 && <Sparkline data={x.olderDays.map((k) => x.olderBy[k])} labels={x.olderDays} color={C.scrap} />}</Kpi>
+            <Kpi label="متأخر من أيام سابقة" value={fmt(x.older.length)} sub={x.older.length ? `${fmt(x.pcs(x.older))} قطعة · من ${dmy(x.oldDay)}${x.olderBlk.length ? ` · ${x.olderBlk.length} متوقف` : ''}` : 'مفيش حاجة متأخرة'} tone={x.olderBlk.length ? 'crit' : x.older.length ? 'warn' : 'good'} onClick={x.older.length ? onLate ?? (() => setFlow('older')) : undefined}>{x.olderDays.length > 1 && <Sparkline data={x.olderDays.map((k) => x.olderBy[k])} labels={x.olderDays} color={C.scrap} />}</Kpi>
           {!total ? <div className="md:col-span-4"><Empty>لا يوجد بيك أب اليوم. ارفع ملف البيك أب.</Empty></div> : <>
                 <Kpi label="المطلوب (بيك أب)" value={fmt(total)} sub={`${fmt(x.pcs(x.orders))} قطعة`} onClick={() => setFlow('all')}><Sparkline data={daily.map((r) => r.req)} labels={daily.map((r) => r.day)} /></Kpi>
                 <Kpi label="تم الشحن (خرج فعلًا)" value={fmt(x.done.length)} sub={`${fmt(x.pcs(x.done))} قطعة · ${pct(x.done.length, total)}%`} tone="good" onClick={x.done.length ? () => setFlow('done') : undefined}><Sparkline data={daily.map((r) => r.ship)} labels={daily.map((r) => r.day)} color={C.ready} /></Kpi>

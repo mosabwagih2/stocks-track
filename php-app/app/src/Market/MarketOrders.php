@@ -196,7 +196,7 @@ final class MarketOrders
             $p = json_decode((string)$r['payload'], true) ?: [];
             return ($money ? ['total' => self::total($r['ch'], (array)($p['lines'] ?? []))] : []) + ['ch' => $r['ch'], 'order' => $r['order_id'], 'day' => $r['ordered_on'], 'status' => $r['status'],
                 'firstSeen' => $r['first_seen'], 'lastChange' => $r['last_change'], 'events' => count(json_decode((string)$r['events'], true) ?: []),
-                'lines' => array_map(static fn($item, $l) => ['item' => (string)$item, 'sku' => $l['sku'], 'qty' => $l['qty'], 'status' => $l['status']], array_keys($p['lines'] ?? []), $p['lines'] ?? [])];
+                'lines' => array_map(static fn($item, $l) => ['item' => (string)$item, 'sku' => $l['sku'], 'qty' => $l['qty'], 'status' => $l['status'], 'shipped' => (string)($l['raw']['shipment_timestamp'] ?? '')], array_keys($p['lines'] ?? []), $p['lines'] ?? [])];
         }, $rows);
     }
 
