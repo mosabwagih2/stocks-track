@@ -175,7 +175,7 @@ final class Pages
         $set = $this->settings($a);
         $p = new Planner($this->s, $set);
         $out = ['today' => $this->s->today, 'settings' => ['lead_days' => $set['lead'], 'cover_days' => $set['target'], 'growth_percent' => $set['growth'], 'model_growth_percent' => (object)$set['models'], 'factory_limit' => $set['cap'], 'count_open_production_orders' => !$set['skipOrders'],
-            'note' => 'اللي ما اتبعتش اتاخد من إعدادات السيستم. الصفحة بتحفظ «بيوصّل في كام يوم» و«تكفي كام يوم» على جهاز كل واحد، فلو الأرقام مختلفة عن الشاشة ابعت نفس الأيام اللي عليها.']];
+            'note' => 'اللي ما اتبعتش اتاخد من إعدادات السيستم. الصفحة بتحفظ «أيام التصنيع» و«تكفي كام يوم بعد الاستلام» على جهاز كل واحد، فلو الأرقام مختلفة عن الشاشة ابعت نفس الأيام اللي عليها.']];
         $b = $p->base;
         if ($b === null) {
             return $out + ['empty' => true, 'note' => 'لسه مفيش طلبات متسجلة يتحسب منها.'];

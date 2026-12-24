@@ -134,7 +134,7 @@ export default function Planner() {
         </Card>}
         <Card title="الحساب مبني على إيه؟" hint="غيّر أي رقم والصفحة كلها بتتحسب من جديد، ومفيش رصيد بيتغير" action={whatIf ? <Button size="sm" variant="ghost" onClick={() => { setEdit((e) => ({ lead: e.lead ?? s.lead, target: e.target ?? s.target })); setModel(''); setBoost(0); }}><RotateCcw className="size-3.5" /> ارجع للوضع العادي</Button> : undefined}>
           <div className="grid gap-6 lg:grid-cols-[2fr_3fr]">
-            <div><h3 className="mb-3 text-sm font-semibold">المصنع</h3><div className="grid grid-cols-2 items-start gap-4"><Field label="بيوصّل في كام يوم">{numIn('lead', 0, 30)}</Field><Field label="تكفي كام يوم بعدها">{numIn('target', 1, 30)}</Field></div>
+            <div><h3 className="mb-3 text-sm font-semibold">المصنع</h3><div className="grid grid-cols-2 items-start gap-4"><Field label="أيام التصنيع">{numIn('lead', 0, 30)}</Field><Field label="تكفي كام يوم بعد الاستلام">{numIn('target', 1, 30)}</Field></div>
               {orders > 0 && <label className="mt-4 flex w-fit cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={!skip} onChange={(e) => countOrders(e.target.checked)} className="size-4 accent-accent" /> احسب أوامر التصنيع المفتوحة ({piecesAr(orders)})</label>}</div>
             <div><h3 className="mb-3 text-sm font-semibold">لو حصل كذا؟</h3><div className="grid items-start gap-4 sm:grid-cols-3">
               <Field label={s.growth ? `الطلب كله ${s.growth > 0 ? 'يزيد' : 'يقل'} ${Math.abs(s.growth)}%` : 'الطلب كله زي ما هو'}><input type="range" min={-50} max={100} step={10} value={s.growth} onChange={(e) => set('growth', Number(e.target.value))} className="h-9 accent-accent" /></Field>
@@ -144,7 +144,7 @@ export default function Planner() {
             </div></div>
           </div>
           {whatIf && <Alert tone="info" className="mt-4">{now.wanted !== usual.total ? <>المطلوب في السيناريو ده <b>{fmt(now.wanted)}</b> بدل <b>{fmt(usual.total)}</b>، والناقص قبل التوريد <b>{fmt(missing)}</b> بدل <b>{fmt(total(usual.rows, 'missing'))}</b>.</> : 'السيناريو ده مش بيغيّر المطلوب.'}
-            {s.cap > 0 && now.wanted > now.total && <> المصنع هيصنع <b>{fmt(now.total)}</b> من <b>{fmt(now.wanted)}</b>، فالكمية هتكفي {now.lasts > 0 ? `${daysAr(now.lasts)} بس بعد التوصيل بدل ${daysAr(s.target)}` : 'لحد التوصيل بالكتير'}، موزعة على الأصناف كلها.</>}{s.cap > 0 && now.wanted <= now.total && ' حد المصنع كفاية للمطلوب كله.'}</Alert>}
+            {s.cap > 0 && now.wanted > now.total && <> المصنع هيصنع <b>{fmt(now.total)}</b> من <b>{fmt(now.wanted)}</b>، فالكمية هتكفي {now.lasts > 0 ? `${daysAr(now.lasts)} بس بعد الاستلام بدل ${daysAr(s.target)}` : 'لحد الاستلام بالكتير'}، موزعة على الأصناف كلها.</>}{s.cap > 0 && now.wanted <= now.total && ' حد المصنع كفاية للمطلوب كله.'}</Alert>}
         </Card>
         <div ref={tabs} className="scroll-mt-20"><Tabs value={tab} onChange={setTab} className="mb-0" tabs={[['order', `اطلب (${fmt(buy.length)})`], ...(skipped && !chase.length ? [] : [['chase', `استعجل المصنع (${fmt(chase.length)})`] as [Tab, string]]), ['over', `زيادة (${fmt(over.length)})`], ['shift', `إيه اللي اتغير${real.length ? ` (${fmt(real.length)})` : ''}`], ['compare', 'مقارنة بالقاعدة'], ['trust', 'الدقة وطريقة الحساب']]} /></div>
         {tab === 'order' && <Card title="اطلب من المصنع النهارده" hint="دوس على أي صنف تشوف الحسبة خطوة بخطوة">
