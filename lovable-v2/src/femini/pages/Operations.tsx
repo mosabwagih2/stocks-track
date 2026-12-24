@@ -9,7 +9,7 @@ import { VariantPicker } from '@/femini/components/VariantPicker';
 import { FileDrop } from '@/femini/components/FileDrop';
 import { Spinner } from '@/femini/components/Spinner';
 import { LOCS, LOC_AR, TYPE_AR, sortColors } from '@/femini/domain/constants';
-import { qty } from '@/femini/domain/ledger';
+import { docPieces, qty } from '@/femini/domain/ledger';
 import { findByCode, skuLabel } from '@/femini/domain/orders';
 import { addDays, dmy } from '@/femini/domain/dates';
 import { buildOp, effects, GROUP_AR, MAY_GO_NEGATIVE, OPS, returnLines, type OpGroup, type OpHdr, type OpLine, type OpType, type ReturnExtra, type ReturnExtras, type ReturnMark, type ReturnMarks } from '@/femini/domain/ops';
@@ -29,7 +29,7 @@ import { ApiError, opsApi, type Ticket } from '@/femini/data/cpanel/ops';
 import { returnTicket } from '@/femini/domain/returnTicket';
 import { actor } from '@/femini/data/repo';
 import type { Derived } from '@/femini/hooks/data';
-import type { Doc, Loc, OpDraft, ReturnReview } from '@/femini/domain/types';
+import type { Doc, Loc, Move, OpDraft, ReturnReview } from '@/femini/domain/types';
 import { approvesReturns, canSwap, confirmsShopSupply, swapNeedsApproval, swapSide } from '@/femini/access';
 import { useQueryClient } from '@tanstack/react-query';
 import { actInbox, inboxFile, INBOX_KEY, type InboxItem } from '@/femini/data/cpanel/inbox';
@@ -696,6 +696,7 @@ function ReceiveActions({ d, doc }: { d: Derived; doc: Doc }) {
 function Docs({ d, onOpen }: { d: Derived; onOpen: (no: string) => void }) {
   const [t, setT] = useState('all'); const [q, setQ] = useState('');
   const types = [...new Set(d.snap.docs.map((x) => x.type))];
+  const movesOf = useMemo(() => { const m = new Map<string, Move[]>(); for (const x of d.snap.moves) (m.get(x.doc) ?? m.set(x.doc, []).get(x.doc)!).push(x); return m; }, [d.snap.moves]);
   const docs = [...d.snap.docs].reverse().filter((x) => (t === 'all' || x.type === t) && (!q || `${x.no} ${x.by} ${x.hdr.shop ?? ''} ${x.hdr.ref ?? ''} ${(x.hdr.refs as string[] | undefined)?.join(' ') ?? ''}`.toLowerCase().includes(q.toLowerCase())));
   return (
     <div className="grid gap-3">
@@ -708,7 +709,7 @@ function Docs({ d, onOpen }: { d: Derived; onOpen: (no: string) => void }) {
           <tbody>{docs.map((x) => { const I = ICON[x.type] ?? FileText; return (
             <tr key={x.no} className="cursor-pointer hover:bg-lav" onClick={() => onOpen(x.no)}>
               <td className={td + ' font-mono font-semibold'}>{x.no}</td><td className={td}><span className="inline-flex items-center gap-1.5"><I className="size-4 text-muted" />{TYPE_AR[x.type] ?? x.type}</span></td>
-              <td className={td}>{dmy(x.date)}</td><td className={td}>{x.by}</td><td className={td + ' font-mono'}>{fmt(Number(x.hdr.pieces ?? x.lines.reduce((a, l) => a + l.qty, 0)))}</td>
+              <td className={td}>{dmy(x.date)}</td><td className={td}>{x.by}</td><td className={td + ' font-mono'}>{fmt(docPieces(x, movesOf.get(x.no) ?? []))}</td>
               <td className={td}>{x.status !== 'done' ? <Pill>معكوس</Pill> : x.type === 'SHP' && !x.hdr.delivered ? <Pill tone="warn">مستني التسليم</Pill> : <Pill tone="good">مؤكد</Pill>}</td></tr>); })}</tbody></table></TableWrap>)}
     </div>
   );

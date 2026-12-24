@@ -1,4 +1,4 @@
-import type { Balances, Loc, Move, AnyLoc } from './types';
+import type { Balances, Doc, Loc, Move, AnyLoc } from './types';
 import { LOCS } from './constants';
 
 const INTERNAL = new Set<string>(LOCS);
@@ -17,6 +17,25 @@ export const totalOwned = (b: Balances, sku: string): number => LOCS.reduce((a, 
 export const locTotal = (b: Balances, loc: Loc): number => { let t = 0; for (const k in b) t += b[k][loc] ?? 0; return t; };
 
 export type { AnyLoc };
+
+/**
+ * How many pieces these moves of one operation are. A size swap (SWP) writes each piece twice, the old size out of «ready»
+ * and the new one in, so it counts one side only; the side that is there, when a search shows just one of the two.
+ */
+export function movesPieces(type: string, moves: { qty: number; from?: string; to?: string }[]): number {
+  const sum = (ms: typeof moves) => ms.reduce((a, m) => a + m.qty, 0);
+  if (type !== 'SWP') return sum(moves);
+  return Math.max(sum(moves.filter((m) => m.from === 'READY')), sum(moves.filter((m) => m.to === 'READY'))) || sum(moves) / 2;
+}
+/**
+ * The pieces of a recorded operation, given its ledger moves. A swap is always counted from what it moved: the number kept on
+ * the swaps recorded before 2026-12-24 is double (both sides), and a confirmed document is never edited.
+ */
+export function docPieces(doc: Pick<Doc, 'type' | 'hdr' | 'lines'>, moves: Pick<Move, 'qty' | 'from' | 'to'>[]): number {
+  if (doc.type === 'SWP') return movesPieces('SWP', moves.length ? moves : (doc.hdr.moves as Move[] | undefined) ?? doc.lines);
+  // a count's lines hold no quantity: what it moved is the better number
+  return Number(doc.hdr.pieces ?? movesPieces(doc.type, moves.length ? moves : doc.lines));
+}
 
 /**
  * No stock place may go below zero. For a batch of new moves: every internal place the batch takes pieces OUT of (its net

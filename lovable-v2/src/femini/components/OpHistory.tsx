@@ -3,6 +3,7 @@ import { dmy } from '@/femini/domain/dates';
 import { ChevronDown, History } from 'lucide-react';
 import type { Derived } from '@/femini/hooks/data';
 import type { Doc } from '@/femini/domain/types';
+import { docPieces } from '@/femini/domain/ledger';
 import { TONE } from './tones';
 import { Button, Empty } from './ui';
 import { cn, fmt } from '@/femini/cn';
@@ -20,7 +21,7 @@ export function OpHistory({ d, type, label, onOpen }: { d: Derived; type: string
   const [open, setOpen] = useState(remembered);
   const [n, setN] = useState(STEP);
   const all = d.snap.docs.filter((x) => x.type === type).reverse();
-  const pieces = (x: Doc) => { const m = d.snap.moves.filter((r) => r.doc === x.no); return Number(x.hdr.pieces ?? (m.length ? m.reduce((a, r) => a + r.qty, 0) / (type === 'SWP' ? 2 : 1) : x.lines.reduce((a, l) => a + l.qty, 0))); };
+  const pieces = (x: Doc) => docPieces(x, d.snap.moves.filter((r) => r.doc === x.no));
   const toggle = () => { setOpen((v) => { remember(!v); return !v; }); };
   return (
     <section className="rounded-2xl border border-line bg-surface shadow-card">

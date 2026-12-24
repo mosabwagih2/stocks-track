@@ -527,7 +527,8 @@ final class Pages
         $st = self::pick($a, 'status', ['draft', 'done', 'reversed']);
         $pcs = [];
         foreach ($this->s->raw['moves'] as $m) {
-            $pcs[$m['doc']] = ($pcs[$m['doc']] ?? 0) + $m['q'];
+            // a size swap writes each piece twice (the old size out, the new one in): only what came in is counted
+            $pcs[$m['doc']] = ($pcs[$m['doc']] ?? 0) + ($m['type'] === 'SWP' && $m['to'] !== 'READY' ? 0 : $m['q']);
         }
         $rows = array_filter($this->s->raw['docs'] ?? [], static fn($d) => ($d['date'] ?? '') >= $from && ($d['date'] ?? '') <= $to && ($type === '' || $d['type'] === $type) && ($st === '' || ($d['status'] ?? '') === $st));
         $rows = array_reverse($rows);

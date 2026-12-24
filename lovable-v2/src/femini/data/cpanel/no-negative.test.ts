@@ -109,8 +109,9 @@ describe('the size swap: one side asks, the other approves', () => {
     await expect(a.r.reviewSwap({ id, ok: true, side: 'mgr' })).rejects.toThrow();   // the admin is the manager's side too
     const w = next(m, WH); await w.r.snapshot();
     const res = await w.r.reviewSwap({ id, ok: true, side: 'wh' });
-    expect(res?.pieces).toBe(4);
+    expect(res?.pieces).toBe(2);   // two pieces changed size, not four
     const s = await w.r.snapshot();
+    expect(s.docs.find((x) => x.no === res!.doc)!.hdr.pieces).toBe(2);
     expect(s.balances[skus[0]].READY).toBe(18); expect(s.balances[skus[1]].READY).toBe(22);
     const doc = s.docs.find((x) => x.no === res!.doc)!;
     expect(doc.hdr).toMatchObject({ requestedBy: 'Abdallah', approvedBy: 'Ali', fromDraft: id });
@@ -125,7 +126,7 @@ describe('the size swap: one side asks, the other approves', () => {
     const c = next(w, SUP); await c.r.snapshot();   // «count» is the warehouse side too
     await expect(c.r.reviewSwap({ id, ok: true, side: 'wh' })).rejects.toThrow();
     const m = next(w, MGR); await m.r.snapshot();
-    expect((await m.r.reviewSwap({ id, ok: true, side: 'mgr' }))?.pieces).toBe(4);
+    expect((await m.r.reviewSwap({ id, ok: true, side: 'mgr' }))?.pieces).toBe(2);
     expect(await ready(m.r, skus[1])).toBe(22);
   });
   it('sent back with a reason, then sent again and approved; it can be approved once only', async () => {
@@ -138,7 +139,7 @@ describe('the size swap: one side asks, the other approves', () => {
     expect((s.drafts ?? []).find((x) => x.id === id)?.hdr.review).toMatchObject({ state: 'rejected', side: 'mgr' });
     await m2.r.submitSwap({ id, date: T, hdr: {}, lines: [{ ...lines[0], q: 1 }], side: 'mgr' });
     const w2 = next(m2, WH); await w2.r.snapshot();
-    expect((await w2.r.reviewSwap({ id, ok: true, side: 'wh' }))?.pieces).toBe(2);
+    expect((await w2.r.reviewSwap({ id, ok: true, side: 'wh' }))?.pieces).toBe(1);
     await expect(w2.r.reviewSwap({ id, ok: true, side: 'wh' })).rejects.toThrow();
     expect(await ready(w2.r, skus[0])).toBe(19);
   });
@@ -151,7 +152,7 @@ describe('the size swap: one side asks, the other approves', () => {
     const a = await m.r.submitSwap({ date: T, hdr: {}, lines: [{ sku: skus[0], q: 15, to: skus[1] }], side: 'mgr' });
     const b = await m.r.submitSwap({ date: T, hdr: {}, lines: [{ sku: skus[0], q: 15, to: skus[2] }], side: 'mgr' });
     const w = next(m, WH); await w.r.snapshot();
-    expect((await w.r.reviewSwap({ id: a, ok: true, side: 'wh' }))?.pieces).toBe(30);
+    expect((await w.r.reviewSwap({ id: a, ok: true, side: 'wh' }))?.pieces).toBe(15);
     await expect(w.r.reviewSwap({ id: b, ok: true, side: 'wh' })).rejects.toThrow();
     expect(await ready(w.r, skus[0])).toBe(5);
   });

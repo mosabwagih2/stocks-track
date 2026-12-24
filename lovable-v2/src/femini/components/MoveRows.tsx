@@ -1,6 +1,7 @@
 import { LOC_AR, TYPE_AR } from '@/femini/domain/constants';
 import { skuLabel } from '@/femini/domain/orders';
 import { timeCairo, dmy } from '@/femini/domain/dates';
+import { movesPieces } from '@/femini/domain/ledger';
 import { cn, fmt } from '@/femini/cn';
 import { TableWrap, th, td } from './ui';
 import { TONE } from './tones';
@@ -20,7 +21,7 @@ export function docEvents(moves: Move[]): DocEvent[] {
     const pair = new Map<string, number>(); for (const m of ms) pair.set(`${m.from}|${m.to}`, (pair.get(`${m.from}|${m.to}`) ?? 0) + m.qty);
     const [from, to] = [...pair].sort((a, b) => b[1] - a[1])[0][0].split('|');
     const ts = ms.reduce((a, m) => (m.ts < a ? m.ts : a), ms[0].ts);
-    return { doc: ms[0].doc, type: ms[0].type, by: ms[0].by, pieces: ms.reduce((a, m) => a + m.qty, 0), ts, date: ms[0].date, from, to, moves: ms };
+    return { doc: ms[0].doc, type: ms[0].type, by: ms[0].by, pieces: movesPieces(ms[0].type, ms), ts, date: ms[0].date, from, to, moves: ms };
   }).sort((a, b) => (a.ts < b.ts ? 1 : -1));
 }
 

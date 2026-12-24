@@ -1,5 +1,6 @@
-import type { Doc, Move, Order, Snapshot } from './types';
+import type { Doc, Order, Snapshot } from './types';
 import { TYPE_AR } from './constants';
+import { docPieces, movesPieces } from './ledger';
 import { cairoDay } from './dates';
 
 /**
@@ -37,9 +38,7 @@ export function flowText(moves: { from: string; to: string; qty: number }[]): st
 export function docLog(s: Snap, doc: Doc): LogEntry[] {
   const out: LogEntry[] = []; const rev = `${doc.no} (عكس)`; const kind = TYPE_AR[doc.type] ?? doc.type;
   const moves = s.moves.filter((m) => m.doc === doc.no); const back = s.moves.filter((m) => m.doc === rev);
-  const sum = (ms: Move[]) => ms.reduce((a, m) => a + m.qty, 0) / (doc.type === 'SWP' ? 2 : 1);
-  // a count's lines hold no quantity: what it moved is the better number
-  const pieces = Number(doc.hdr.pieces ?? (moves.length ? sum(moves) : doc.lines.reduce((a, l) => a + l.qty, 0)));
+  const pieces = docPieces(doc, moves);
   // its own time; else its first move's, when that is on the same day (a restore can stamp moves later)
   const first = [...moves].sort((a, b) => a.ts.localeCompare(b.ts))[0];
   const at = String(doc.hdr.at ?? (first && cairoDay(first.ts) === doc.date ? first.ts : doc.date));
@@ -76,7 +75,7 @@ export function docLog(s: Snap, doc: Doc): LogEntry[] {
 
   if (back.length || doc.status === 'reversed') {
     const at = [...back].sort((a, b) => a.ts.localeCompare(b.ts))[0];
-    out.push({ at: at?.ts ?? '', by: at?.by ?? '', kind: 'reverse', label: 'اتعكست', detail: flowText(back), qty: back.length ? sum(back) : undefined });
+    out.push({ at: at?.ts ?? '', by: at?.by ?? '', kind: 'reverse', label: 'اتعكست', detail: flowText(back), qty: back.length ? movesPieces(doc.type, back) : undefined });
   }
   // time order; entries with no time keep their place at the end
   return out.map((e, i) => ({ e, i })).sort((a, b) => (a.e.at && b.e.at ? a.e.at.localeCompare(b.e.at) : a.e.at ? -1 : b.e.at ? 1 : 0) || a.i - b.i).map((x) => x.e);

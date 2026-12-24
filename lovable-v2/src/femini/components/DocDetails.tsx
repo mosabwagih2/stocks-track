@@ -3,6 +3,7 @@ import { dmy } from '@/femini/domain/dates';
 import { ArrowLeft } from 'lucide-react';
 import type { Derived } from '@/femini/hooks/data';
 import type { Doc } from '@/femini/domain/types';
+import { movesPieces } from '@/femini/domain/ledger';
 import { LOC_AR, TYPE_AR, channelName } from '@/femini/domain/constants';
 import { DocLog } from './DocLog';
 import { flowText } from '@/femini/domain/docLog';
@@ -66,7 +67,7 @@ function Grid({ m, sizes }: { m: { cells: Map<string, number>; colors: Set<strin
 
 export function DocDetails({ d, doc, onClose, onOpen, actions }: { d: Derived; doc: Doc; onClose: () => void; onOpen: (no: string) => void; actions?: ReactNode }) {
   const pieces = useMemo(() => piecesOf(d, doc), [d, doc]);
-  const total = pieces.reduce((a, p) => a + p.qty, 0) / (doc.type === 'SWP' ? 2 : 1);
+  const total = movesPieces(doc.type, pieces);
   // the flow: how many pieces went from where to where
   const flows = useMemo(() => {
     const m = new Map<string, number>(); for (const p of pieces) m.set(`${p.from}>${p.to}`, (m.get(`${p.from}>${p.to}`) ?? 0) + p.qty);
@@ -74,16 +75,17 @@ export function DocDetails({ d, doc, onClose, onOpen, actions }: { d: Derived; d
   }, [pieces]);
   // the pieces by model, then colour · size
   const models = useMemo(() => {
-    const by = new Map<string, { code: string; total: number; items: Map<string, number>; cells: Map<string, number>; colors: Set<string>; sizes: Set<string> }>();
+    const by = new Map<string, { code: string; total: number; rows: Piece[]; items: Map<string, number>; cells: Map<string, number>; colors: Set<string>; sizes: Set<string> }>();
     for (const p of pieces) {
       const k = d.skuMap.get(p.sku); const code = k?.model ?? p.sku;
-      const g = by.get(code) ?? { code, total: 0, items: new Map(), cells: new Map(), colors: new Set<string>(), sizes: new Set<string>() };
+      const g = by.get(code) ?? { code, total: 0, rows: [] as Piece[], items: new Map(), cells: new Map(), colors: new Set<string>(), sizes: new Set<string>() };
       if (k) { g.colors.add(k.color); g.sizes.add(k.size); g.cells.set(`${k.color}|${k.size}`, (g.cells.get(`${k.color}|${k.size}`) ?? 0) + p.qty); }
       const label = (k ? `${k.color} · ${k.size}` : p.sku) + (flows.length > 1 && p.to ? ` → ${loc(p.to)}` : '');
-      g.total += p.qty; g.items.set(label, (g.items.get(label) ?? 0) + p.qty); by.set(code, g);
+      g.rows.push(p); g.items.set(label, (g.items.get(label) ?? 0) + p.qty); by.set(code, g);
     }
+    for (const g of by.values()) g.total = movesPieces(doc.type, g.rows);
     return [...by.values()].sort((a, b) => b.total - a.total);
-  }, [pieces, d.skuMap, flows.length]);
+  }, [pieces, doc.type, d.skuMap, flows.length]);
   const reversed = doc.status === 'reversed';
   return (
     <Sheet onClose={onClose} wide title={<span className="flex flex-wrap items-center gap-2">{TYPE_AR[doc.type] ?? doc.type}<span className="num text-base font-normal text-muted">{doc.no}</span>{reversed ? <Pill>معكوسة</Pill> : <Pill tone="good">مؤكدة</Pill>}</span>}>

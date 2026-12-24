@@ -153,6 +153,16 @@ $poor = $say(new Pages($state, ['money' => false, 'admin' => false, 'manager' =>
 $poor = (string)preg_replace('/factory\{.*$/su', '', $poor);
 ok('no price or value without «money»', !preg_match('/"(supplyPrice|value|readyValue|atSupplyPrice|sales|total)":(?!\{|\d+,"shown")/', $poor, $hit), $hit ?? null);
 
+$mv = static fn(int $id, string $sku, int $q, string $from, string $to, string $type, string $doc) => (object)['id' => $id, 't' => '2026-12-15T10:00:00Z', 'date' => '2026-12-15', 'sku' => $sku, 'q' => $q, 'from' => $from, 'to' => $to, 'type' => $type, 'doc' => $doc, 'by' => 'x', 'note' => ''];
+$dc = static fn(string $id, string $type) => (object)['id' => $id, 'no' => $id, 'type' => $type, 'status' => 'done', 'date' => '2026-12-15', 'by' => 'x', 'hdr' => (object)['pieces' => 34], 'lines' => []];
+$swapDay = new Pages(new State(['orders' => [], 'pickups' => [], 'docs' => [$dc('SWP-0001', 'SWP'), $dc('CNT-0001', 'CNT')], 'moves' => [
+    $mv(1, 'BR1-BLK-M', 17, 'READY', 'EXT_ADJ', 'SWP', 'SWP-0001'), $mv(2, 'BR1-BLK-L', 17, 'EXT_ADJ', 'READY', 'SWP', 'SWP-0001'),
+    $mv(3, 'BR1-BLK-M', 3, 'EXT_ADJ', 'READY', 'CNT', 'CNT-0001'), $mv(4, 'BR1-BLK-L', 2, 'READY', 'EXT_ADJ', 'CNT', 'CNT-0001')]], '2026-12-23'), ['money' => false, 'admin' => false, 'manager' => false, 'retok' => false, 'swap' => false, 'negdetail' => false, 'name' => 'x']);
+$pcsOf = json_decode((string)json_encode($swapDay->documents(['from' => '2026-12-15', 'to' => '2026-12-15'])), true);
+$pcsOf = array_column($pcsOf['documents']['items'], 'pieces', 'number');
+ksort($pcsOf);
+ok('a size swap counts each piece once, a count both ways', $pcsOf === ['CNT-0001' => 5, 'SWP-0001' => 17], $pcsOf);
+
 ok('halves round up, also below zero', [Js::round(2.5), Js::round(-2.5), Js::round(-0.4)] === [3, -2, 0]);
 ok('item codes sort as in the browser', Js::cmp('BR2-BLK-L', 'BR12-BLK-L', true) < 0 && Js::cmp('BR2-BLK-L', 'BR12-BLK-L') > 0 && Js::cmp('BR2-BLK-2XL', 'BR2-BLK-L') < 0);
 ok('a day is the Cairo day, summer time included', [Js::cairoDay(strtotime('2026-10-28T21:30:00Z') * 1000), Js::cairoDay(strtotime('2026-11-05T21:30:00Z') * 1000)] === ['2026-10-29', '2026-11-05']);

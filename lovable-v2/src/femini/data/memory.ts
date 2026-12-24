@@ -2,7 +2,7 @@ import seed from './seed.json';
 import { usedPickupSheet } from '@/femini/domain/sheetNames';
 import { actor, type Repo, type ShipResult } from './repo';
 import type { OpDraft, ReturnReview, CancelInfo, Doc, Loc, Model, Move, Order, Pickup, Snapshot, Sku, Supply, SupplyEntry } from '@/femini/domain/types';
-import { balancesFromMoves, qty, shortfalls, totalOwned } from '@/femini/domain/ledger';
+import { balancesFromMoves, movesPieces, qty, shortfalls, totalOwned } from '@/femini/domain/ledger';
 import { consumption } from '@/femini/domain/supplies';
 import { findByCode, skuLabel } from '@/femini/domain/orders';
 import { itemMapper } from '@/femini/domain/pickup';
@@ -449,7 +449,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const no = docNo(type); let attachment: string | null = null;
       if (photo) { attachment = `documents/${no}.jpg`; await keepShrunk(attachment, photo); await original(no, 'photo', photo); }
       post(r.moves.map((m) => ({ date, sku: m.sku, qty: m.qty, from: m.from, to: m.to, type, doc: no, by: actor(), note: m.note })));
-      const pieces = r.moves.reduce((a, m) => a + m.qty, 0);
+      const pieces = movesPieces(type, r.moves);
       const { hasPhoto: _p, snap: _s, ...keep } = h as typeof h & { snap?: unknown };
       if (type === 'SHP') { const shop = (h.shop ?? '').trim(); keep.shop = shop; S.shops = S.shops ?? []; if (shop && !S.shops.includes(shop)) S.shops.push(shop); (keep as Record<string, unknown>).delivered = false; (keep as Record<string, unknown>).at = new Date().toISOString(); }
       if (type === 'SRT') { const shop = (h.shop ?? '').trim(); keep.shop = shop; S.shops = S.shops ?? []; if (shop && !S.shops.includes(shop)) S.shops.push(shop); (keep as Record<string, unknown>).at = new Date().toISOString(); }
