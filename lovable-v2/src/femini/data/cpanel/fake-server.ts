@@ -261,6 +261,7 @@ function checkDoc(doc: Row, existing: Row | null, x: { need: (p: string) => void
   for (const e of (doc.log ?? []) as Row[]) if (!oldLog.has(encode(e))) x.actorField(e.by, null);
   const status = String(doc.status ?? ''); const isAdmin = x.user.role === 'admin' || x.user.role === 'manager';   // Permissions::isManager
   const allowed = isAdmin || (existing?.status === 'done' && x.can(perm)) ? ['draft', 'done', 'reversed'] : ['draft', 'done'];
+  if (type === 'SHP' && status === 'reversed' && existing?.status === 'reversed') allowed.push('reversed');   // a supply that never arrived still takes a note
   if (!allowed.includes(status)) throw new HttpError(422, 'bad_doc', 'حالة المستند غير مسموحة.');
   // Rules::checkDoc: a receipt only answers a delivery the factory sent
   if (!existing && type === 'RCV' && String(doc.status ?? '') === 'done' && !x.hasDelivery(String(doc.hdr?.delivery ?? ''))) throw new HttpError(422, 'no_delivery', 'الاستلام لازم يكون على توريد المصنع بعته.');

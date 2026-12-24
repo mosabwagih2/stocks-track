@@ -137,7 +137,7 @@ describe('server edition', () => {
     expect(await w.receiveShopSupply({ doc: c.doc, kind: 'none', note: 'العربية رجعت' })).toEqual({ status: 'none', pieces: 0 }); await check(s2, w);
     expect(await ready()).toEqual([p6! + 4, p7! + 4, p8! - 2]);
     for (const x of [a, b, c]) await expect(w.receiveShopSupply({ doc: x.doc, kind: 'full' })).rejects.toThrow(/متأكد قبل كده/);
-    await w.noteShopSupply(a.doc, 'فين الباقي؟'); await check(s2, w);
+    await w.noteShopSupply(a.doc, 'فين الباقي؟'); await check(s2, w); await w.noteShopSupply(c.doc, 'هبعته بكرة'); await check(s2, w);
     const docs = (await createMemoryRepo(createServerBackend(s2.bootNow(), s2.transport)).snapshot()).docs; const at = (no: string) => docs.find((x) => x.no === no)!;
     expect([a, b, c].map((x) => supplyState(at(x.doc)))).toEqual(['partial', 'full', 'none']);
     expect(at(a.doc).lines.map((l) => l.qty)).toEqual([3, 2]);   // what was sent is kept

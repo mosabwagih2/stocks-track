@@ -151,6 +151,9 @@ final class Rules
             }
         }
         $allowed = (Permissions::isManager($this->user) || (($existing['status'] ?? '') === 'done' && Permissions::can($this->user, $perm))) ? ['draft', 'done', 'reversed'] : ['draft', 'done'];   // 'reversed' only exists in imported legacy data
+        if ($type === 'SHP' && $status === 'reversed' && ($existing['status'] ?? '') === 'reversed') {
+            $allowed[] = 'reversed';   // a supply that never arrived stays reversed, and still takes a note (checkShopNotes)
+        }
         if (!in_array($status, $allowed, true)) {
             throw new HttpError(422, 'bad_doc', 'حالة المستند غير مسموحة.');
         }
