@@ -1126,9 +1126,21 @@ final class Pages
     /** orders whose return came back short, and what was decided about the missing pieces */
     public function lost(array $a): array
     {
-        $byRef = array_column($this->s->orders, null, 'ref');
+        // the archived orders too: a return can be of an order whose pickup was archived
+        $byRef = [];
+        foreach ($this->s->raw['archPk'] ?? [] as $x) {
+            foreach ($x['orders'] ?? [] as $o) {
+                $byRef[(string)$o['ref']] = State::order($o);
+            }
+        }
+        $byRef = array_column($this->s->orders, null, 'ref') + $byRef;
         $clean = static fn($r) => (string)preg_replace('/^man:/', '', (string)$r);
-        $out = $covered = [];
+        $out = $covered = $lost = $rest = [];
+        foreach ($this->s->raw['moves'] as $m) {
+            if ($m['to'] === 'LOST') {
+                $lost[$m['doc']][$m['sku']] = ($lost[$m['doc']][$m['sku']] ?? 0) + $m['q'];
+            }
+        }
         foreach ($this->s->raw['docs'] ?? [] as $d) {
             if ($d['type'] !== 'RTN' || $d['status'] !== 'done') {
                 continue;
@@ -1145,7 +1157,43 @@ final class Pages
                     $out[] = ['order' => $ref, 'waybill' => (string)(!empty($p['wb']) && $p['wb'] !== $ref ? $p['wb'] : ($byRef[$ref]['waybill'] ?? ''))] + $base + ['items' => $items];
                     $covered[$d['no']] = ($covered[$d['no']] ?? 0) + $n;
                 }
+                continue;
             }
+            // a return of this app keeps, for each order, how many pieces of an item are missing (domain/lost.ts)
+            $marked = array_filter((array)($d['hdr']['marks'] ?? []), static fn($m) => (bool)array_filter((array)$m, static fn($x) => ($x['l'] ?? 0) > 0 && empty($x['as'])));
+            if (!$marked || empty($lost[$d['no']])) {
+                continue;
+            }
+            $pool = $lost[$d['no']];
+            foreach ($marked as $key => $m) {
+                $ref = $clean($key);
+                $items = array_map(static fn($s) => ['sku' => $s, 'missing' => false], $byRef[$ref]['lines'] ?? []);
+                $n = 0;
+                foreach ($m as $sku => $x) {
+                    $sku = (string)$sku;
+                    $left = empty($x['as']) ? min(max(0, (int)($x['l'] ?? 0)), $pool[$sku] ?? 0) : 0;
+                    if (!$left) {
+                        continue;
+                    }
+                    $pool[$sku] -= $left;
+                    $n += $left;
+                    foreach ($items as &$i) {
+                        if ($left > 0 && $i['sku'] === $sku && !$i['missing']) {
+                            $i['missing'] = true;
+                            $left--;
+                        }
+                    }
+                    unset($i);
+                    for (; $left > 0; $left--) {
+                        $items[] = ['sku' => $sku, 'missing' => true];
+                    }
+                }
+                if ($n) {
+                    $out[] = ['order' => $ref, 'waybill' => $byRef[$ref]['waybill'] ?? ''] + $base + ['items' => $items];
+                    $covered[$d['no']] = ($covered[$d['no']] ?? 0) + $n;
+                }
+            }
+            $rest[$d['no']] = $pool;
         }
         [$from, $to] = [$this->day($a, 'from', ''), $this->day($a, 'to', '9999-12-31')];
         $extra = $settled = [];
@@ -1170,8 +1218,14 @@ final class Pages
                     break;
                 }
                 $ref = preg_match('/·\s*(\S+)\s*$/u', (string)$m['note'], $x) ? $x[1] : '';
-                $q = min($m['q'], $left);
+                $q = min($m['q'], $left, isset($rest[$doc]) ? ($rest[$doc][$m['sku']] ?? 0) : $left);
+                if (!$q) {
+                    continue;
+                }
                 $left -= $q;
+                if (isset($rest[$doc])) {
+                    $rest[$doc][$m['sku']] -= $q;
+                }
                 $out[] = ['order' => isset($byRef[$ref]) ? $ref : '', 'waybill' => $byRef[$ref]['waybill'] ?? '', 'document' => (string)$doc, 'day' => $m['date'], 'by' => (string)$m['by'], 'items' => array_fill(0, $q, ['sku' => $m['sku'], 'missing' => true])];
             }
         }

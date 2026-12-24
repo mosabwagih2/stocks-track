@@ -45,6 +45,14 @@ describe('mfgProgress', () => {
     expect(p.got[o2.id]['A-1']).toBe(5);
     expect(p.owed).toEqual({});
   });
+  it.each([
+    ['winter (+2), 00:30', '2026-12-23T22:30:00Z', '2026-12-24'], ['winter, 23:30', '2026-12-23T21:30:00Z', '2026-12-23'],
+    ['summer (+3), 00:30', '2026-07-14T21:30:00Z', '2026-07-15'], ['summer, 23:30', '2026-07-14T20:30:00Z', '2026-07-14'],
+    ['the night summer time starts', '2026-04-23T22:30:00Z', '2026-04-24'], ['the night it ends, the hour that comes twice', '2026-10-29T21:30:00Z', '2026-10-29'], ['and after it', '2026-10-29T22:30:00Z', '2026-10-30'],
+  ])('the closing day is the day in Cairo: %s', (_, at, day) => {
+    const o = order('2026-04-01', [['A-1', 10]], 'closed', at); const next = new Date(Date.parse(day + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10);
+    expect(mfgProgress([o], receiptsByDay([rcv('A-1', day, 4), rcv('A-1', next, 3)])).got[o.id]['A-1']).toBe(4);
+  });
   it('can leave one order out (today, while it is made again)', () => {
     const o1 = order('2026-12-12', [['A-1', 10]]);
     expect(mfgProgress([o1], {}, o1.id).owed).toEqual({});

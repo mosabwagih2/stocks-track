@@ -14,7 +14,7 @@ import { Chip, Empty } from './ui';
  * `picked` is how many of each sku the settlement holds; the first that many open pieces of that sku show as picked.
  */
 export function LostOrders({ d, picked, onToggle }: { d: Derived; picked?: Record<string, number>; onToggle?: (sku: string, add: boolean) => void }) {
-  const all = useMemo(() => lostOrders(d.snap.docs, d.snap.orders, d.snap.moves), [d]);
+  const all = useMemo(() => lostOrders(d.snap.docs, [...d.archivedOrders.values(), ...d.snap.orders], d.snap.moves), [d]);
   const [open, setOpen] = useState(true); const [q, setQ] = useState('');
   const openCount = (r: (typeof all)[number]) => r.items.filter((i) => i.missing && !i.settled).length;
   const s = q.trim().toLowerCase();

@@ -128,7 +128,7 @@ function DeliveryCard({ d, x, no }: { d: Derived; x: FactoryDelivery; no?: numbe
           const sent = x.lines.find((l) => l.sku === sku)?.q ?? 0; const g = got.get(sku) ?? 0; const diff = g - sent; return (
           <tr key={sku}><td className={td}>{skuLabel(d.skuMap, sku)}{!sent && <span className="ms-1.5 text-xs text-warn">(ما اتبعتش)</span>}</td><td className={td + ' font-mono'}>{fmt(sent)}</td>
             {x.recv && <><td className={cn(td, 'font-mono', diff !== 0 && 'font-semibold')}>{fmt(g)}</td><td className={cn(td, 'font-mono', diff < 0 ? 'text-crit' : diff > 0 ? 'text-warn' : 'text-muted')}>{diff ? (diff > 0 ? `+${fmt(diff)}` : fmt(diff)) : '·'}</td></>}</tr>); })}</tbody></table></TableWrap>
-      {x.recv && <p className="text-xs text-muted">ردّ المخزن: {x.recv.by} · {dmy(x.recv.at.slice(0, 10))} {timeCairo(x.recv.at)}{x.recv.doc ? ` · مستند ${x.recv.doc}` : ''}</p>}
+      {x.recv && <p className="text-xs text-muted">ردّ المخزن: {x.recv.by} · {dmy(cairoDay(x.recv.at))} {timeCairo(x.recv.at)}{x.recv.doc ? ` · مستند ${x.recv.doc}` : ''}</p>}
       {x.status === 'sent' && (canReceive() || canSend()) && (
         <div className="flex flex-wrap gap-2">
           {canReceive() && (serverEdition && x.by === actor() ? <span className="text-xs text-muted">إنت اللي بعته، فحد تاني من المخزن هو اللي يأكد استلامه.</span> : <>
@@ -140,7 +140,7 @@ function DeliveryCard({ d, x, no }: { d: Derived; x: FactoryDelivery; no?: numbe
       <div className="grid gap-2">
         <b className="flex items-center gap-1.5 text-sm"><MessageSquare className="size-4" /> الملاحظات {x.notes.length ? `(${fmt(x.notes.length)})` : ''}</b>
         {x.notes.length > 0 && <ol className="grid gap-1.5 border-s-2 border-line ps-3">{x.notes.map((n, i) => (
-          <li key={i} className="text-sm"><span className="text-xs text-muted">{n.by} · {dmy(n.at.slice(0, 10))} {timeCairo(n.at)}</span><p className="whitespace-pre-wrap">{n.text}</p></li>))}</ol>}
+          <li key={i} className="text-sm"><span className="text-xs text-muted">{n.by} · {dmy(cairoDay(n.at))} {timeCairo(n.at)}</span><p className="whitespace-pre-wrap">{n.text}</p></li>))}</ol>}
         {(canSend() || canReceive()) && <div className="flex items-end gap-2">
           <NoteBox value={note} onChange={setNote} onSend={() => void addNote()} placeholder={canSend() && !canReceive() ? 'رد على المخزن…' : 'اكتب ملاحظة…'} />
           <Button size="sm" variant="ghost" disabled={!note.trim()} onClick={() => void addNote()}><Send className="size-4" /> ابعت</Button></div>}

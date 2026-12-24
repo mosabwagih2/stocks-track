@@ -335,7 +335,7 @@ final class State
                     if ($n <= 0 || $o['day'] > $day) {
                         break;
                     }
-                    if (($o['status'] ?? '') === 'closed' && !empty($o['statusAt']) && $day > substr((string)$o['statusAt'], 0, 10)) {
+                    if (($o['status'] ?? '') === 'closed' && !empty($o['statusAt']) && $day > Js::cairoDay($o['statusAt'])) {
                         continue;
                     }
                     $take = min($n, $asked[$i][$sku] - ($got[$i][$sku] ?? 0));

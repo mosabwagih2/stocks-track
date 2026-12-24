@@ -1,4 +1,5 @@
 import type { Doc, Move, Order } from './types';
+import type { ReturnMarks } from './ops';
 
 /** One returned order with pieces that did not come back. */
 export interface LostOrder {
@@ -17,14 +18,18 @@ const clean = (r: string) => r.replace(/^man:/, '');
 /**
  * Orders with lost pieces, oldest first, from the customer-return documents:
  *  - returns from the original app keep each parcel (waybill) with its pieces; a missing one is marked "m"
- *  - returns from this app keep per-sku totals and the list of orders: a missing piece is put on the order that has that sku;
+ *  - returns from this app keep, for each order, how many pieces of a sku are missing (hdr.marks): that order, exactly
+ *  - older ones keep only per-sku totals and the list of orders: a missing piece is put on the order that has that sku;
  *    when several orders of the same return have it, it is shown on each with `shared` (never guessed)
  *  - lost moves of a correction document name the order in their note ("… · xk6669")
  * Settled pieces (found or written off later) are marked oldest first, per sku.
+ * `orders` must hold the archived ones too: a return can be of an order whose pickup was archived.
  */
 export function lostOrders(docs: Doc[], orders: Order[], moves: Move[]): LostOrder[] {
   const byRef = new Map(orders.map((o) => [o.ref, o]));
   const out: LostOrder[] = []; const covered = new Map<string, number>();   // lost pieces explained per doc
+  /** returns with marks: the lost pieces of the ledger no order took yet, per sku */
+  const rest = new Map<string, Record<string, number>>();
   for (const d of docs) {
     if (d.type !== 'RTN' || d.status !== 'done') continue;
     const parcels = (d.hdr.parcels as Parcel[] | undefined) ?? null;
@@ -37,6 +42,21 @@ export function lostOrders(docs: Doc[], orders: Order[], moves: Move[]): LostOrd
         covered.set(d.no, (covered.get(d.no) ?? 0) + n);
       }
       continue;
+    }
+    const marked = Object.entries((d.hdr.marks as ReturnMarks | undefined) ?? {}).filter(([, m]) => Object.values(m ?? {}).some((x) => (x.l ?? 0) > 0 && !x.as));
+    const pool: Record<string, number> = {}; if (marked.length) for (const m of moves) if (m.doc === d.no && m.to === 'LOST') pool[m.sku] = (pool[m.sku] ?? 0) + m.qty;
+    if (Object.keys(pool).length) {
+      for (const [key, m] of marked) {
+        const ref = clean(key); const o = byRef.get(ref); const items: LostOrder['items'] = (o?.lines ?? []).map((sku) => ({ sku, missing: false })); let n = 0;
+        for (const [sku, x] of Object.entries(m)) {
+          let left = x.as ? 0 : Math.min(Math.max(0, Math.floor(x.l ?? 0)), pool[sku] ?? 0); if (!left) continue;
+          pool[sku] -= left; n += left;
+          for (const i of items) if (left > 0 && i.sku === sku && !i.missing) { i.missing = true; left--; }
+          for (; left > 0; left--) items.push({ sku, missing: true });
+        }
+        if (n) { out.push({ ref, orderNo: o?.waybill ?? '', doc: d.no, date: d.date, by: d.by, items }); covered.set(d.no, (covered.get(d.no) ?? 0) + n); }
+      }
+      rest.set(d.no, pool); continue;
     }
     const short: Record<string, number> = {};
     for (const l of d.lines as unknown as { sku: string; exp?: number; r?: number; d?: number; x?: number }[]) {
@@ -70,7 +90,8 @@ export function lostOrders(docs: Doc[], orders: Order[], moves: Move[]): LostOrd
     for (const m of ms) {
       if (left <= 0) break;
       const ref = /·\s*(\S+)\s*$/.exec(m.note)?.[1] ?? ''; const o = byRef.get(ref);
-      const q = Math.min(m.qty, left); left -= q;
+      const pool = rest.get(doc); const q = Math.min(m.qty, left, pool ? pool[m.sku] ?? 0 : left); if (!q) continue;
+      left -= q; if (pool) pool[m.sku] -= q;
       out.push({ ref: o ? ref : '', orderNo: o?.waybill ?? '', doc, date: m.date, by: m.by, items: Array.from({ length: q }, () => ({ sku: m.sku, missing: true })) });
     }
   }

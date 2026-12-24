@@ -30,7 +30,7 @@ export function pageFacts(d: Derived, mk: MarketData | undefined, need: ShortRow
   const recipes = new Map<string, Recipe>((s.recipes ?? []).map((r) => [r.id, r])); const posts = new Map<string, MkPost>((s.mkposts ?? []).map((p) => [p.id, p]));
   const cells = s.skus.map((k) => [k.id, cellInfo(k, s.balances, d.openAll, d.rateAll, d.velocityOK, s.plan.cover)] as const);
   const flow = shopFlow(s, ago(29), T); const mix = shopMix(s, ago(29), T); const dv = deliveryStats(s.deliveries ?? []); const prog = mfgProgress(s.mfg, receiptsByDay(s.moves));
-  const cc = channelCounts(lines, ago(13), T, recipes); const day = dayReport(s, T); const fin = financialReport(s); const lost = lostOrders(s.docs, s.orders, s.moves); const dec = lostSettlement(s, ago(29), T);
+  const cc = channelCounts(lines, ago(13), T, recipes); const day = dayReport(s, T); const fin = financialReport(s); const lost = lostOrders(s.docs, [...d.archivedOrders.values(), ...s.orders], s.moves); const dec = lostSettlement(s, ago(29), T);
   const picking: Record<string, number> = {}; for (const o of d.open) for (const k of o.lines) picking[k] = (picking[k] ?? 0) + 1;
   // analytics: the last 14 days, all channels
   const pull: Record<string, number> = {}; const model: Record<string, number> = {}; const size: Record<string, number> = {}; const color: Record<string, number> = {};

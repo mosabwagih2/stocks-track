@@ -29,6 +29,17 @@ describe('lost pieces per order', () => {
     expect(r[0]).toMatchObject({ ref: 'pt1', orderNo: '2356' });
     expect(r[0].items).toEqual([{ sku: 'X', missing: true, settled: true }, { sku: 'Y', missing: false }]);
   });
+  it('a return with marks: exactly the marked order, even when another has the same item', () => {
+    const os = [order('a1', ['X', 'Y']), order('b2', ['X', 'X'])];   // b2 may come from an archived pickup: the caller passes those too
+    const d = rtn('RTN-3', [], ['a1', 'b2'], { marks: { a1: { Y: { d: 1 } }, b2: { X: { l: 1 } } } });
+    const r = lostOrders([d], os, [mv('RTN-3', 'X', 1, 'EXT_CH', 'LOST')]);
+    expect(r).toEqual([{ ref: 'b2', orderNo: '9b2', doc: 'RTN-3', date: '2026-11-07', by: 'A', items: [{ sku: 'X', missing: true }, { sku: 'X', missing: false }] }]);
+  });
+  it('marks never show more than the ledger lost, and a lost piece no order was marked for still shows', () => {
+    const d = rtn('RTN-4', [], ['a1'], { marks: { a1: { X: { l: 2 }, Y: { l: 1, as: 'Z' } } } });
+    const r = lostOrders([d], [order('a1', ['X', 'X', 'Y'])], [mv('RTN-4', 'X', 1, 'EXT_CH', 'LOST'), mv('RTN-4', 'W', 1, 'EXT_CH', 'LOST')]);
+    expect(r.map((x) => [x.ref, x.items.filter((i) => i.missing).map((i) => i.sku)])).toEqual([['a1', ['X']], ['', ['W']]]);
+  });
   it('a correction\'s lost move names the order in its note', () => {
     const r = lostOrders([], [order('xk6669', ['X'])], [mv('RTN-9', 'X', 1, 'READY', 'LOST', 'تعديل RTN-3 · xk6669')]);
     expect(r[0]).toMatchObject({ ref: 'xk6669', doc: 'RTN-9' });

@@ -12,6 +12,7 @@
  */
 import type { Balances, Move, Sku } from './types';
 import { qty } from './ledger';
+import { cairoDay } from './dates';
 
 export interface MfgLine {
   sku: string; qty: number;
@@ -83,7 +84,7 @@ export interface MfgProgress {
 
 /**
  * Gives the factory receipts to the production orders, oldest first: a receipt counts for orders of its day or before, and
- * never more than an order asked for. Closed orders take nothing more after they were closed. `skip` leaves one order out
+ * never more than an order asked for. Closed orders take nothing more after the day they were closed (Cairo's day, as the receipts'). `skip` leaves one order out
  * (today's, while it is made again).
  */
 export function mfgProgress(orders: MfgOrder[], receipts: Record<string, Record<string, number>>, skip?: string): MfgProgress {
@@ -99,7 +100,7 @@ export function mfgProgress(orders: MfgOrder[], receipts: Record<string, Record<
       for (const o of rows) {
         if (n <= 0) break;
         if (o.day > day) break;   // orders are sorted: later ones cannot take this receipt
-        if (o.status === 'closed' && o.statusAt && day > o.statusAt.slice(0, 10)) continue;
+        if (o.status === 'closed' && o.statusAt && day > cairoDay(o.statusAt)) continue;
         const asked = o.lines.filter((l) => l.sku === sku).reduce((a, l) => a + l.qty, 0);
         const has = got[o.id][sku] ?? 0; const take = Math.min(n, asked - has);
         if (take > 0) { got[o.id][sku] = has + take; n -= take; }
