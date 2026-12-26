@@ -4537,11 +4537,8 @@
 "طلعت مع العميل (تسليم جزئي)": "With the customer (partial delivery)",
 "{0} · {1} قطعة:": "{0} · {1} {1#pc|pcs}:",
 "الأصناف المختارة": "Chosen items",
-"اخترت {0} خانة · {1} قطعة": "{0} {0#cell|cells} chosen · {1} {1#pc|pcs}",
 "تفاصيل الصنف": "Item details",
 "شيل الاختيار": "Clear the choice",
-"انقلهم كلهم لـ:": "Move all of them to:",
-"القطع دي في «{0}» دلوقتي، وهتتسجل كلها في عملية واحدة. لو مش كل القطع، قلّل العدد.": "These pieces are in “{0}” now and will all be recorded in one operation. If it is not all of them, lower the number.",
 "الموجود": "There now",
 "هيتنقل": "To move",
 "هيتنقل {0}": "To move {0}",
@@ -4549,5 +4546,12 @@
 "تم تسجيل {0} ({1} قطعة)": "{0} recorded ({1} {1#pc|pcs})",
 "لون {0}": "colour {0}",
 "اختار كل اللي ظاهر": "Choose everything shown",
-"دوس على الخانات اللي عايزها، أو على اسم اللون أو المقاس، واعمل عليهم إجراء واحد.": "Tap the cells you want, or a colour or size name, and do one action for all of them."
+"دوس على الخانات اللي عايزها، أو على اسم اللون أو المقاس، واعمل عليهم إجراء واحد.": "Tap the cells you want, or a colour or size name, and do one action for all of them.",
+"توريدة": "Delivery",
+"هيتنقل {0} قطعة من {1}": "Moving {0} of {1} {1#pc|pcs}",
+"انقلهم لـ:": "Move them to:",
+"شيل الصنف من الاختيار": "Take the item off",
+"هيتنقل {0} قطعة، والباقي ({1}) هيفضل في «{2}».": "{0} {0#pc|pcs} will move, and the rest ({1}) will stay in “{2}”.",
+"كل القطع دي هتتنقل من «{0}» في عملية واحدة.": "All these pieces will move from “{0}” in one operation.",
+"هيتنقل {0} قطعة من": "Moving {0} {0#pc|pcs} of"
 }

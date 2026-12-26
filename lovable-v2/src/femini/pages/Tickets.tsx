@@ -7,7 +7,7 @@ import { useDerived, type Derived } from '@/femini/hooks/data';
 import { useNavigate } from '@/femini/router';
 import { dmy } from '@/femini/domain/dates';
 import { skuLabel } from '@/femini/domain/orders';
-import { PROBLEM_AR, PROBLEMS, problemSums, ticketFacts, type Problem, type ProblemKind } from '@/femini/domain/ticketText';
+import { deliveryNo, PROBLEM_AR, PROBLEMS, problemSums, ticketFacts, type Problem, type ProblemKind } from '@/femini/domain/ticketText';
 import { cn, fmt } from '@/femini/cn';
 import { approvesReturns } from '@/femini/access';
 import { useToast } from '@/femini/components/toast';
@@ -19,6 +19,18 @@ const TONE: Record<string, 'good' | 'warn' | 'crit' | 'info'> = { return: 'crit'
 /** the part of the work a ticket is about: a customer return, a factory delivery, a shop supply … */
 const Section = ({ t, data }: { t: Ticket; data: TicketsData }) => <Pill tone={TONE[t.section]}>{data.sections?.[t.section] ?? 'عام'}</Pill>;
 const PTONE: Record<ProblemKind, 'good' | 'warn' | 'crit' | 'info'> = { lost: 'crit', short: 'crit', swap: 'warn', extra: 'warn', more: 'warn', scrap: 'crit', dirty: 'warn', kept: 'info' };
+/** what the ticket is about, always in this order: its section, then the number people look it up by (the order and its waybill, or the delivery) */
+function Subject({ d, t, data, big }: { d?: Derived | null; t: Ticket; data: TicketsData; big?: boolean }) {
+  const no = deliveryNo(t.title); const cls = cn('font-mono font-semibold select-all', big && 'text-lg font-bold');
+  const order = t.refs.length === 1 ? d?.snap.orders.find((o) => o.ref.toUpperCase() === t.refs[0]) : undefined; const wb = factsOf(t)?.order?.waybill || order?.waybill || '';
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-2.5 gap-y-1">
+      <Section t={t} data={data} />
+      {t.refs.length > 0 ? <span>{say('أوردر', 'Order')} <bdi dir="ltr" className={cls}>{t.refs.join(' ')}</bdi></span> : no && <span>{say('توريدة', 'Delivery')} <bdi dir="ltr" className={cls}>{no}</bdi></span>}
+      {wb && wb.toUpperCase() !== t.refs[0] && <span className="text-muted">{say('بوليصة', 'Waybill')} <bdi dir="ltr" className="font-mono text-ink select-all">{wb}</bdi></span>}
+    </span>
+  );
+}
 const factsCache = new WeakMap<Ticket, ReturnType<typeof ticketFacts>>();
 /** what the system wrote when it opened the ticket, read back; null for one written by hand */
 const factsOf = (t: Ticket) => { let f = factsCache.get(t); if (f === undefined) { f = ticketFacts(t.timeline[0]?.text ?? ''); factsCache.set(t, f); } return f; };
@@ -55,7 +67,7 @@ function TicketsPanel() {
   useEffect(() => { if (askNew) setCreating(true); }, [askNew]);
   const list = useMemo(() => {
     const t = q.trim().toUpperCase();
-    return (data?.list ?? []).filter((x) => (!sec || x.section === sec) && (!t || x.no.includes(t) || x.refs.some((r) => r.includes(t)) || x.title.toUpperCase().includes(t)) && (!kind || kindsOf(x).includes(kind)));
+    return (data?.list ?? []).filter((x) => (!sec || x.section === sec) && (!t || x.no.includes(t) || x.refs.some((r) => r.includes(t)) || (factsOf(x)?.order?.waybill ?? '').includes(t) || x.title.toUpperCase().includes(t)) && (!kind || kindsOf(x).includes(kind)));
   }, [data, q, sec, kind]);
   const current = data?.list.find((t) => t.id === openId) ?? null;
   // a ticket opened from a link (notification) that is not in the current filter
@@ -78,8 +90,7 @@ function TicketsPanel() {
           <li key={t.id}><button type="button" onClick={() => setOpen(t.id)} className="grid w-full gap-2 rounded-2xl border border-line bg-surface p-4 text-start shadow-sm transition hover:border-accent/50 hover:shadow-md">
             <span className="flex flex-wrap items-center gap-2"><Problems t={t} data={data} /><span className="ms-auto">{t.status === 'open' ? (still >= 3 ? <Pill tone="warn">واقفة من {still} يوم</Pill> : <Pill tone="info">مفتوحة</Pill>) : <Pill tone="good">{data.outcomes[t.outcome ?? ''] ?? 'مقفولة'}</Pill>}</span></span>
             <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-              {t.refs.length > 0 && <span>{say('أوردر', 'Order')} <bdi dir="ltr" className="font-mono font-semibold">{t.refs.join(' ')}</bdi></span>}
-              <Section t={t} data={data} />
+              <Subject d={d} t={t} data={data} />
               <span className="text-muted">بتتابع مع <b className="font-medium text-ink">{data.follow[t.follow] ?? t.follow}</b></span>
               <span className="text-muted">المسؤول <b className="font-medium text-ink"><bdi>{t.ownerName}</bdi></b></span>
               <span className="text-xs text-muted sm:ms-auto"><span className="num">{t.no}</span> · {age ? `من ${age} يوم` : 'النهارده'}</span>
@@ -195,8 +206,7 @@ function TicketSheet({ d, t, data, onClose, onChange, reload }: { d?: Derived | 
         <header className="grid gap-3 rounded-2xl border border-line bg-surface p-4">
           <div className="flex flex-wrap items-center gap-2 text-base"><Problems t={t} data={data} /></div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-            {t.refs.length > 0 && <span>{say('أوردر', 'Order')} <bdi dir="ltr" className="font-mono text-lg font-bold select-all">{t.refs.join(' ')}</bdi></span>}
-            <Section t={t} data={data} />
+            <Subject big d={d} t={t} data={data} />
             <span className="text-muted">فتحها <bdi>{t.openedByName}</bdi> · {age ? `من ${age} يوم` : 'النهارده'} (<span className="num">{fmtDateTime(t.createdAt)}</span>)</span>
           </div>
           {(order || back) && <div className="flex flex-wrap gap-2">{order && <Button size="sm" onClick={() => go(`/orders?ref=${encodeURIComponent(order.ref)}`)}><ExternalLink className="size-4" /> افتح الأوردر</Button>}{back && <Button size="sm" onClick={() => go(`/operations?tab=docs&doc=${encodeURIComponent(back.no)}`)}><ExternalLink className="size-4" /> افتح المرتجع {back.no}</Button>}</div>}

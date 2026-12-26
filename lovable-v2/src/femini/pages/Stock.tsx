@@ -53,7 +53,7 @@ function CellLine({ num, word, text }: { num?: string; word?: string; text?: str
 }
 
 /** choosing several cells: which are chosen, and turning some on or off together */
-interface Choice { on: Set<string>; set: (skus: string[], on: boolean) => void }
+interface Choice { on: Set<string>; /** a cell with fewer pieces to move than it has */ counts: Record<string, number>; set: (skus: string[], on: boolean) => void }
 
 function Matrix({ d, model, loc, onCell, pick }: { d: Derived; model: string; loc: Loc; onCell: (s: Sku) => void; /** a state other than «جاهز»: a tap chooses the cell, a colour or a size chooses its line */ pick?: Choice }) {
   const skus = d.snap.skus.filter((s) => s.model === model);
@@ -84,7 +84,7 @@ function Matrix({ d, model, loc, onCell, pick }: { d: Derived; model: string; lo
                           tone, pick?.on.has(s.id) && 'border-accent ring-2 ring-accent')}>
                         {pick?.on.has(s.id) && <span className="absolute -end-1.5 -top-1.5 grid size-4.5 place-items-center rounded-full bg-accent text-on-accent"><Check className="size-3" /></span>}
                         {/* the number first, then the open demand, then how many days it lasts */}
-                        <span className="leading-none">{v}</span>
+                        <span className="leading-none">{pick?.on.has(s.id) && (pick.counts[s.id] ?? v) < v ? <bdi dir="ltr">{pick.counts[s.id]}<small className="text-xs opacity-70">/{v}</small></bdi> : v}</span>
                         {loc === 'READY' && info.demand > 0 && <CellLine num={String(info.demand)} word="طلب" />}
                         {loc === 'READY' && <CellLine text={cover || 'بدون سحب'} />}
                         {loc === 'READY' && qty(d.snap.balances, s.id, 'DIRTY') > 0 && <i className="absolute end-1 top-1 size-1.5 rounded-full bg-dirty" />}
@@ -142,7 +142,8 @@ export default function Stock() {
   const { d, isLoading, error } = useDerived();
   const [sp, setSp] = useSearchParams(); const v0 = sp.get('view'); // (the all-SKUs table was removed: an old link with view=table opens the models)
   const view: 'all' | 'map' | 'supplies' = v0 === 'map' || v0 === 'supplies' ? v0 : 'all';   // an old ?view=waste link lands on all models
-  const setView = (v: string) => { const n = new URLSearchParams(sp); if (v === 'all') n.delete('view'); else n.set('view', v); setSp(n, { replace: true }); }; const [loc, setLocState] = useState<Loc>('READY'); const [chosen, setChosen] = useState<Set<string>>(new Set()); const setLoc = (l: Loc) => { setLocState(l); setChosen(new Set()); };
+  const setView = (v: string) => { const n = new URLSearchParams(sp); if (v === 'all') n.delete('view'); else n.set('view', v); setSp(n, { replace: true }); }; const [loc, setLocState] = useState<Loc>('READY'); const [chosen, setChosen] = useState<Set<string>>(new Set()); const [counts, setCounts] = useState<Record<string, number>>({});
+  const clear = () => { setChosen(new Set()); setCounts({}); }; const setLoc = (l: Loc) => { setLocState(l); clear(); };
   const [line, setLine] = useState('all'); const [otherModel, setOtherModel] = useState('all');
   const [q, setQ] = useState(() => sp.get('q') ?? ''); const dq = useDeferredValue(q); const [archOpen, setArchOpen] = useState(false); const [sku, setSku] = useState<Sku | null>(null);
   const [supAdd, setSupAdd] = useState(0); const [supArch, setSupArch] = useState(false); const [imgModel, setImgModel] = useState<string | null>(null); const [catSheet, setCatSheet] = useState<'new' | null>(null); const [editModel, setEditModel] = useState<string | null>(null);
@@ -156,7 +157,10 @@ export default function Stock() {
   const otherCodes = d ? d.modelOrder.filter((c) => lineOf(c) === OTHER) : [];
   const shown = order.filter((c) => (line === 'all' || lineOf(c) === line) && (line !== OTHER || otherModel === 'all' || c === otherModel) && (loc === 'READY' || modelSum(c,loc) !== 0) && (!words.length || d.snap.skus.some((s)=>s.model===c && words.every((w)=>`${c} ${searchable(mName(c))} ${searchable(s.color)} ${s.size}`.toLowerCase().includes(w)))));
   // several cells of a state that is not for sale, and one action for all of them; a cell that emptied meanwhile drops out
-  const pick: Choice | undefined = loc === 'READY' ? undefined : { on: chosen, set: (ids, on) => setChosen((x) => { const n = new Set(x); for (const i of ids) if (on) n.add(i); else n.delete(i); return n; }) };
+  const pick: Choice | undefined = loc === 'READY' ? undefined : { on: chosen, counts, set: (ids, on) => {
+    setChosen((x) => { const n = new Set(x); for (const i of ids) if (on) n.add(i); else n.delete(i); return n; });
+    if (!on) setCounts((x) => Object.fromEntries(Object.entries(x).filter(([k]) => !ids.includes(k))));   // chosen again, it starts from all its pieces
+  } };
   const inLoc = (ok: (s: Sku) => boolean) => d.snap.skus.filter((s) => ok(s) && qty(d.snap.balances, s.id, loc) > 0).map((s) => s.id);
   const picked = pick ? inLoc((s) => chosen.has(s.id)) : [];
   const allBtn = (ids: string[], label: string) => { const on = ids.length > 0 && ids.every((x) => chosen.has(x)); return pick && ids.length > 0 && <Button size="sm" aria-pressed={on} variant={on ? 'primary' : 'default'} onClick={() => pick.set(ids, !on)}><Check className="size-4" />{label}</Button>; };
@@ -225,7 +229,7 @@ export default function Stock() {
               <Key cls={{ DIRTY: 'bg-warn-bg border-warn-line', FACTORY: 'bg-info-bg border-info-line', SCRAP: 'bg-crit-bg border-crit-line', LOST: 'bg-lost-bg border-lost-bg' }[loc as 'DIRTY']}>{LOC_AR[loc]}</Key><Key cls="bg-grid border-line">صفر</Key>
             </>)}
           </div>
-          {pick && <MoveMany key={loc} d={d} loc={loc} skus={picked} onClear={() => setChosen(new Set())} onDetails={(id) => setSku(d.skuMap.get(id) ?? null)} />}
+          {pick && <MoveMany key={loc} d={d} loc={loc} skus={picked} counts={counts} setCount={(s, n) => setCounts((x) => ({ ...x, [s]: n }))} onClear={clear} onDrop={(s) => pick.set([s], false)} onDetails={(id) => setSku(d.skuMap.get(id) ?? null)} />}
         </>
       )}
       </>}
