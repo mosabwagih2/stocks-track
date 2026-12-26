@@ -1,5 +1,7 @@
 import { useMemo } from 'react';
-import { Alert, Empty, Sheet } from './ui';
+import { Alert, Button, Empty, Sheet } from './ui';
+import { StatePieces } from './StatePieces';
+import { useNavigate } from '@/femini/router';
 import { LOC_AR, LOC_HINT } from '@/femini/domain/constants';
 import { locTotal, qty } from '@/femini/domain/ledger';
 import { fmt } from '@/femini/cn';
@@ -8,8 +10,17 @@ import { LostOrders } from './LostOrders';
 import type { Derived } from '@/femini/hooks/data';
 import type { Loc } from '@/femini/domain/types';
 
+/** what can be done with the pieces of a state, from its own sheet */
+const ACTS: Partial<Record<Loc, [string, string][]>> = {
+  DIRTY: [['اتنضّفت: رجّعها للجاهز', '/operations?op=CLN&from=DIRTY&to=READY'], ['ابعتها للمصنع غسيل', '/operations?op=FSD'], ['بقت هالك نهائي', '/operations?op=CLN&from=DIRTY&to=SCRAP']],
+  FACTORY: [['استلام من المصنع', '/operations?op=FRC']],
+  SCRAP: [['سلّمها للمصنع', '/operations?op=FSD&kind=scrap'], ['طلعت سليمة: رجّعها للجاهز', '/operations?op=CLN&from=SCRAP&to=READY']],
+  LOST: [['سوّي المفقود', '/operations?op=LOS']],
+};
+
 /** Details of one stock state: what is in it (by model, then by piece) and its latest moves. Compact on purpose. */
 export function LocDetail({ d, loc, onClose }: { d: Derived; loc: Loc; onClose: () => void }) {
+  const nav = useNavigate();
   const { items, models, total, negative, moves } = useMemo(() => {
     const all = d.snap.skus.map((s) => ({ s, q: qty(d.snap.balances, s.id, loc) })).filter((x) => x.q !== 0);
     const items = all.filter((x) => x.q > 0).sort((a, b) => b.q - a.q);
@@ -24,15 +35,16 @@ export function LocDetail({ d, loc, onClose }: { d: Derived; loc: Loc; onClose: 
   }, [d, loc]);
   const top = models[0]?.[1] ?? 1;
   return (
-    <Sheet title={LOC_AR[loc]} onClose={onClose}>
-      <div className="grid gap-4">
+    <Sheet wide={loc !== 'READY'} title={LOC_AR[loc]} onClose={onClose}>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
         <div className="flex items-end justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3">
           <div><p className="text-[11px] text-muted">إجمالي القطع</p><b className="num text-xl">{fmt(total)}</b></div>
           <div className="text-end"><p className="text-[11px] text-muted">أصناف فيها قطع</p><b className="num text-xl">{fmt(items.length)}</b></div>
         </div>
         <p className="-mt-2 text-xs text-muted">{LOC_HINT[loc]}</p>
         {negative.length > 0 && <Alert tone="warn" className="-mt-1 py-2 text-xs">{negative.length} صنف رصيده بالسالب ({fmt(negative.reduce((a, x) => a + x.q, 0))} قطعة) ومحسوب في الإجمالي. محتاجين جرد.</Alert>}
-        {items.length === 0 ? <Empty>مفيش قطع في الحالة دي دلوقتي.</Empty> : (
+        {(ACTS[loc] ?? []).length > 0 && total > 0 && <div className="flex flex-wrap gap-2">{ACTS[loc]!.map(([label, to], k) => <Button key={to} variant={k ? undefined : 'primary'} onClick={() => { onClose(); nav(to); }}>{label}</Button>)}</div>}
+        {loc !== 'READY' ? <section className="grid gap-1.5"><h3 className="text-xs font-semibold text-muted">القطع بالموديل واللون والمقاس</h3><StatePieces d={d} loc={loc} /></section> : items.length === 0 ? <Empty>مفيش قطع في الحالة دي دلوقتي.</Empty> : (
           <section className="grid gap-1.5">
             <h3 className="text-xs font-semibold text-muted">حسب الموديل</h3>
             {models.map(([m, q]) => (

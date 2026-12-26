@@ -1,7 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Paperclip, Plus, RotateCcw, Search, Send } from 'lucide-react';
+import { say } from '@/femini/i18n';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { ChevronDown, ExternalLink, Paperclip, Plus, RotateCcw, Search, Send } from 'lucide-react';
 import { PageHead } from '@/femini/components/PageHead';
-import { Alert, Button, Card, Empty, Field, Pill, Seg, Sheet, TableWrap, th, td } from '@/femini/components/ui';
+import { Alert, Button, Card, Empty, Field, Pill, Seg, Sheet } from '@/femini/components/ui';
+import { useDerived, type Derived } from '@/femini/hooks/data';
+import { useNavigate } from '@/femini/router';
+import { dmy } from '@/femini/domain/dates';
+import { skuLabel } from '@/femini/domain/orders';
+import { PROBLEM_AR, PROBLEMS, problemSums, ticketFacts, type Problem, type ProblemKind } from '@/femini/domain/ticketText';
+import { cn, fmt } from '@/femini/cn';
+import { approvesReturns } from '@/femini/access';
 import { useToast } from '@/femini/components/toast';
 import { useSearchParams } from '@/femini/router';
 import { useServer } from '@/femini/hooks/ops';
@@ -10,6 +18,15 @@ import { ApiError, fmtDateTime, opsApi, uploadTicketFile, type Ticket, type Tick
 const TONE: Record<string, 'good' | 'warn' | 'crit' | 'info'> = { return: 'crit', delivery: 'info', shop: 'good', market: 'warn' };
 /** the part of the work a ticket is about: a customer return, a factory delivery, a shop supply … */
 const Section = ({ t, data }: { t: Ticket; data: TicketsData }) => <Pill tone={TONE[t.section]}>{data.sections?.[t.section] ?? 'عام'}</Pill>;
+const PTONE: Record<ProblemKind, 'good' | 'warn' | 'crit' | 'info'> = { lost: 'crit', short: 'crit', swap: 'warn', extra: 'warn', more: 'warn', scrap: 'crit', dirty: 'warn', kept: 'info' };
+const factsCache = new WeakMap<Ticket, ReturnType<typeof ticketFacts>>();
+/** what the system wrote when it opened the ticket, read back; null for one written by hand */
+const factsOf = (t: Ticket) => { let f = factsCache.get(t); if (f === undefined) { f = ticketFacts(t.timeline[0]?.text ?? ''); factsCache.set(t, f); } return f; };
+const kindsOf = (t: Ticket) => { const f = factsOf(t); return f ? problemSums(f).map((x) => x.kind) : []; };
+/** what is wrong, in a few words: how many pieces of each problem, or the title somebody wrote */
+const Problems = ({ t, data }: { t: Ticket; data: TicketsData }) => { const f = factsOf(t); return f
+  ? <>{problemSums(f).map((x) => <Pill key={x.kind} tone={PTONE[x.kind]}><b>{PROBLEM_AR[x.kind]} <span className="num">{fmt(x.n)}</span></b></Pill>)}</>
+  : <><Pill>{data.types[t.type] ?? t.type}</Pill><b className="min-w-0 break-words">{t.title}</b></>; };
 const ageDays = (iso: string) => Math.floor((Date.now() - Date.parse(iso)) / 864e5);
 
 /** Server edition: the tickets page, the only place they open (old links to the tab of Orders come here: spa/main.tsx) */
@@ -26,7 +43,8 @@ export default function TicketsPage() {
 function TicketsPanel() {
   const [sp, setSp] = useSearchParams();
   const [status, setStatus] = useState<'open' | 'closed' | 'all'>('open');
-  const [q, setQ] = useState(sp.get('q') ?? ''); const [sec, setSec] = useState('');
+  const [q, setQ] = useState(sp.get('q') ?? ''); const [sec, setSec] = useState(''); const [kind, setKind] = useState<ProblemKind | ''>('');
+  const { d } = useDerived();
   const { data, error, reload, set } = useServer<TicketsData>(`/api/tickets${status === 'all' ? '' : `?status=${status}`}`, 120000);
   const openId = Number(sp.get('id') ?? 0);
   const [creating, setCreating] = useState(sp.get('new') === '1');
@@ -37,8 +55,8 @@ function TicketsPanel() {
   useEffect(() => { if (askNew) setCreating(true); }, [askNew]);
   const list = useMemo(() => {
     const t = q.trim().toUpperCase();
-    return (data?.list ?? []).filter((x) => (!sec || x.section === sec) && (!t || x.no.includes(t) || x.refs.some((r) => r.includes(t)) || x.title.toUpperCase().includes(t)));
-  }, [data, q, sec]);
+    return (data?.list ?? []).filter((x) => (!sec || x.section === sec) && (!t || x.no.includes(t) || x.refs.some((r) => r.includes(t)) || x.title.toUpperCase().includes(t)) && (!kind || kindsOf(x).includes(kind)));
+  }, [data, q, sec, kind]);
   const current = data?.list.find((t) => t.id === openId) ?? null;
   // a ticket opened from a link (notification) that is not in the current filter
   useEffect(() => { if (openId && data && !current && status !== 'all') setStatus('all'); }, [openId, data, current, status]);
@@ -49,32 +67,27 @@ function TicketsPanel() {
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <Seg value={status} onChange={setStatus} options={[['open', 'مفتوحة'], ['closed', 'مقفولة'], ['all', 'الكل']]} />
         {data && <select aria-label="تبع قسم" className="w-auto" value={sec} onChange={(e) => setSec(e.target.value)}><option value="">كل الأقسام</option>{Object.entries(data.sections ?? {}).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}
+        {data && <select aria-label="المشكلة" className="w-auto" value={kind} onChange={(e) => setKind(e.target.value as ProblemKind | '')}><option value="">كل المشاكل</option>{PROBLEMS.filter((k) => k === kind || data.list.some((t) => kindsOf(t).includes(k))).map((k) => <option key={k} value={k}>{PROBLEM_AR[k]}</option>)}</select>}
         {data?.canOpen && <Button variant="primary" onClick={() => setCreating(true)}><Plus className="size-4" /> تذكرة جديدة</Button>}
         <label className="relative ms-auto w-full max-w-xs"><Search className="pointer-events-none absolute start-3 top-2.5 size-4 text-muted" />
           <input className="w-full ps-9" placeholder="كود أوردر، بوليصة، أو رقم تذكرة" value={q} onChange={(e) => setQ(e.target.value)} /></label>
       </div>
       {error && <Alert tone="crit">{error}</Alert>}
       {data && !list.length ? <Card><Empty>{status === 'open' ? 'مفيش تذاكر مفتوحة.' : 'مفيش تذاكر.'}</Empty></Card> : data && (
-        <TableWrap>
-          <table className="w-full text-sm">
-            <thead><tr><th className={th}>التذكرة</th><th className={th}>تبع قسم</th><th className={th}>النوع</th><th className={th}>الأوردرات</th><th className={th}>بتتابع مع</th><th className={th}>مسؤول</th><th className={th}>آخر تحديث</th><th className={th}>الحالة</th></tr></thead>
-            <tbody>{list.map((t) => (
-              <tr key={t.id} className="cursor-pointer hover:bg-lav" onClick={() => setOpen(t.id)}>
-                <td className={td}><b className="num">{t.no}</b><div className="max-w-[260px] truncate text-xs text-muted">{t.title}</div></td>
-                <td className={td}><Section t={t} data={data} /></td>
-                <td className={td}>{data.types[t.type] ?? t.type}</td>
-                <td className={td + ' font-mono tabular-nums text-xs'} dir="ltr">{t.refs.join(' ')}</td>
-                <td className={td}>{data.follow[t.follow] ?? t.follow}</td>
-                <td className={td}>{t.ownerName}</td>
-                <td className={td + ' font-mono tabular-nums text-xs'}>{fmtDateTime(t.updatedAt)}{t.status === 'open' && ageDays(t.updatedAt) >= 3 ? <> <Pill tone="warn">{ageDays(t.updatedAt)} يوم</Pill></> : null}</td>
-                <td className={td}>{t.status === 'open' ? <Pill tone="info">مفتوحة</Pill> : <Pill tone="good">{data.outcomes[t.outcome ?? ''] ?? 'مقفولة'}</Pill>}</td>
-              </tr>))}
-            </tbody>
-          </table>
-        </TableWrap>
+        <ul className="grid gap-2">{list.map((t) => { const age = ageDays(t.createdAt); const still = ageDays(t.updatedAt); return (
+          <li key={t.id}><button type="button" onClick={() => setOpen(t.id)} className="grid w-full gap-2 rounded-2xl border border-line bg-surface p-4 text-start shadow-sm transition hover:border-accent/50 hover:shadow-md">
+            <span className="flex flex-wrap items-center gap-2"><Problems t={t} data={data} /><span className="ms-auto">{t.status === 'open' ? (still >= 3 ? <Pill tone="warn">واقفة من {still} يوم</Pill> : <Pill tone="info">مفتوحة</Pill>) : <Pill tone="good">{data.outcomes[t.outcome ?? ''] ?? 'مقفولة'}</Pill>}</span></span>
+            <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+              {t.refs.length > 0 && <span>{say('أوردر', 'Order')} <bdi dir="ltr" className="font-mono font-semibold">{t.refs.join(' ')}</bdi></span>}
+              <Section t={t} data={data} />
+              <span className="text-muted">بتتابع مع <b className="font-medium text-ink">{data.follow[t.follow] ?? t.follow}</b></span>
+              <span className="text-muted">المسؤول <b className="font-medium text-ink"><bdi>{t.ownerName}</bdi></b></span>
+              <span className="text-xs text-muted sm:ms-auto"><span className="num">{t.no}</span> · {age ? `من ${age} يوم` : 'النهارده'}</span>
+            </span>
+          </button></li>); })}</ul>
       )}
       {creating && data && <NewTicket data={data} preset={sp.get('refs') ?? ''} onClose={() => { setCreating(false); if (askNew) setOpen(0); }} onDone={(t) => { setCreating(false); replace(t); setOpen(t.id); }} />}
-      {current && data && <TicketSheet t={current} data={data} onClose={() => setOpen(0)} onChange={replace} reload={reload} />}
+      {current && data && <TicketSheet key={current.id} d={d} t={current} data={data} onClose={() => setOpen(0)} onChange={replace} reload={reload} />}
     </>
   );
 }
@@ -116,7 +129,7 @@ function NewTicket({ data, preset, onClose, onDone }: { data: TicketsData; prese
   return (
     <Sheet title="تذكرة جديدة" onClose={onClose} footer={<Button variant="primary" disabled={!type || (!refs.trim() && !title.trim())} onClick={() => save(false)}><Send className="size-4" /> افتح التذكرة</Button>}>
       <div className="grid gap-3">
-        <Field label="النوع"><select data-autofocus value={type} onChange={(e) => setType(e.target.value)}><option value="">اختار…</option>{Object.entries(data.types).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+        <Field label="النوع"><select data-autofocus value={type} onChange={(e) => setType(e.target.value)}><option value="">اختار…</option>{(data.newTypes ?? Object.keys(data.types)).map((k) => <option key={k} value={k}>{data.types[k]}</option>)}</select></Field>
         <Field label="تبع قسم"><select value={section} onChange={(e) => setSection(e.target.value)}><option value="">يتحدد لوحده من النوع والأوردر</option>{Object.entries(data.sections ?? {}).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
         <Field label="كود الأوردر أو البوليصة (ممكن أكتر من واحد)"><input dir="ltr" value={refs} onChange={(e) => setRefs(e.target.value)} placeholder="ED1234 WB-5566" /></Field>
         <Field label="عنوان قصير (اختياري)"><input value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
@@ -138,52 +151,96 @@ function NewTicket({ data, preset, onClose, onDone }: { data: TicketsData; prese
   );
 }
 
-function TicketSheet({ t, data, onClose, onChange, reload }: { t: Ticket; data: TicketsData; onClose: () => void; onChange: (t: Ticket) => void; reload: () => Promise<void> }) {
-  const [text, setText] = useState(''); const [files, setFiles] = useState<number[]>([]); const [outcome, setOutcome] = useState('');
+/** The pieces of one problem, by model: «BR1» and its colours and sizes beside it. */
+function ProblemBlock({ d, kind, items }: { d?: Derived | null; kind: ProblemKind; items: Problem[] }) {
+  const n = items.reduce((a, p) => a + p.n, 0); const say = (x: string) => (d?.skuMap.has(x) ? skuLabel(d.skuMap, x) : x);
+  const by = new Map<string, { what: string; n: number; to?: string; more?: string }[]>();
+  for (const p of items) { const [model, ...rest] = say(p.item).split(' · '); (by.get(model) ?? by.set(model, []).get(model)!).push({ what: rest.join(' · '), n: p.n, to: p.to && say(p.to), more: p.more }); }
+  return (
+    <section className={cn('grid gap-2.5 rounded-xl border border-s-4 bg-surface p-3.5', PTONE[kind] === 'crit' ? 'border-crit/50' : PTONE[kind] === 'warn' ? 'border-warn/50' : 'border-info/50')}>
+      <h4 className="flex flex-wrap items-baseline gap-x-2"><b>{PROBLEM_AR[kind]}</b><span className="text-sm"><b className="num text-lg">{fmt(n)}</b> قطعة</span><span className="text-xs text-muted">{WHAT[kind]}</span></h4>
+      <dl className="grid gap-2">{[...by].map(([model, xs]) => (
+        <div key={model} className="flex flex-wrap items-start gap-x-3 gap-y-1.5"><dt className="w-16 shrink-0 pt-1 font-semibold break-words">{model}</dt>
+          <dd className="flex min-w-0 flex-1 flex-wrap gap-1.5">{xs.map((x, i) => <span key={i} className="inline-flex flex-wrap items-center gap-x-1.5 rounded-lg bg-lav px-2.5 py-1 text-sm">{x.what || model}{x.n > 1 && <b className="num">×{x.n}</b>}{x.to && <span className="text-accent">رجع بدلها {x.to}</span>}{x.more && <span className="text-xs text-muted">{x.more}</span>}</span>)}</dd></div>))}</dl>
+    </section>
+  );
+}
+const WHAT: Record<ProblemKind, string> = { lost: 'في الأوردر وما رجعتش', extra: 'رجعت ومش في الأوردر', swap: 'رجع صنف مكان صنف', scrap: 'رجعت ومش هتتباع', dirty: 'رجعت ومحتاجة نضافة', short: 'اتبعتت وما وصلتش', more: 'وصلت أكتر من اللي اتبعت', kept: 'العميل أخدها ودفع تمنها' };
+/** what each way of closing means, under its name */
+const CLOSE_HINT: Record<string, string> = { back_stock: 'لقيناها أو وصلت بعدين', with_customer: 'العميل أخدها ودفع تمنها، مش ضايعة', compensated: 'شركة الشحن أو غيرها دفع تمنها', lost: 'مش هترجع ومحدش عوّضها', solved: 'اتبدّلت، أو اتلغت، أو ما كانش فيه مشكلة' };
+
+/** One ticket: what is wrong first, then the order it is about, what was done, and how it is closed. */
+function TicketSheet({ d, t, data, onClose, onChange, reload }: { d?: Derived | null; t: Ticket; data: TicketsData; onClose: () => void; onChange: (t: Ticket) => void; reload: () => Promise<void> }) {
+  const nav = useNavigate(); const [text, setText] = useState(''); const [files, setFiles] = useState<number[]>([]); const [outcome, setOutcome] = useState(''); const [note, setNote] = useState('');
   const [reason, setReason] = useState(''); const [err, setErr] = useState(''); const toast = useToast();
   const act = async (action: string, body: Record<string, unknown>, msg: string) => {
     setErr('');
-    try { const r = await opsApi<{ ticket: Ticket }>('POST', '/api/tickets', { action, id: t.id, ...body }); onChange(r.ticket); toast(msg); setText(''); setFiles([]); setReason(''); }
+    try { const r = await opsApi<{ ticket: Ticket }>('POST', '/api/tickets', { action, id: t.id, ...body }); onChange(r.ticket); toast(msg); setText(''); setFiles([]); setReason(''); setNote(''); setOutcome(''); }
     catch (e) { setErr((e as Error).message); await reload(); }
   };
-  const KIND: Record<string, string> = { open: 'فتح', update: 'تحديث', follow: 'تغيير المتابعة', owner: 'تغيير المسؤول', close: 'قفل', reopen: 'إعادة فتح' };
+  const KIND: Record<string, string> = { open: 'اتفتحت', update: 'تحديث', follow: 'المتابعة اتغيرت', owner: 'المسؤول اتغير', close: 'اتقفلت', reopen: 'اتفتحت تاني' };
+  const f = factsOf(t); const sums = f ? problemSums(f) : []; const age = ageDays(t.createdAt);
+  // the order and the confirmed return it is in, when they are in the system
+  const same = (x: string) => t.refs.includes(x.toUpperCase());
+  const order = d?.snap.orders.find((o) => same(o.ref)); const back = d?.snap.docs.find((x) => (x.type === 'RTN' || x.type === 'MKR') && x.status === 'done' && (((x.hdr.refs as string[] | undefined) ?? []).some(same) || Object.values((x.hdr.mk ?? {}) as Record<string, { order: string }>).some((l) => same(l.order))));
+  const go = (to: string) => { onClose(); nav(to); };
+  const facts: [string, ReactNode][] = f?.order ? [
+    ['البوليصة', f.order.waybill && <bdi dir="ltr" className="font-mono">{f.order.waybill}</bdi>], ['المحافظة', f.order.gov], ['قطع الأوردر', f.order.pieces ? <span className="num">{f.order.pieces}</span> : ''],
+    ['اتشحن', f.order.shipped && <><span className="num">{dmy(f.order.shipped)}</span>{f.order.by && <> · <bdi>{f.order.by}</bdi></>}</>], ['جرد المرتجع', f.counted && <><bdi>{f.counted.by}</bdi>{f.counted.at && <> · <span className="num">{dmy(f.counted.at.slice(0, 10))}</span></>}</>]].filter((x) => x[1]) as [string, ReactNode][] : [];
+  // the first entry is the ticket itself: shown above, not again in what was done
+  const log = t.timeline.map((e, i) => (i === 0 ? { ...e, text: '' } : e)); const first = t.timeline[0];
   return (
-    <Sheet wide title={<span><span className="num">{t.no}</span> · {data.types[t.type] ?? t.type}</span>} onClose={onClose}>
-      <div className="grid gap-4">
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="text-muted">تبع قسم:</span><Section t={t} data={data} />
-          {t.status === 'open' ? <Pill tone="info">مفتوحة</Pill> : <Pill tone="good">{data.outcomes[t.outcome ?? ''] ?? 'مقفولة'}</Pill>}
-          {t.refs.length > 0 && <span className="num text-xs" dir="ltr">{t.refs.join(' · ')}</span>}
-          <span className="text-xs text-muted">فتحها {t.openedByName} · {fmtDateTime(t.createdAt)}</span>
-        </div>
-        <p className="font-medium">{t.title}</p>
+    <Sheet wide title={<span className="flex flex-wrap items-center gap-2"><span className="num">{t.no}</span>{t.status === 'open' ? <Pill tone="info">مفتوحة</Pill> : <Pill tone="good">{data.outcomes[t.outcome ?? ''] ?? 'مقفولة'}</Pill>}</span>} onClose={onClose}>
+      <div className="grid gap-5">
+        <header className="grid gap-3 rounded-2xl border border-line bg-surface p-4">
+          <div className="flex flex-wrap items-center gap-2 text-base"><Problems t={t} data={data} /></div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+            {t.refs.length > 0 && <span>{say('أوردر', 'Order')} <bdi dir="ltr" className="font-mono text-lg font-bold select-all">{t.refs.join(' ')}</bdi></span>}
+            <Section t={t} data={data} />
+            <span className="text-muted">فتحها <bdi>{t.openedByName}</bdi> · {age ? `من ${age} يوم` : 'النهارده'} (<span className="num">{fmtDateTime(t.createdAt)}</span>)</span>
+          </div>
+          {(order || back) && <div className="flex flex-wrap gap-2">{order && <Button size="sm" onClick={() => go(`/orders?ref=${encodeURIComponent(order.ref)}`)}><ExternalLink className="size-4" /> افتح الأوردر</Button>}{back && <Button size="sm" onClick={() => go(`/operations?tab=docs&doc=${encodeURIComponent(back.no)}`)}><ExternalLink className="size-4" /> افتح المرتجع {back.no}</Button>}</div>}
+        </header>
+
+        {f ? <section aria-label="المشكلة" className="grid gap-2"><h3 className="text-sm font-semibold">إيه المشكلة؟</h3>{sums.map((x) => <ProblemBlock key={x.kind} d={d} kind={x.kind} items={f.problems.filter((p) => p.kind === x.kind)} />)}</section>
+          : first?.text && <section aria-label="المشكلة" className="grid gap-2"><h3 className="text-sm font-semibold">إيه المشكلة؟</h3><p className="rounded-xl border border-line bg-surface p-3.5 whitespace-pre-wrap">{first.text}</p></section>}
+        {f?.note && <p className="rounded-xl bg-lav p-3 text-sm whitespace-pre-wrap" translate="no">{f.note}</p>}
+        {!!first?.files?.length && <Files ids={first.files} />}
+        {facts.length > 0 && <section aria-label="الأوردر" className="grid gap-2"><h3 className="text-sm font-semibold">بيانات الأوردر</h3><dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">{facts.map(([k, v]) => <div key={k} className="rounded-xl border border-line bg-surface px-3 py-2"><dt className="text-xs text-muted">{k}</dt><dd className="text-sm break-words">{v}</dd></div>)}</dl></section>}
+
         {t.status === 'open' && (
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="بتتابع مع"><select value={t.follow} onChange={(e) => act('follow', { follow: e.target.value }, 'اتغيرت المتابعة')}>{Object.entries(data.follow).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
             <Field label="المسؤول"><select value={t.owner} onChange={(e) => act('owner', { owner: e.target.value }, 'اتغير المسؤول')}>{data.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
           </div>
         )}
-        <ol className="grid gap-2 border-s-2 border-line ps-4">{t.timeline.map((e, i) => (
-          <li key={i} className="text-sm">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted"><Pill>{KIND[e.kind] ?? e.kind}</Pill>{e.by} · {fmtDateTime(e.t)}</div>
-            {e.text && <p className="mt-1 whitespace-pre-wrap">{e.text}</p>}
-            {!!e.files?.length && <div className="mt-1 flex flex-wrap gap-2">{e.files.map((id) => <a key={id} href={`/api/files/${id}`} target="_blank" rel="noreferrer" className="text-xs text-accent underline">ملف {id}</a>)}</div>}
-          </li>))}
-        </ol>
+
+        {log.length > 1 && <details open className="group rounded-xl border border-line bg-surface">
+          <summary className="flex cursor-pointer items-center gap-2 p-3.5 text-sm font-semibold marker:content-none"><ChevronDown className="size-4 text-muted transition group-open:rotate-180" />اللي حصل فيها ({fmt(log.length - 1)})</summary>
+          <ol className="grid gap-3 border-t border-line p-3.5">{log.slice(1).reverse().map((e, i) => (
+            <li key={i} className="grid gap-1 text-sm">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted"><Pill tone={e.kind === 'close' ? 'good' : e.kind === 'reopen' ? 'warn' : undefined}>{KIND[e.kind] ?? e.kind}</Pill><bdi>{e.by}</bdi> · <span className="num">{fmtDateTime(e.t)}</span></div>
+              {e.text && <p className="whitespace-pre-wrap">{e.text}</p>}
+              {!!e.files?.length && <Files ids={e.files} />}
+            </li>))}</ol>
+        </details>}
+
         {t.status === 'open' ? (
           <>
-            <Card title="تحديث">
-              <textarea rows={3} className="w-full" value={text} onChange={(e) => setText(e.target.value)} placeholder="إيه الجديد؟" />
+            <Card title="اكتب تحديث">
+              <textarea rows={2} className="w-full" value={text} onChange={(e) => setText(e.target.value)} placeholder="إيه الجديد؟" />
               <div className="mt-2 flex flex-wrap items-start gap-2"><Attach files={files} setFiles={setFiles} draft={`t${t.id}`} />
                 <Button className="ms-auto" disabled={!text.trim() && !files.length} onClick={() => act('update', { text, files }, 'اتضاف التحديث')}><Send className="size-4" /> ضيف</Button></div>
             </Card>
-            <Card title="قفل التذكرة">
-              <div className="flex flex-wrap items-end gap-2">
-                <Field label="النتيجة"><select value={outcome} onChange={(e) => setOutcome(e.target.value)}><option value="">اختار…</option>{Object.entries(data.outcomes).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
-                <Field label="ملاحظة" className="min-w-48 flex-1"><input value={text} onChange={(e) => setText(e.target.value)} /></Field>
-                <Button variant="primary" disabled={!outcome} onClick={() => act('close', { outcome, note: text, files }, 'اتقفلت التذكرة')}>اقفل</Button>
-              </div>
-              <p className="mt-2 text-xs text-muted">التذكرة مش بتحرّك مخزون. لو القطعة رجعت أو اتعوضت، سجّلها من العمليات.</p>
+            <Card title="خلصت؟ اقفل التذكرة" hint="القطعة راحت فين في الآخر؟">
+              <div role="radiogroup" aria-label="النتيجة" className="grid gap-2 sm:grid-cols-2">{(data.closeWith ?? Object.keys(data.outcomes)).map((k) => (
+                <button key={k} type="button" role="radio" aria-checked={outcome === k} onClick={() => setOutcome(k)} className={cn('grid gap-0.5 rounded-xl border px-3.5 py-2.5 text-start transition', outcome === k ? 'border-accent bg-accent/5 ring-1 ring-accent' : 'border-line2 hover:border-accent/60')}><b className="text-sm">{data.outcomes[k]}</b><span className="text-xs text-muted">{CLOSE_HINT[k]}</span></button>))}</div>
+              {outcome && <div className="mt-3 grid gap-3">
+                {outcome === 'with_customer' && back && approvesReturns() && kindsOf(t).includes('lost') && <Alert tone="warn"><div className="flex flex-wrap items-center justify-between gap-2"><span>القطعة لسه متسجلة «مفقود» في المخزون. افتح المرتجع، «تعديل المرتجع»، وخليها «تسليم جزئي».</span><Button size="sm" onClick={() => go(`/operations?tab=docs&doc=${encodeURIComponent(back.no)}`)}>افتح {back.no}</Button></div></Alert>}
+                {outcome !== 'with_customer' && kindsOf(t).includes('lost') && outcome !== 'solved' && <p className="text-xs text-muted">التذكرة مش بتحرّك مخزون: القطعة المفقودة بتتسوّى من <button type="button" className="text-accent underline" onClick={() => go('/operations?op=LOS')}>معالجة المفقود</button>.</p>}
+                <Field label="ملاحظة (اختياري)"><input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+                <div><Button variant="primary" onClick={() => act('close', { outcome, note, files }, 'اتقفلت التذكرة')}>اقفل التذكرة</Button></div>
+              </div>}
             </Card>
           </>
         ) : (
@@ -197,3 +254,4 @@ function TicketSheet({ t, data, onClose, onChange, reload }: { t: Ticket; data: 
     </Sheet>
   );
 }
+const Files = ({ ids }: { ids: number[] }) => <div className="flex flex-wrap gap-2">{ids.map((id) => <a key={id} href={`/api/files/${id}`} target="_blank" rel="noreferrer"><img src={`/api/files/${id}?thumb=1`} alt={`ملف ${id}`} className="size-16 rounded-lg border border-line object-cover" /></a>)}</div>;

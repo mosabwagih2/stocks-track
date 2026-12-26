@@ -4,7 +4,7 @@ import { useNavigate } from '@/femini/router';
 import { MK_NAME } from '@/femini/domain/market';
 import { refsText, type DocRef } from '@/femini/domain/docRefs';
 import { fmt } from '@/femini/cn';
-import { Button, Pill } from './ui';
+import { Button, Chip, Pill } from './ui';
 
 /** In a list: the first order of an operation (its code and waybill, or its Amazon / noon number) and how many more. */
 export function RefsCell({ refs }: { refs: DocRef[] }) {
@@ -19,17 +19,23 @@ export function RefsCell({ refs }: { refs: DocRef[] }) {
   );
 }
 
+/** what an order of a return can have come back with, for filtering */
+export type MarkKind = 'ml' | 'mp' | 'md' | 'mx' | 'swaps' | 'nEx';
+export const MARK_KINDS: [MarkKind, string][] = [['ml', 'مفقود'], ['mp', 'تسليم جزئي'], ['md', 'نضافة'], ['mx', 'هالك'], ['swaps', 'رجع مختلف'], ['nEx', 'قطع زيادة']];
+
 const STEP = 50;
 /** On an operation: every order it is about, with its waybill, a search when there are many, and the way to each one. */
 export function OrderRefs({ refs }: { refs: DocRef[] }) {
-  const nav = useNavigate(); const [q, setQ] = useState(''); const [n, setN] = useState(STEP);
+  const nav = useNavigate(); const [q, setQ] = useState(''); const [n, setN] = useState(STEP); const [kind, setKind] = useState<MarkKind | null>(null);
   if (!refs.length) return null;
-  const w = q.trim().toLowerCase(); const list = w ? refs.filter((r) => refsText([r]).includes(w)) : refs;
+  const w = q.trim().toLowerCase(); const list = refs.filter((r) => (!w || refsText([r]).includes(w)) && (!kind || (r.marks?.[kind] ?? 0) > 0));
+  const kinds = MARK_KINDS.map(([k, label]) => [k, label, refs.filter((r) => (r.marks?.[k] ?? 0) > 0).length] as const).filter((x) => x[2] > 0);
   const to = (r: DocRef) => (r.ch ? `/market?order=${encodeURIComponent(`${r.ch}|${r.code}`)}` : r.live ? `/orders?ref=${encodeURIComponent(r.code)}` : '');
   return (
     <section aria-label="البوالص والأوردرات" className="grid gap-2">
       <h3 className="text-sm font-semibold">البوالص والأوردرات <span className="font-normal text-muted">· {fmt(refs.length)}</span></h3>
       {refs.length > 8 && <div className="relative"><Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted" /><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="رقم الأوردر أو البوليصة" aria-label="بحث في الأوردرات" className="w-full ps-9" /></div>}
+      {refs.length > 1 && kinds.length > 0 && <div className="flex flex-wrap gap-1.5"><Chip pressed={!kind} onClick={() => setKind(null)}>الكل ({fmt(refs.length)})</Chip>{kinds.map(([k, label, c]) => <Chip key={k} pressed={kind === k} onClick={() => setKind(kind === k ? null : k)}>{label} ({fmt(c)})</Chip>)}</div>}
       <ul className="grid max-h-80 divide-y divide-line overflow-y-auto rounded-xl border border-line bg-surface">
         {list.slice(0, n).map((r) => { const m = r.marks; const go = to(r); return (
           <li key={`${r.ch ?? ''}|${r.code || r.waybill}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">

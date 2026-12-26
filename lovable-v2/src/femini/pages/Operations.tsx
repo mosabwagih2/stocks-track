@@ -10,8 +10,8 @@ import { ErrorBox, Photo, PhotoInput } from '@/femini/components/shared';
 import { VariantPicker } from '@/femini/components/VariantPicker';
 import { FileDrop } from '@/femini/components/FileDrop';
 import { Spinner } from '@/femini/components/Spinner';
-import { LOCS, LOC_AR, TYPE_AR, sortColors } from '@/femini/domain/constants';
-import { docPieces, qty } from '@/femini/domain/ledger';
+import { LOCS, LOC_AR, LOC_COLOR, LOC_HINT, TYPE_AR, sortColors } from '@/femini/domain/constants';
+import { docPieces, locTotal, qty } from '@/femini/domain/ledger';
 import { findByCode, skuLabel } from '@/femini/domain/orders';
 import { addDays, dmy } from '@/femini/domain/dates';
 import { buildOp, effects, GROUP_AR, KEPT_WHOLE, keptWhole, markOf, mkOrder, returnCode, returnOrder, MAY_GO_NEGATIVE, OPS, orderMarks, returnLines, type OpGroup, type OpHdr, type OpLine, type OpType, type ReturnExtra, type ReturnExtras, type ReturnMark, type ReturnMarks, type MkLineRef } from '@/femini/domain/ops';
@@ -26,7 +26,9 @@ import { CountReport } from '@/femini/components/CountReport';
 import { DocDetails } from '@/femini/components/DocDetails';
 import { ShopDetails } from '@/femini/components/ShopDetails';
 import { OpHistory } from '@/femini/components/OpHistory';
-import { RefsCell } from '@/femini/components/OrderRefs';
+import { MARK_KINDS, RefsCell, type MarkKind } from '@/femini/components/OrderRefs';
+import { StatePieces } from '@/femini/components/StatePieces';
+import { LocDetail } from '@/femini/components/LocDetail';
 import { refsOf, refsText } from '@/femini/domain/docRefs';
 import { AnswerBar, RequestNotes } from '@/femini/components/AnswerBar';
 import { isOverdue } from '@/femini/domain/holds';
@@ -47,6 +49,34 @@ const ICON: Record<string, typeof Truck> = { RCV: ArrowDownToLine, RTN: RotateCc
 const GROUP_TONE: Record<OpGroup, string> = { in: 'text-good bg-good/10', out: 'text-info bg-info/10', internal: 'text-warn bg-warn/10', control: 'text-accent bg-accent/10' };
 const SOURCE: Partial<Record<OpType, (h: OpHdr) => Loc | undefined>> = { SHP: () => 'READY', CLN: (h) => h.from ?? 'READY', FSD: (h) => (h.kind === 'scrap' ? 'SCRAP' : 'DIRTY'), FRC: () => 'FACTORY', LOS: () => 'LOST', SWP: () => 'READY' };
 const defaults = (t: OpType): OpHdr => (t === 'CLN' ? { from: 'READY', to: 'DIRTY' } : t === 'FSD' ? { kind: 'wash' } : t === 'CNT' ? { state: 'READY', cnt: {}, snap: {} } : t === 'RTN' ? { refs: [] } : {});
+
+/** the stock states to choose from, each with how many pieces it holds now */
+function StateTiles({ d, value, onChange, locs, label }: { d: Derived; value?: Loc; onChange: (l: Loc) => void; locs: Loc[]; label: string }) {
+  return (
+    <div role="group" aria-label={label} className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">{locs.map((l) => (
+      <button key={l} type="button" aria-pressed={value === l} onClick={() => onChange(l)} className={cn('grid gap-0.5 rounded-xl border px-3 py-2 text-start transition', value === l ? 'border-accent bg-accent/5 ring-1 ring-accent' : 'border-line2 bg-surface hover:border-accent/60')}>
+        <span className="flex items-center gap-1.5 text-sm font-medium"><i className={cn('size-2.5 shrink-0 rounded-full', LOC_COLOR[l])} />{LOC_AR[l]}</span>
+        <span className="text-xs text-muted"><b className="num text-sm text-ink">{fmt(locTotal(d.snap.balances, l))}</b> قطعة</span>
+      </button>))}</div>
+  );
+}
+
+/** Where the pieces that are not for sale are now: a tap shows them one by one, and what can be done with them. */
+function NotForSale({ d }: { d: Derived }) {
+  const [open, setOpen] = useState<Loc | null>(null);
+  return (
+    <section>
+      <h2 className="mb-2 text-sm font-semibold text-muted">الهالك والمفقود: فين دلوقتي</h2>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{(['DIRTY', 'FACTORY', 'SCRAP', 'LOST'] as Loc[]).map((l) => { const n = locTotal(d.snap.balances, l); return (
+        <button key={l} type="button" onClick={() => setOpen(l)} className="grid gap-1 rounded-2xl border border-line bg-surface p-4 text-start shadow-sm transition hover:border-accent/50 hover:shadow-md">
+          <span className="flex items-center gap-2 font-semibold"><i className={cn('size-2.5 shrink-0 rounded-full', LOC_COLOR[l])} />{LOC_AR[l]}</span>
+          <span><b className={cn('num text-2xl', !n && 'text-muted')}>{fmt(n)}</b> <span className="text-sm text-muted">قطعة</span></span>
+          <span className="text-xs text-muted">{n ? 'دوس تشوفهم بالموديل واللون والمقاس' : LOC_HINT[l]}</span>
+        </button>); })}</div>
+      {open && <LocDetail d={d} loc={open} onClose={() => setOpen(null)} />}
+    </section>
+  );
+}
 
 /* ------------------------------------------------------------------ launcher */
 function Launcher({ d, onPick, onDraft, onHold }: { d: Derived; onPick: (t: OpType) => void; onDraft: (x: OpDraft) => void; onHold: () => void }) {
@@ -74,6 +104,7 @@ function Launcher({ d, onPick, onDraft, onHold }: { d: Derived; onPick: (t: OpTy
           })}</div>
         </Card>
       )}
+      <NotForSale d={d} />
       {groups.map((g) => (
         <section key={g}>
           <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-muted">{g === 'in' ? <ArrowDownToLine className="size-4" /> : g === 'out' ? <ArrowUpFromLine className="size-4" /> : g === 'internal' ? <Shuffle className="size-4" /> : <ClipboardCheck className="size-4" />}{GROUP_AR[g]}</h2>
@@ -228,6 +259,24 @@ function SwapLines({ d, lines, set }: { d: Derived; lines: OpLine[]; set: SetLin
 /** the approver's choice of orders on a return waiting for approval (to approve, send back or open tickets on some of them) */
 interface OrderPick { on: Set<string>; set: (s: Set<string>) => void }
 
+/**
+ * The pieces of a line that did not come back: how many, and which they are, lost or kept by the customer (a partial delivery).
+ * Several can be split between the two. `lost`: false for a line that came back as another item (nothing of it is lost).
+ */
+function ShortCell({ n, l, p, lost, on }: { n: number; l: number; p: number; lost: boolean; on: (m: { l: number; p: number }) => void }) {
+  const all = l + p;
+  // one more keeps what was chosen; the first one is lost until said otherwise
+  const count = (v: number) => { if (!lost) on({ l: 0, p: v }); else if (v >= all) on(p && !l ? { l: 0, p: v } : { l: l + v - all, p }); else on({ l: Math.max(0, l - (all - v)), p: Math.min(p, v) }); };
+  const name = (kept: number) => (kept === 0 ? 'مفقود' : kept === all ? 'تسليم جزئي' : `${all - kept} مفقود + ${kept} تسليم جزئي`);
+  return (
+    <span className="inline-grid justify-items-start gap-1.5">
+      <Stepper tight v={all} max={n} on={count} label="ما رجعش" />
+      {all > 0 && (lost ? <select aria-label="القطع الناقصة: مفقود ولا تسليم جزئي" value={p} onChange={(e) => on({ l: all - Number(e.target.value), p: Number(e.target.value) })} className={cn('w-auto max-w-32 py-1 text-xs font-semibold', p === all ? 'border-info text-info' : 'border-crit text-crit')}>
+        {[0, all, ...Array.from({ length: all - 1 }, (_, i) => i + 1)].map((k) => <option key={k} value={k}>{name(k)}</option>)}</select> : <Pill tone="info">تسليم جزئي</Pill>)}
+    </span>
+  );
+}
+
 /** an expected Amazon / noon return as an order of the return: its pieces one by one, all sound until marked */
 const mkLine = (r: ExpectedReturn): MkLineRef => ({ ch: r.ch, order: r.order, code: r.code, lines: r.pieces.flatMap((p) => Array.from({ length: p.qty }, () => p.sku)) });
 
@@ -236,7 +285,7 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
   /** the variant picker, open on one order: to change what a line came back as (sku), or to add a piece the order never had */
   const [pick, setPick] = useState<{ ref: string; sku?: string } | null>(null);
   const refs = hdr.refs ?? []; const marks = hdr.marks ?? {}; const extras = hdr.extras ?? {}; const sheets = hdr.sheets ?? []; const tickets = hdr.tickets ?? {};
-  const [only, setOnly] = useState<'all' | 'bad' | 'ok'>('all');
+  const [only, setOnly] = useState<'all' | 'ok' | MarkKind>('all');
   // the order of a code: the live orders first, then the orders of archived pickups (a reference for returns only)
   const ordOf = (ref: string) => returnOrder(hdr, ref, (r) => d.orderMap.get(r) ?? d.archivedOrders.get(r));
   const codeOf = (ref: string) => returnCode(hdr, ref);
@@ -328,7 +377,7 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
   const bad = (r: string) => !state.get(r)?.plain || !!tickets[r];
   const nBad = refs.filter(bad).length;
   const allSwaps = refs.reduce((a, r) => a + (state.get(r)?.swaps ?? 0), 0); const allEx = refs.reduce((a, r) => a + (state.get(r)?.nEx ?? 0), 0);
-  const shown = refs.filter((r) => orderHit(r) && (only === 'all' || (only === 'bad') === bad(r))).map((r, i) => [r, i] as const)
+  const shown = refs.filter((r) => orderHit(r) && (only === 'all' || (only === 'ok' ? !bad(r) : (state.get(r)?.[only] ?? 0) > 0))).map((r, i) => [r, i] as const)
     .sort((a, b) => Number(bad(b[0])) - Number(bad(a[0])) || a[1] - b[1]).map(([r]) => r);
   const toggle = (r: string, on: boolean) => { if (!sel) return; const n = new Set(sel.on); if (on) n.add(r); else n.delete(r); sel.set(n); };
   const hitPieces = tokens.length ? shown.reduce((a, r) => { const o = ordOf(r); if (!o) return a; const cnt = o.lines.filter((s) => lineHit(r, s)).length; return a + cnt + (extras[r] ?? []).filter((e) => extraHit(r, e)).reduce((b, e) => b + e.n, 0); }, 0) : 0;
@@ -354,12 +403,14 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
           {nBad > 0 && nBad < refs.length && <Button size="sm" variant="ghost" onClick={() => sel.set(new Set(refs.filter((r) => !bad(r))))}>السليم بس ({fmt(refs.length - nBad)})</Button>}
           <span className="ms-auto flex flex-wrap items-center gap-1.5">{tot.r > 0 && <Pill tone="good">سليم {fmt(tot.r)}</Pill>}{tot.d > 0 && <Pill tone="warn">نضافة {fmt(tot.d)}</Pill>}{tot.x > 0 && <Pill tone="crit">هالك {fmt(tot.x)}</Pill>}{lost > 0 && <Pill tone="crit">مفقود {fmt(lost)}</Pill>}{kept > 0 && <Pill tone="info">تسليم جزئي {fmt(kept)}</Pill>}</span>
         </div> : <><div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface p-3 text-sm">
-          <b className="num">{fmt(refs.length)}</b> بوليصة · <b className="num">{fmt(tot.n)}</b> قطعة:
+          <b className="num">{fmt(refs.length)}</b> {mk ? 'أوردر' : 'بوليصة'} · <b className="num">{fmt(tot.n)}</b> قطعة:
           <Pill tone="good">سليم {fmt(tot.r)}</Pill><Pill tone="warn">نضافة {fmt(tot.d)}</Pill><Pill tone="crit">هالك {fmt(tot.x)}</Pill><Pill tone="info">مفقود {fmt(lost)}</Pill><Pill tone="info">تسليم جزئي {fmt(kept)}</Pill><Pill tone="info">رجع مختلف {fmt(allSwaps)}</Pill><Pill tone="info">قطع زيادة {fmt(allEx)}</Pill>
-          <span className="text-xs text-muted">الطبيعي كله سليم: افتح البوليصة وزوّد النضافة أو الهالك أو المفقود. القطع اللي العميل أخدها ودفع تمنها اكتبها «تسليم جزئي».</span>
+          <span className="text-xs text-muted">الطبيعي كله سليم: افتح البوليصة وعلّم النضافة أو الهالك. القطع اللي ما رجعتش اكتب عددها واختار: «مفقود» ولا «تسليم جزئي» (العميل أخدها ودفع تمنها).</span>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <Seg value={only} onChange={setOnly} options={[['all', `الكل (${fmt(refs.length)})`], ['bad', `فيه ملاحظة (${fmt(nBad)})`], ['ok', `كله سليم (${fmt(refs.length - nBad)})`]]} />
+          <Chip pressed={only === 'all'} onClick={() => setOnly('all')}>الكل ({fmt(refs.length)})</Chip>
+          <Chip pressed={only === 'ok'} onClick={() => setOnly('ok')}>كله سليم ({fmt(refs.length - nBad)})</Chip>
+          {MARK_KINDS.map(([k, label]) => { const c = refs.filter((r) => (state.get(r)?.[k] ?? 0) > 0).length; return c > 0 && <Chip key={k} pressed={only === k} onClick={() => setOnly(only === k ? 'all' : k)}>{label} ({fmt(c)})</Chip>; })}
           {sel && <span className="ms-auto flex flex-wrap items-center gap-1.5">
             <span className="text-xs text-muted">اختار:</span>
             <Button size="sm" onClick={() => sel.set(new Set(refs.filter((r) => !bad(r))))}>كله سليم ({fmt(refs.length - nBad)})</Button>
@@ -386,7 +437,7 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
                   </span>
                 </summary>
                 <div className="grid gap-3 border-t border-line p-3">
-                  <TableWrap><table className="text-sm"><thead><tr>{['الصنف', 'القطع', 'سليم', 'نضافة', 'هالك', 'مفقود', 'تسليم جزئي'].map((h) => <th key={h} className={th + ' !px-1 whitespace-nowrap'}>{h}</th>)}</tr></thead>
+                  <TableWrap><table className="text-sm"><thead><tr>{['الصنف', 'القطع', 'سليم', 'نضافة', 'هالك', 'ما رجعش'].map((h) => <th key={h} className={th + ' !px-1 whitespace-nowrap'}>{h}</th>)}</tr></thead>
                     <tbody>{Object.entries(cnt).map(([sku, n]) => {
                       const { as, d: dd, x: xx, l: ll, p: pp } = markOf(sku, n, m[sku]);
                       return <tr key={sku} className={lineHit(ref, sku) ? 'bg-accent/10' : ''}>
@@ -396,8 +447,7 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
                         <td className={td + ' !px-1'}><b className="num text-good">{n - dd - xx - ll - pp}</b></td>
                         <td className={td + ' !px-1'}><Stepper tight v={dd} max={n - xx - ll - pp} on={(v) => setMark(ref, sku, { d: v })} label="نضافة" /></td>
                         <td className={td + ' !px-1'}><Stepper tight v={xx} max={n - dd - ll - pp} on={(v) => setMark(ref, sku, { x: v })} label="هالك" /></td>
-                        <td className={td + ' !px-1'}>{as ? <span className="text-muted">—</span> : <Stepper tight v={ll} max={n - dd - xx - pp} on={(v) => setMark(ref, sku, { l: v })} label="مفقود" />}</td>
-                        <td className={td + ' !px-1'} title="قطع العميل أخدها ودفع تمنها: مش راجعة ومش مفقودة"><Stepper tight v={pp} max={n - dd - xx - ll} on={(v) => setMark(ref, sku, { p: v })} label="تسليم جزئي" /></td></tr>;
+                        <td className={td + ' !px-1'}><ShortCell n={n - dd - xx} l={ll} p={pp} lost={!as} on={(v) => setMark(ref, sku, v)} /></td></tr>;
                     })}</tbody></table></TableWrap>
                   {ex.length > 0 && <TableWrap><table className="text-sm"><thead><tr>{['قطعة زيادة رجعت مع الأوردر', 'القطع', 'سليم', 'نضافة', 'هالك', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
                     <tbody>{ex.map((e) => { const upd = (patch: Partial<ReturnExtra>) => setExtras(ref, ex.map((y) => (y.sku === e.sku ? { ...y, ...patch } : y))); const dd = e.d ?? 0, xx = e.x ?? 0; return (
@@ -487,13 +537,20 @@ function ReturnReviewBox({ review, approver, note, setNote, onNote }: { review?:
   );
 }
 
+/** the lines of one Amazon / noon order as one order: the marks of an item in two of them are added up */
+function mergeLines(h: OpHdr, refs: string[]) {
+  const marks: Record<string, ReturnMark> = {};
+  for (const r of refs) for (const [sku, m] of Object.entries(h.marks?.[r] ?? {})) { const x = marks[sku]; marks[sku] = x ? { d: (x.d ?? 0) + (m.d ?? 0), x: (x.x ?? 0) + (m.x ?? 0), l: (x.l ?? 0) + (m.l ?? 0), p: (x.p ?? 0) + (m.p ?? 0), as: x.as || m.as } : m; }
+  return { lines: refs.flatMap((r) => h.mk?.[r]?.lines ?? []), marks, extras: refs.flatMap((r) => h.extras?.[r] ?? []) };
+}
+
 /** `card`: draws the request inside the home page's approval card: what to decide in one column, the answer in its foot. */
-export function OpForm({ d, type, draft, prefill, inbox, take, onMarket, card, onDone, onBack, onSent, onAnswered, onOpen }: { card?: (body: ReactNode, foot: ReactNode) => ReactNode; d: Derived; type: OpType; draft?: OpDraft | null; /** items an alert sent, see prefillLines */ prefill?: string[]; /** a returns sheet from the WhatsApp inbox, see ReturnLines */ inbox?: InboxItem; /** a return of Amazon / noon orders: the lines chosen on their page ([]: none yet) */ take?: string[]; /** goes from the shop's returns to Amazon's / noon's and back, while the form is empty */ onMarket?: (on: boolean) => void; onDone: (doc: string) => void; onBack: () => void; /** sent for approval */ onSent: () => void; /** a waiting request got its full answer */ onAnswered: (id: string) => void; onOpen: (no: string) => void }) {
+export function OpForm({ d, type, draft, prefill, inbox, take, start, onMarket, card, onDone, onBack, onSent, onAnswered, onOpen }: { card?: (body: ReactNode, foot: ReactNode) => ReactNode; d: Derived; type: OpType; draft?: OpDraft | null; /** items an alert sent, see prefillLines */ prefill?: string[]; /** a returns sheet from the WhatsApp inbox, see ReturnLines */ inbox?: InboxItem; /** a return of Amazon / noon orders: the lines chosen on their page ([]: none yet) */ take?: string[]; /** what the link that opened the form already chose (the states to move between, the kind of sending) */ start?: Partial<OpHdr>; /** goes from the shop's returns to Amazon's / noon's and back, while the form is empty */ onMarket?: (on: boolean) => void; onDone: (doc: string) => void; onBack: () => void; /** sent for approval */ onSent: () => void; /** a waiting request got its full answer */ onAnswered: (id: string) => void; onOpen: (no: string) => void }) {
   const qc = useQueryClient();
   // the inbox item is closed with what it became, once the return is confirmed or sent for approval
   const closeInbox = (r: string) => { if (inbox) void actInbox(inbox.id, 'done', r).finally(() => qc.invalidateQueries({ queryKey: INBOX_KEY })); };
   const act = useAct(); const nav = useNavigate(); const meta = OPS.find((o) => o.type === type)!; const I = ICON[type];
-  const [hdr, setHdr] = useState<OpHdr>((draft?.hdr as OpHdr) ?? { ...defaults(type), ...(take ? { mk: {} } : {}) });
+  const [hdr, setHdr] = useState<OpHdr>((draft?.hdr as OpHdr) ?? { ...defaults(type), ...start, ...(take ? { mk: {} } : {}) });
   const [lines, setLinesState] = useState<OpLine[]>(() => (draft?.lines as unknown as OpLine[]) ?? (prefill?.length ? prefillLines(d, type, prefill) : []));
   const set: SetLines = (f) => setLinesState(f);
   const [date, setDate] = useState(draft?.date ?? d.today); const [photo, setPhoto] = useState<File | null>(null); const [busy, setBusy] = useState(false);
@@ -512,15 +569,19 @@ export function OpForm({ d, type, draft, prefill, inbox, take, onMarket, card, o
   const openTickets = async (h: OpHdr, refs: string[], at: { by: string; when?: string; link?: string; note?: string }, any = false) => {
     const got: Record<string, string> = {}; const bad: string[] = [];
     if (!serverEdition) return { got, bad };
+    // an Amazon / noon order whose lines came back apart gets one ticket, with what is wrong in all of them
+    const seen = new Set<string>();
     for (const ref of refs) {
-      if (h.tickets?.[ref]) continue;
+      if (h.tickets?.[ref] || seen.has(ref)) continue;
       const o = ordOfRef(ref); if (!o) continue;
-      const code = returnCode(h, ref); const t = returnTicket(h.mk ? { ...o, ref: code, waybill: undefined } : o, h.marks?.[ref], h.extras?.[ref], name, at); if (!t.problem && !any) continue;
+      const group = h.mk ? refs.filter((r) => returnCode(h, r) === returnCode(h, ref)) : [ref]; group.forEach((r) => seen.add(r));
+      const all = group.length > 1 ? mergeLines(h, group) : { lines: o.lines, marks: h.marks?.[ref], extras: h.extras?.[ref] };
+      const code = returnCode(h, ref); const t = returnTicket(h.mk ? { ...o, lines: all.lines, ref: code, waybill: undefined } : o, all.marks, all.extras, name, at); if (!t.problem && !any) continue;
       try {
-        const res = await opsApi<{ ticket: Ticket }>('POST', '/api/tickets', { action: 'create', force: false, t: { type: 'return', section: h.mk ? 'market' : 'return', refs: code, title: t.title, follow: 'warehouse', text: t.text, files: [] } });
-        got[ref] = res.ticket.no;
+        const res = await opsApi<{ ticket: Ticket }>('POST', '/api/tickets', { action: 'create', force: false, t: { type: t.type, section: h.mk ? 'market' : 'return', refs: code, title: t.title, follow: 'warehouse', text: t.text, files: [] } });
+        for (const r of group) got[r] = res.ticket.no;
       } catch (e) {
-        if (e instanceof ApiError && e.code === 'duplicate') got[ref] = String((e.data.dup as Ticket | undefined)?.no ?? '');
+        if (e instanceof ApiError && e.code === 'duplicate') for (const r of group) got[r] = String((e.data.dup as Ticket | undefined)?.no ?? '');
         else bad.push(`${code}: ${(e as Error).message}`);
       }
     }
@@ -663,10 +724,10 @@ export function OpForm({ d, type, draft, prefill, inbox, take, onMarket, card, o
               <Field label="اسم المحل (إجباري)"><input list="shops" value={hdr.shop ?? ''} onChange={(e) => setHdr({ ...hdr, shop: e.target.value })} /><datalist id="shops">{(d.snap.shops ?? []).map((s) => <option key={s} value={s} />)}</datalist></Field>
               <Field label="ملاحظة"><input value={hdr.note ?? ''} onChange={(e) => setHdr({ ...hdr, note: e.target.value })} /></Field></>}
             {type === 'CLN' && <>
-              <Field label="من حالة"><select value={hdr.from} onChange={(e) => { const v = e.target.value as Loc; setHdr({ ...hdr, from: v, to: v === hdr.to ? LOCS.find((l) => l !== v) : hdr.to }); }}>{LOCS.map((l) => <option key={l} value={l}>{LOC_AR[l]}</option>)}</select></Field>
-              <Field label="إلى حالة"><select value={hdr.to} onChange={(e) => setHdr({ ...hdr, to: e.target.value as Loc })}>{LOCS.filter((l) => l !== hdr.from).map((l) => <option key={l} value={l}>{LOC_AR[l]}</option>)}</select></Field>
+              <div className="grid gap-1.5 sm:col-span-3"><b className="text-sm">القطع فين دلوقتي؟</b><StateTiles d={d} label="من حالة" value={hdr.from} locs={LOCS} onChange={(v) => { if (v === hdr.from) return; setHdr({ ...hdr, from: v, to: v === hdr.to ? (v === 'READY' ? 'DIRTY' : 'READY') : hdr.to }); set(() => []); }} /></div>
+              <div className="grid gap-1.5 sm:col-span-3"><b className="text-sm">هتروح فين؟</b><StateTiles d={d} label="إلى حالة" value={hdr.to} locs={LOCS.filter((l) => l !== hdr.from)} onChange={(to) => setHdr({ ...hdr, to })} /></div>
               <Field label="السبب" className="sm:col-span-3"><input value={hdr.reason ?? ''} onChange={(e) => setHdr({ ...hdr, reason: e.target.value })} placeholder="بقعة، خيط، غسيل..." /></Field></>}
-            {type === 'FSD' && <div className="sm:col-span-2"><Field label="نوع الإرسال"><Seg value={hdr.kind ?? 'wash'} onChange={(kind) => { setHdr({ ...hdr, kind }); set(() => []); }} options={[['wash', 'غسيل (هيرجع)'], ['scrap', 'تسليم هالك']]} /></Field></div>}
+            {type === 'FSD' && <div className="sm:col-span-2"><Field label="نوع الإرسال"><Seg value={hdr.kind ?? 'wash'} onChange={(kind) => { setHdr({ ...hdr, kind }); set(() => []); }} options={[['wash', `هالك نظافة: غسيل وهيرجع (${fmt(locTotal(d.snap.balances, 'DIRTY'))})`], ['scrap', `هالك نهائي: تسليم (${fmt(locTotal(d.snap.balances, 'SCRAP'))})`]]} /></Field></div>}
           </div>
             {type === 'RCV' && <div className="mt-3"><PhotoInput file={photo} onChange={setPhoto} label="صورة الورقة الموقّعة من الطرفين" /></div>}
           </Card>
@@ -678,6 +739,13 @@ export function OpForm({ d, type, draft, prefill, inbox, take, onMarket, card, o
             {type === 'RTN' ? <ReturnLines d={d} hdr={hdr} setHdr={setHdr} lines={lines} set={set} onSheet={(f) => setSheetFiles((x) => [...x, f])} pick={partial ? { on: picked, set: setPicked } : undefined} inbox={inbox} take={take} draftId={draftId} />
               : type === 'CNT' ? <CountSheet d={d} hdr={hdr} setHdr={setHdr} focus={prefill} />
               : type === 'SWP' ? (swapApprover ? <SwapView d={d} lines={lines} /> : <SwapLines d={d} lines={lines} set={set} />)
+              : from && from !== 'READY' ? <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+                <section className="grid grid-cols-[minmax(0,1fr)] gap-2"><h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold"><i className={cn('size-2.5 rounded-full', LOC_COLOR[from])} />الموجود دلوقتي في «{LOC_AR[from]}»: <span><span className="num">{fmt(locTotal(d.snap.balances, from))}</span> قطعة</span></h3>
+                  <StatePieces d={d} loc={from} picked={new Map(lines.map((l) => [l.sku, l.q + (l.rej ?? 0)]))} onAdd={(items) => set((ls) => items.reduce((a, x) => addLine(a, x.sku, x.q, type === 'LOS' ? { res: 'FOUND' } : type === 'FRC' ? { rej: 0 } : {}, qty(d.snap.balances, x.sku, from)), ls))} />
+                  <details className="group"><summary className="cursor-pointer text-sm font-medium text-accent">أو اختار صنف واكتب عدده</summary><div className="pt-2"><VariantPicker d={d} from={from} onAdd={(s, q) => set((l) => addLine(l, s, q, type === 'LOS' ? { res: 'FOUND' } : type === 'FRC' ? { rej: 0 } : {}, qty(d.snap.balances, s, from)))} /></div></details>
+                </section>
+                {lines.length > 0 && <section className="grid grid-cols-[minmax(0,1fr)] gap-2"><h3 className="text-sm font-semibold">اللي في العملية دي ({fmt(lines.reduce((a, l) => a + l.q + (l.rej ?? 0), 0))} قطعة)</h3><SimpleLines d={d} type={type} lines={lines} set={set} from={from} /></section>}
+              </div>
               : <div className="grid gap-3"><VariantPicker d={d} from={from} onAdd={(s, q) => set((l) => addLine(l, s, q, type === 'LOS' ? { res: 'FOUND' } : type === 'FRC' ? { rej: 0 } : type === 'SRT' ? { to: 'READY' } : {}, from && !MAY_GO_NEGATIVE.has(type) ? qty(d.snap.balances, s, from) : undefined))} /><SimpleLines d={d} type={type} lines={lines} set={set} from={from} /></div>}
           </Card>
         </div>
@@ -820,10 +888,13 @@ export default function Operations() {
   const inboxItem = inboxId ? (inboxQ.data ?? []).find((x) => x.id === inboxId && x.slot === 'returns' && (x.status === 'new' || x.status === 'busy')) : undefined;
   // «وصل» on the Amazon / noon page: /operations?op=RTN&mk=<line>,<line> (mk=1: that kind of return, nothing chosen yet)
   const mkP = op === 'RTN' ? sp.get('mk') : null;
+  // from a stock state's own sheet: /operations?op=CLN&from=DIRTY&to=READY, /operations?op=FSD&kind=scrap
+  const locP = (k: string) => LOCS.find((l) => l === sp.get(k));
+  const startP: Partial<OpHdr> | undefined = op === 'CLN' && locP('from') && locP('to') && sp.get('from') !== sp.get('to') ? { from: locP('from'), to: locP('to') } : op === 'FSD' && sp.get('kind') === 'scrap' ? { kind: 'scrap' } : undefined;
   // leaving the form (or picking another operation) drops the items an alert sent with it
   const nav = useNavigate();
   useEffect(() => { if (op === 'RCV' && !draftId) nav('/deliveries'); }, [op, draftId, nav]);   // a receipt is answered on a factory delivery, never written here
-  const go = (p: Record<string, string | null>) => { const n = new URLSearchParams(sp); if ('op' in p) { n.delete('skus'); n.delete('inbox'); n.delete('mk'); } for (const k in p) { const v = p[k]; if (v == null) n.delete(k); else n.set(k, v); } setSp(n); };
+  const go = (p: Record<string, string | null>) => { const n = new URLSearchParams(sp); if ('op' in p) { n.delete('skus'); n.delete('inbox'); for (const k of ['mk', 'from', 'to', 'kind']) n.delete(k); } for (const k in p) { const v = p[k]; if (v == null) n.delete(k); else n.set(k, v); } setSp(n); };
   const draftOf = (id: string | null) => (d?.snap.drafts ?? []).find((x) => x.id === id);
   // confirmed, sent or answered: the same operation's page stays, with an empty form for the next one
   const [round, setRound] = useState(0);
@@ -841,7 +912,7 @@ export default function Operations() {
       <PageHead title="العمليات" sub="أي حركة بتغيّر المخزون بتتسجل هنا. الشحن بالإسكان من صفحة الأوردرات." />
       <Tabs value={tab} onChange={(t) => go({ tab: t === 'new' ? null : t, op: null, draft: null, new: null })} tabs={[['new', 'عملية جديدة'], ['docs', `آخر العمليات (${d.snap.docs.length})`], ['shops', `توريدات المحل${pendingShop ? ` · ${pendingShop}` : ''}`], ['counts', 'تقرير الجرد']]} />
       {tab === 'new' && (op && OPS.some((o) => o.type === op) && (op !== 'SWP' || canSwap())
-        ? <OpForm key={`${op}-${draftId ?? ''}-${skusP}-${inboxItem?.id ?? ''}-${mkP ?? ''}-${round}`} d={d} type={op} draft={draft} prefill={prefill} inbox={op === 'RTN' && !draft ? inboxItem : undefined} take={mkP && !draft ? mkP.split(',').filter((x) => x !== '1') : undefined} onMarket={(on) => go({ mk: on ? '1' : null })} onBack={() => go({ op: null, draft: null })} onSent={() => again()} onAnswered={() => again()} onDone={(no) => again(op === 'SHP' ? { doc: no } : {})} onOpen={(no) => go({ doc: no })} />
+        ? <OpForm key={`${op}-${draftId ?? ''}-${skusP}-${inboxItem?.id ?? ''}-${mkP ?? ''}-${JSON.stringify(startP ?? '')}-${round}`} d={d} type={op} draft={draft} prefill={prefill} inbox={op === 'RTN' && !draft ? inboxItem : undefined} start={startP} take={mkP && !draft ? mkP.split(',').filter((x) => x !== '1') : undefined} onMarket={(on) => go({ mk: on ? '1' : null })} onBack={() => go({ op: null, draft: null })} onSent={() => again()} onAnswered={() => again()} onDone={(no) => again(op === 'SHP' ? { doc: no } : {})} onOpen={(no) => go({ doc: no })} />
         : <Launcher d={d} onPick={(t) => t === 'RCV' ? nav('/deliveries') : go({ op: t, draft: null })} onDraft={(x) => go({ op: x.type, draft: x.id })} onHold={() => go({ tab: 'holds', new: null })} />)}
       {tab === 'docs' && <Docs d={d} onOpen={(no) => go({ doc: no })} />}
       {tab === 'counts' && <CountReport d={d} />}

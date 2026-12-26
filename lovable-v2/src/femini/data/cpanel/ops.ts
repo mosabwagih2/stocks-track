@@ -49,6 +49,7 @@ export interface Ticket {
 }
 export interface TicketsData {
   list: Ticket[]; types: Record<string, string>; follow: Record<string, string>; outcomes: Record<string, string>; sections: Record<string, string>;
+  /** what a new ticket may be about, and how one is closed: fewer than the names above, which older tickets still use */ newTypes: string[]; closeWith: string[];
   manager: boolean; canOpen: boolean; people: { id: string; name: string }[];
 }
 

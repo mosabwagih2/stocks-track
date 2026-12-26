@@ -18,7 +18,11 @@ final class Tickets
 {
     public const TYPES = ['return' => 'مرتجع', 'shipping' => 'مشكلة شحن', 'lost' => 'قطعة مفقودة', 'damaged' => 'قطعة تالفة', 'wrong' => 'قطعة غلط', 'customer' => 'طلب عميل', 'other' => 'حاجة تانية'];
     public const FOLLOW = ['courier' => 'شركة الشحن', 'warehouse' => 'المخزن', 'factory' => 'المصنع', 'cs' => 'خدمة العملاء', 'shop' => 'المحل', 'other' => 'مكان تاني'];
-    public const OUTCOMES = ['solved' => 'اتحلّت', 'replaced' => 'اتبدّلت القطعة', 'back_stock' => 'القطعة رجعت المخزن', 'compensated' => 'اتعوّضنا', 'lost' => 'اتأكد إنها ضاعت', 'cancelled' => 'اتلغت', 'none' => 'من غير إجراء'];
+    /** what a ticket may be opened about, most common first; the older kinds in TYPES stay for the tickets that have them */
+    public const NEW_TYPES = ['lost', 'wrong', 'damaged', 'shipping', 'other'];
+    public const OUTCOMES = ['solved' => 'اتحلّت', 'replaced' => 'اتبدّلت القطعة', 'back_stock' => 'القطعة رجعت المخزن', 'compensated' => 'اتعوّضنا', 'lost' => 'اتأكد إنها ضاعت', 'cancelled' => 'اتلغت', 'none' => 'من غير إجراء', 'with_customer' => 'طلعت مع العميل (تسليم جزئي)'];
+    /** how a ticket is closed, by where the piece ended up; the older outcomes stay for the tickets closed with them (and pages still open) */
+    public const CLOSE_WITH = ['back_stock', 'with_customer', 'compensated', 'lost', 'solved'];
 
     /** the part of the work a ticket is about: a customer return, a factory delivery, a shop supply, an Amazon / noon order, a Vendoor order */
     public const SECTIONS = ['return' => 'مرتجع عملاء', 'delivery' => 'توريد المصنع', 'shop' => 'توريد المحل', 'market' => 'أمازون ونون', 'order' => 'أوردر فيندور', 'other' => 'عام'];

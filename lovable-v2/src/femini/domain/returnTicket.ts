@@ -32,5 +32,7 @@ export function returnTicket(o: TicketOrder, m: Record<string, ReturnMark> = {},
     at.note?.trim() && `ملاحظة: ${at.note.trim()}`,
     at.link && `المرتجع: ${at.link}`,
   ].filter(Boolean).join('\n');
-  return { problem: rows.length > 0, title: `مرتجع ${o.ref}${bits ? `: ${bits}` : ''}`, text };
+  // what the ticket is about, by its worst problem: a piece that is not there, another one in its place, or a damaged one
+  const type = sum.l ? 'lost' : sum.swap || sum.extra ? 'wrong' : 'damaged';
+  return { problem: rows.length > 0, type, title: `مرتجع ${o.ref}${bits ? `: ${bits}` : ''}`, text };
 }

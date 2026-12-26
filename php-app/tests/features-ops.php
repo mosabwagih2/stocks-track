@@ -108,6 +108,8 @@ ok('someone else cannot update a ticket', $s === 403, $s);
 ok('the admin adds an update', $s === 200 && count($j['ticket']['timeline']) === 2, $j);
 [$s, $j] = $admin->call('POST', '/api/tickets', ['action' => 'close', 'id' => $T1, 'outcome' => 'nope']);
 ok('closing needs a known outcome', $s === 422, $j);
+[, $j] = $admin->call('GET', '/api/tickets');
+ok('five ways to close, each with its name, the partial delivery one of them', $j['closeWith'] === ['back_stock', 'with_customer', 'compensated', 'lost', 'solved'] && !array_diff($j['closeWith'], array_keys($j['outcomes'])) && !array_diff($j['newTypes'], array_keys($j['types'])), $j['closeWith'] ?? null);
 [$s, $j] = $admin->call('POST', '/api/tickets', ['action' => 'close', 'id' => $T1, 'outcome' => 'compensated', 'note' => 'اتعوضنا 300']);
 ok('the admin closes it with an outcome', $s === 200 && $j['ticket']['status'] === 'closed' && $j['ticket']['outcome'] === 'compensated' && $j['ticket']['closedAt'] !== null, $j);
 [$s, $j] = $packer->call('POST', '/api/tickets', ['action' => 'reopen', 'id' => $T1]);
