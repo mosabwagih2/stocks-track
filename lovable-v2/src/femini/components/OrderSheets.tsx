@@ -265,7 +265,7 @@ function LinkLines({ d, lines }: { d: Derived; lines: unknown[] }) {
                 <b className="font-mono">{g.code}</b> <span className="text-xs text-muted">{g.model ? `موجود في الكتالوج وناقصه ${vs.length} لون/مقاس` : 'مش في الكتالوج'}</span>
                 <span className="block text-xs text-muted">{colors.join('، ')} · {sizes.join('، ')} · {g.n} قطعة</span>
               </span>
-              <Button size="sm" variant="primary" onClick={() => setLink(g.model ? { model: g.model, add: vs } : EXACT_CODE.test(g.code) ? { model: null, code: g.code, exact: true, colors, sizes } : { model: null, code: normalizeModelCode(g.code), exact: false, colors, sizes })}>ربط الصنف</Button>
+              <Button size="sm" variant="primary" onClick={() => setLink(g.model ? { model: g.model, add: vs } : EXACT_CODE.test(g.code) ? { model: null, code: g.code, exact: true, colors, sizes } : { model: null, code: normalizeModelCode(g.code).replace(/^\d+$/, ''), exact: false, colors, sizes })}>ربط الصنف</Button>
             </li>
           );
         })}

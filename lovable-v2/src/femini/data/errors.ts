@@ -20,7 +20,7 @@ function friendlyErrorRaw(e: unknown): string {
     [/cannot remove (\S+): it has stock/, 'لا يمكن الإزالة: عليه رصيد'],
     [/cannot remove (\S+): it has open demand/, 'لا يمكن الإزالة: عليه طلب مفتوح'],
     [/model already exists/, 'كود الموديل موجود بالفعل'],
-    [/bad model code/, 'كود الموديل حروف إنجليزية وأرقام، ويبدأ بحرف'],
+    [/bad model code/, 'كود الموديل حروف إنجليزية أو أرقام، ومش بيبدأ بصفر'],
     [/pickup has shipped orders/, 'لا يمكن حذف بيك أب فيه أوردرات مشحونة'],
   ];
   for (const [re, ar] of map) if (re.test(m)) return ar;

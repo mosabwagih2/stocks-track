@@ -23,7 +23,7 @@ describe('a model linked from a pickup keeps the code exactly as the pickup writ
     await r.catalogNewModel({ ...base, code: 'FC-PAN7' });
     await expect(r.catalogNewModel({ ...base, code: 'fc-pan7' })).rejects.toThrow(/موجود/);
     await expect(r.catalogNewModel({ ...base, code: 'FC PAN8' })).rejects.toThrow(/حرف إنجليزي/);
-    await expect(r.catalogNewModel({ ...base, code: '9FC' })).rejects.toThrow();
+    await expect(r.catalogNewModel({ ...base, code: '01' })).rejects.toThrow();
     await expect(r.catalogNewModel({ ...base, code: 'A'.repeat(25) })).rejects.toThrow();
     await expect(r.catalogNewModel({ ...base, code: 'FC-' + 'B'.repeat(21), sizes: ['EXTRALARGE12'] })).rejects.toThrow(/40/);
   });
@@ -35,6 +35,17 @@ describe('a model linked from a pickup keeps the code exactly as the pickup writ
     expect(validateNewModel({ code: 'FC-PAN6-Bundle', name: 'x', min: '', colors: ['a'], sizes: ['M'] }, false, true)).toEqual({});
     expect(validateNewModel({ code: 'FC-PAN6-Bundle', name: 'x', min: '', colors: ['a'], sizes: ['M'] }, false, false).code).toBeTruthy();   // by hand it is still capped at 10 letters and digits
     expect(EXACT_CODE.test('Women A6')).toBe(false);
+  });
+  it('a number alone or a letter alone is a model, and the pickup matches it', async () => {
+    const r = createMemoryRepo();
+    const base = { name: 'بانتي', colors: ['احمر'], sizes: ['M'], minAlert: 0 };
+    for (const code of ['1', '2', 'Z', '1A']) expect(await r.catalogNewModel({ ...base, code })).toEqual({ model: code, skus: 1 });
+    await expect(r.catalogNewModel({ ...base, code: '1' })).rejects.toThrow(/موجود/);
+    await expect(r.catalogNewModel({ ...base, code: '0' })).rejects.toThrow(/صفر/);
+    expect((await r.catalogNewModel({ ...base, code: '1-2', exact: true })).model).toBe('1-2');   // from a pickup it stays as written
+    const s = await r.snapshot(); const id = (m: string) => s.skus.find((k) => k.model === m)?.id; const map = itemMapper(s.skus);
+    expect(id('1')).toMatch(/^1-[A-Z0-9]+-M$/);
+    for (const [code, m] of [['1', '1'], ['FC-1', '1'], ['FC-2', '2'], ['FC-Z', 'Z'], ['1-A', '1A'], ['1-2', '1-2']]) expect(map(code, 'M', 'احمر')).toEqual({ model: m, id: id(m) });
   });
   it('the production line is read without the FC- prefix', () => {
     expect(['FC-PAN6-Bundle', 'PAN6BUNDLE', 'fc-br2', 'SH1', 'FC-NEW9'].map((m) => lineBase(m).match(/^(PAN|BR|SH)/)?.[1] ?? 'other')).toEqual(['PAN', 'PAN', 'BR', 'SH', 'other']);

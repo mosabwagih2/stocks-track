@@ -18,6 +18,8 @@ describe('which catalog model a pickup code stands for', () => {
   it('never guesses between two models that both fit, and ignores a code with no letters or digits', () => {
     expect(resolveModel(['PAN 6 Bundle', 'PAN6 Bundle'], 'FC-PAN6-Bundle')).toBeNull();
     expect(resolveModel(['PAN6 Bundle'], 'FC-')).toBeNull();
+    for (const code of ['باندل 1', 'موديل-1', '1-2', '1.2', 'FC-1-2', 'PAN1', 'FC-11']) expect(resolveModel(['1', '12'], code)).toBeNull();   // a number alone is never guessed
+    expect(resolveModel(['1', '12'], 'FC-1')).toBe('1'); expect(resolveModel(['1', '12'], ' 12 ')).toBe('12');
     expect(resolveModel(['موديل'], 'FC-غيره')).toBeNull();   // two codes with no Latin letters or digits are never "the same"
     expect(resolveModel(['PAN6 Bundle', 'PAN6BUNDLE'], 'FC-PAN6-Bundle')).toBe('PAN6BUNDLE');   // an exact fit wins
   });

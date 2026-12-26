@@ -21,14 +21,16 @@ const alnum = (x: string) => x.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 /** The catalog model a pickup code stands for, or null. The code as written, without its prefix, upper-cased, or reduced to
  * letters and digits; and last the same code written with other dashes, spaces or case ("FC-PAN6-Bundle" for a model coded
- * "PAN6 Bundle"), but only when exactly ONE model fits: two that fit are never guessed between. */
+ * "PAN6 Bundle"), but only when exactly ONE model fits: two that fit are never guessed between. A model may be coded with a
+ * number alone ("1"), so a code that only leaves digits behind ("باندل 1", "1-2") is never reduced to it: it must be that number. */
 export function resolveModel(models: Iterable<string>, code: string, alias: Record<string, string> = {}): string | null {
   const set = models instanceof Set ? models : new Set(models);
   const c = String(code).trim(); if (alias[c]) return alias[c];
   const bare = c.replace(/^(FC-|Women\s+)/i, '');
-  const exact = [c, bare, bare.toUpperCase(), alnum(bare)].find((m) => set.has(m));
+  const left = alnum(bare); const key = /[A-Z]/.test(left) || left === bare.trim() ? left : '';
+  const exact = [c, bare, bare.toUpperCase(), key].find((m) => set.has(m));
   if (exact) return exact;
-  const key = alnum(bare); if (!key) return null;
+  if (!key) return null;
   const hits = [...set].filter((m) => alnum(m) === key);
   return hits.length === 1 ? hits[0] : null;
 }

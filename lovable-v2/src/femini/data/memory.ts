@@ -739,7 +739,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const c = exact ? code.trim() : code.toUpperCase().replace(/[^A-Z0-9]/g, '');
       // a colour or size picked twice is one variant, never two with the same code
       const colors = [...new Set(c0.map((x) => x.trim()).filter(Boolean))]; const sizes = [...new Set(z0.map((x) => x.trim()).filter(Boolean))];
-      if (!(exact ? /^[A-Za-z][A-Za-z0-9_-]{0,23}$/ : /^[A-Z][A-Z0-9]{0,9}$/).test(c)) fail(exact ? 'كود الموديل يبدأ بحرف إنجليزي وبعده حروف أو أرقام أو - أو _ ولحد 24 حرف' : 'كود الموديل حروف إنجليزية وأرقام، ويبدأ بحرف (مثل PAN6)');
+      if (!(exact ? /^[A-Za-z1-9][A-Za-z0-9_-]{0,23}$/ : /^[A-Z1-9][A-Z0-9]{0,9}$/).test(c)) fail(exact ? 'كود الموديل يبدأ بحرف إنجليزي أو رقم (مش صفر) وبعده حروف أو أرقام أو - أو _ ولحد 24 حرف' : 'كود الموديل حروف إنجليزية أو أرقام، لحد 10 خانات، ومش بيبدأ بصفر (مثل 1 أو A أو PAN6)');
       if (baseModels.concat(S.cat.models).some((m) => (exact ? m.code.toUpperCase() === c.toUpperCase() : m.code === c))) fail('كود الموديل موجود بالفعل');
       if (!name.trim()) fail('أدخل نوع الموديل'); if (!colors.length || !sizes.length) fail('اختر لونًا ومقاسًا على الأقل');
       for (const z of sizes) if (![...seed.sizes, ...S.cat.sizes].includes(z)) S.cat.sizes.push(z);
