@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { lateDays, lateLevel, warehouseDays } from './warehouseDay';
-import type { Order } from './types';
+import type { Doc, Order } from './types';
 import type { Settlement } from './settle';
 
 const o = (ref: string, at: string, extra: Partial<Order> = {}) => ({ ref, waybill: '9' + ref, status: 'shipped', shippedAt: at, total: 500, lines: ['a', 'b'], unmapped: [], ...extra }) as unknown as Order;
@@ -46,5 +46,17 @@ describe('warehouse day money', () => {
     expect(d.pendingValue).toBe(140 * 2 + 90);
     expect(d.collectedValue).toBe(500); expect(d.returnedValue).toBe(500);
     expect(d.value).toBe(370 + 1000);
+  });
+  it('a partial delivery: one order, its pieces split between what came back and what the customer kept', () => {
+    const back = (doc: string) => ({ returned: { doc, at: '2026-11-07T10:00:00Z' } });
+    const orders = [o('a1', '2026-11-05T08:00:00Z', { lines: ['a', 'a', 'b'], ...back('RTN-1') }), o('a2', '2026-11-05T09:00:00Z', { lines: ['a', 'b'], ...back('RTN-1') }), o('a3', '2026-11-05T10:00:00Z', { lines: ['a', 'b'], ...back('RTN-1') })];
+    const docs = [{ no: 'RTN-1', type: 'RTN', status: 'done', date: '2026-11-07', by: '', lines: [], hdr: { refs: ['a1', 'a2', 'a3'], marks: { a1: { a: { p: 1 } }, a2: { b: { p: 1 } }, a3: { a: { l: 1 } } } } }] as unknown as Doc[];
+    const settles = [st('S1', '2026-11-06', [['a2', 'collect', 250, 150]])];   // a2's courier row says collected
+    const [d] = warehouseDays({ orders, settles, docs }, '2026-11-01', '2026-11-09');
+    expect(d).toMatchObject({ orders: 3, pieces: 7, collected: 1, returned: 2, pending: 0, collectedPieces: 2, returnedPieces: 5, returnedValue: 1000, collectedValue: 500 });   // a missing piece is not a kept one; the money stays with the order
+    expect(d.collectedPieces + d.returnedPieces + d.pendingPieces).toBe(d.pieces);
+    expect(Object.fromEntries(d.list.map((w) => [w.ref, w.cameBack]))).toEqual({ a1: 2, a2: 1, a3: undefined });
+    const [undone] = warehouseDays({ orders, settles, docs: [{ ...docs[0], status: 'reversed' }] }, '2026-11-01', '2026-11-09');
+    expect(undone).toMatchObject({ collectedPieces: 2, returnedPieces: 5 }); expect(undone.list.every((w) => w.cameBack === undefined)).toBe(true);
   });
 });

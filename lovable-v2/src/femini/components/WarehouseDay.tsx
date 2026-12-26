@@ -182,7 +182,7 @@ function DaySheet({ d, x, start, period, onClose }: { d: Derived; x: WhDay; star
       {!list.length ? <Empty>مفيش أوردرات {F_AR[f]} هنا.</Empty> : <TableWrap><table className="text-sm"><thead><tr>{[...(many ? ['يوم الخروج'] : []), 'البوليصة', 'رقم الأوردر', 'قطع', 'القيمة', 'الحالة', 'التوريد', 'التسوية'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
         <tbody>{list.map((w) => (
           <tr key={w.ref} className="cursor-pointer hover:bg-lav" onClick={() => setRef(w.ref)}>
-            {many && <td className={td + ' font-mono text-muted'}>{dmy(w.day)}</td>}<td className={td + ' font-mono'}>{w.ref}</td><td className={td + ' font-mono text-muted'}>{w.waybill}</td><td className={td + ' font-mono'}>{w.pieces}</td><td className={td + ' font-mono'}>{w.value ? money(w.value) : '—'}</td>
+            {many && <td className={td + ' font-mono text-muted'}>{dmy(w.day)}</td>}<td className={td + ' font-mono'}>{w.ref}</td><td className={td + ' font-mono text-muted'}>{w.waybill}</td><td className={td + ' font-mono'}>{w.pieces}{w.cameBack != null && <div className="font-sans text-[11px] whitespace-nowrap text-muted">رجع {w.cameBack} · مع العميل {w.pieces - w.cameBack}</div>}</td><td className={td + ' font-mono'}>{w.value ? money(w.value) : '—'}</td>
             <td className={td}><Pill tone={STATE[w.state][1]}>{STATE[w.state][0]}{w.closedOn ? ` · ${dmy(w.closedOn)}` : ''}</Pill></td>
             <td className={td + ' font-mono font-semibold'}>{w.due ? money(w.due) : '—'}</td>
             <td className={td + ' font-mono text-xs text-muted'}>{w.stl.join('، ') || '—'}</td>

@@ -109,4 +109,12 @@ describe('planner', () => {
     const old = { ...s, orders: [], docs: [{ no: 'RTN-9', type: 'RTN', date: addDays(START, 20), status: 'done', hdr: { refs: ['3'] } }], archivedPickups: [{ pickup: { id: 'q', date: START }, orders: [o('3', { status: 'shipped', shippedAt: `${START}T10:00:00Z` })], fresh: 'x' }] } as unknown as Snapshot;
     expect(plannerHistory(old).ships[0].back).toBe(addDays(START, 20)); expect(h.events.map((e) => e.qty)).toEqual([1, 1, 2]);
   });
+  it('a partial delivery: only what came back counts as returned; what the customer kept is sold and is not waited for', () => {
+    const o: Order = { ref: '1', waybill: '', type: 'new', gov: '', total: 0, lines: ['A-R-M', 'A-R-M', 'A-R-L'], unmapped: [], pickupId: 'p', status: 'shipped', shippedAt: `${START}T10:00:00Z`, returned: { doc: 'RTN-1', at: `${START}T10:00:00Z` } }; const day = addDays(START, 12);
+    const s = { orders: [o], pickups: [{ id: 'p', date: START }], moves: [], archivedPickups: [], docs: [{ no: 'RTN-1', type: 'RTN', date: day, status: 'done', hdr: { refs: ['1'], marks: { 1: { 'A-R-M': { p: 1 } } } } }] } as unknown as Snapshot;
+    expect(plannerHistory(s).ships).toEqual([{ sku: 'A-R-M', day: START, back: null, kept: day }, { sku: 'A-R-M', day: START, back: day }, { sku: 'A-R-L', day: START, back: day }]);
+    // 80 pieces, half back on day 10 and half kept on day 10: half ever comes back, even though only 15 days have passed
+    const ships: ShipEvent[] = Array.from({ length: 80 }, (_, i) => ({ sku: 'A-R-M', day: START, back: i % 2 ? addDays(START, 10) : null, ...(i % 2 ? {} : { kept: addDays(START, 10) }) }));
+    const g = returnCurve(ships, addDays(START, 15)); expect(g[9]).toBe(0); expect(g[10]).toBeCloseTo(0.5, 5); expect(g[45]).toBeCloseTo(0.5, 5);
+  });
 });

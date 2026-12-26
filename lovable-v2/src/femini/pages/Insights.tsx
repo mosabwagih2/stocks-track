@@ -529,8 +529,8 @@ function buildSheets(sec: Sec, d: Derived, st: Stats, cmp: Cmp, alerts: RiskAler
     const cells = (x: (typeof days)[number]) => [x.day, x.orders, x.pieces, x.value, x.collected, x.collectedPieces, x.due, x.returned, x.returnedPieces, x.returnedValue, x.pending, x.pendingPieces, x.pendingValue, collectedAt(x)];
     sheets.push({ name: 'أيام لسه مفتوحة', rows: [[...head, 'عدّى كام يوم', 'متأخر'], ...open.map((x) => { const age = dayDiff(x.day, d.today); return [...cells(x), age, lateLevel(age) === 2 ? 'متأخر جدًا (10+)' : lateLevel(age) === 1 ? 'متأخر (7+)' : '']; })] });
     sheets.push({ name: 'أيام اتقفلت', rows: [[...head, 'اتقفل يوم', 'بعد كام يوم'], ...closed.map((x) => [...cells(x), x.closedOn, Math.max(0, dayDiff(x.day, x.closedOn))])] });
-    sheets.push({ name: 'أوردرات الأيام', rows: [['يوم الخروج', 'البوليصة', 'رقم الأوردر', 'قطع', 'الحالة', 'اتقفل يوم', 'التوريد', 'التسوية'],
-      ...days.flatMap((x) => x.list.map((w) => [x.day, w.ref, w.waybill, w.pieces, w.state === 'collected' ? 'اتحصّل' : w.state === 'returned' ? 'مرتجع' : 'لسه', w.closedOn, w.due, w.stl.join('، ')]))] });
+    sheets.push({ name: 'أوردرات الأيام', rows: [['يوم الخروج', 'البوليصة', 'رقم الأوردر', 'قطع', 'قطع مرتجعة', 'الحالة', 'اتقفل يوم', 'التوريد', 'التسوية'],
+      ...days.flatMap((x) => x.list.map((w) => [x.day, w.ref, w.waybill, w.pieces, w.cameBack ?? (w.state === 'returned' ? w.pieces : 0), w.state === 'collected' ? 'اتحصّل' : w.state === 'returned' ? 'مرتجع' : 'لسه', w.closedOn, w.due, w.stl.join('، ')]))] });
   }
   if ((sec === 'summary' && seesCollections()) || sec === 'collect') {
     // the settlement sheets of the period, and what is shipped and not collected yet

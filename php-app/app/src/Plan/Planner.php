@@ -50,7 +50,7 @@ final class Planner
 
     // ---------------------------------------------------------------- history
 
-    /** @return array{0:array<int,array{0:string,1:string,2:int,3:string}>,1:array<int,array{0:string,1:string,2:?string}>} what was asked [item, day, pieces, channel], and what left [item, day, day back] */
+    /** @return array{0:array<int,array{0:string,1:string,2:int,3:string}>,1:array<int,array{0:string,1:string,2:?string,3:?string}>} what was asked [item, day, pieces, channel], and what left [item, day, day back, the day the customer kept it when the rest came back] */
     private function history(array $market): array
     {
         $s = $this->state;
@@ -66,7 +66,8 @@ final class Planner
                 }
             }
         }
-        $add = static function (array $o, string $day) use (&$events, &$ships, &$seen, $docDay, $backOn): void {
+        $marks = $s->returnMarks();
+        $add = static function (array $o, string $day) use (&$events, &$ships, &$seen, $docDay, $backOn, $marks): void {
             if (isset($seen[$o['ref']])) {
                 return;
             }
@@ -80,8 +81,14 @@ final class Planner
                 return;
             }
             $back = $o['returned'] ? ($docDay[$o['returned']['doc']] ?? $o['returned']['day']) : ($backOn[$o['ref']] ?? null);
+            $kept = $back ? State::kept($o['lines'], $marks[$o['ref']] ?? []) : [];   // a partial delivery: these stay with the customer
             foreach ($o['lines'] as $sku) {
-                $ships[] = [$sku, $o['shippedDay'], $back];
+                if (!empty($kept[$sku])) {
+                    $kept[$sku]--;
+                    $ships[] = [$sku, $o['shippedDay'], null, $back];
+                } else {
+                    $ships[] = [$sku, $o['shippedDay'], $back, null];
+                }
             }
         };
         foreach ($s->orders as $o) {
@@ -179,13 +186,13 @@ final class Planner
     {
         $back = array_fill(0, $max + 1, 0);
         $risk = array_fill(0, $max + 2, 0);
-        foreach ($ships as [, $day, $b]) {
+        foreach ($ships as [, $day, $b, $kept]) {
             $age = Js::dayDiff($day, $asOf);
             if ($age < 0) {
                 continue;
             }
             $b = $b !== null && $b !== '' && $b <= $asOf ? max(0, Js::dayDiff($day, $b)) : null;
-            $risk[min($max, $b ?? $age)]++;
+            $risk[$kept !== null && $kept <= $asOf ? $max : min($max, $b ?? $age)]++;
             if ($b !== null && $b <= $max) {
                 $back[$b]++;
             }
@@ -232,16 +239,16 @@ final class Planner
         $from = max($first, Js::addDays($end, -(self::WINDOW - 1)));
         $n = Js::dayDiff($from, $end) + 1;
         $asOf = $end;
-        foreach ($ships as [, $day, $b]) {
-            $t = $b ?? $day;
+        foreach ($ships as [, $day, $b, $kept]) {
+            $t = $b ?? $kept ?? $day;
             if ($t <= $today && $t > $asOf) {
                 $asOf = $t;
             }
         }
         $curve = self::curve($ships, $asOf);
         $out = [];
-        foreach ($ships as [$sku, $day, $b]) {
-            if ($day > $asOf || ($b !== null && $b !== '' && $b <= $asOf)) {
+        foreach ($ships as [$sku, $day, $b, $kept]) {
+            if ($day > $asOf || ($b !== null && $b !== '' && $b <= $asOf) || ($kept !== null && $kept <= $asOf)) {
                 continue;
             }
             $age = Js::dayDiff($day, $asOf);

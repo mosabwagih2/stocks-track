@@ -162,6 +162,18 @@ export function orderMarks(lines: string[], m: Record<string, ReturnMark> = {}, 
   for (const e of ex) { t.md += e.d ?? 0; t.mx += e.x ?? 0; t.nEx += e.n; }
   return { ...t, plain: t.md + t.mx + t.ml + t.mp + t.swaps + t.nEx === 0 };
 }
+/** the marks of every order that came back, by its code, from the returns that stand (a reopened or reversed one no longer does) */
+export function returnMarksOf(docs: { type: string; status: string; hdr?: Record<string, unknown> }[]): Map<string, Record<string, ReturnMark>> {
+  const out = new Map<string, Record<string, ReturnMark>>();
+  for (const x of docs) if (x.type === 'RTN' && x.status !== 'reversed' && Array.isArray(x.hdr?.refs)) for (const ref of (x.hdr.refs as unknown[]).map(String)) if (!out.has(ref)) out.set(ref, (x.hdr.marks as ReturnMarks | undefined)?.[ref] ?? {});
+  return out;
+}
+/** the pieces of an order the customer kept (a partial delivery), per variant */
+export function keptOf(lines: string[], m?: Record<string, ReturnMark>): Record<string, number> {
+  const out: Record<string, number> = {}; if (!m) return out;
+  for (const [sku, n] of Object.entries(countOf(lines))) { const { p } = markOf(sku, n, m[sku]); if (p) out[sku] = p; }
+  return out;
+}
 /** the customer kept every piece of this order and sent nothing: that is a delivered order, not a return */
 export const keptWhole = (lines: string[], m?: Record<string, ReturnMark>, ex: ReturnExtra[] = []) => { const t = orderMarks(lines, m, ex); return lines.length > 0 && t.mp === lines.length && !t.nEx; };
 export const KEPT_WHOLE = (refs: string[]) => `العميل أخد كل قطع ${refs.join('، ')}: ده أوردر متسلّم مش مرتجع. شيله من المرتجع أو صحّح «تسليم جزئي».`;

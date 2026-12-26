@@ -14,6 +14,7 @@
  * - An order made today arrives after `lead` days and should last `target` days more, on the high side of the range.
  * Pure: no React, no storage.
  */
+import { keptOf, returnMarksOf } from './ops';
 import type { Balances, Order, Sku, Snapshot } from './types';
 import type { MfgLine } from './mfg';
 import { qty } from './ledger';
@@ -23,8 +24,9 @@ import { addDays, cairoDay, dayDiff } from './dates';
 /** `comesBack`: asked through Vendoor, whose returns are the ones measured (the shop's and the marketplaces' come back another way) */
 export type SaleChannel = 'vendoor' | 'amazon' | 'noon' | 'store';
 export interface DemandEvent { sku: string; day: string; qty: number; comesBack?: boolean; ch?: SaleChannel }
-/** pieces of one item that left on a day, and the day they came back (null: not back) */
-export interface ShipEvent { sku: string; day: string; back: string | null }
+/** a piece that left on a day, and the day it came back (null: not back). `kept`: the day the rest of its order came back and the
+ *  customer kept this one (a partial delivery): sold for good, it will not come back */
+export interface ShipEvent { sku: string; day: string; back: string | null; kept?: string }
 
 const WINDOW = 28; const HORIZON = 60;
 /** the last day something was asked, up to today: the demand window ends there */
@@ -87,7 +89,7 @@ export function returnCurve(ships: ShipEvent[], asOf: string, maxAge = 45): numb
   for (const s of ships) {
     const age = dayDiff(s.day, asOf); if (age < 0) continue;
     const b = s.back && s.back <= asOf ? Math.max(0, dayDiff(s.day, s.back)) : null;
-    risk[Math.min(maxAge, b ?? age)]++; if (b !== null && b <= maxAge) back[b]++;
+    risk[s.kept && s.kept <= asOf ? maxAge : Math.min(maxAge, b ?? age)]++; if (b !== null && b <= maxAge) back[b]++;
   }
   for (let a = maxAge - 1; a >= 0; a--) risk[a] += risk[a + 1];   // how many were still out on reaching age a
   const g: number[] = []; let left = 1;
@@ -138,11 +140,11 @@ export function plannerBase(i: PlannerInput): Base | null {
   const first = events.reduce((a, e) => (e.day < a ? e.day : a), end); const from = first > addDays(end, -(WINDOW - 1)) ? first : addDays(end, -(WINDOW - 1));
   const s = series(events, from, end); const n = dayDiff(from, end) + 1;
   // the stock is as of the last thing recorded, not the last pickup: a return confirmed since is on the shelf already
-  const asOf = i.ships.reduce((a, x) => { const t = x.back ?? x.day; return t <= i.today && t > a ? t : a; }, end);
+  const asOf = i.ships.reduce((a, x) => { const t = x.back ?? x.kept ?? x.day; return t <= i.today && t > a ? t : a; }, end);
   const sBack = series(events.filter((e) => e.comesBack), from, end);
   const curve = returnCurve(i.ships, asOf); const out = new Map<string, number[]>();
   for (const x of i.ships) {
-    if (x.day > asOf || (x.back && x.back <= asOf)) continue;
+    if (x.day > asOf || (x.back && x.back <= asOf) || (x.kept && x.kept <= asOf)) continue;
     const age = dayDiff(x.day, asOf); if (age >= curve.length) continue;
     const k = to(x.sku); let r = out.get(k); if (!r) out.set(k, (r = Array(curve.length).fill(0))); r[age]++;
   }
@@ -247,12 +249,14 @@ export function plannerHistory(s: Pick<Snapshot, 'orders' | 'pickups' | 'archive
   // an order archived by «بداية جديدة» is not marked when it comes back later: the return document names it
   const backOn = new Map<string, string>();
   for (const x of s.docs) if (x.type === 'RTN' && x.status !== 'reversed' && Array.isArray(x.hdr?.refs)) for (const ref of x.hdr.refs as unknown[]) if (!backOn.has(String(ref))) backOn.set(String(ref), x.date);
+  const marks = returnMarksOf(s.docs);
   const add = (o: Order, day: string | undefined) => {
     if (seen.has(o.ref)) return; seen.add(o.ref);
     if (o.status !== 'cancelled' && day) for (const sku of o.lines) events.push({ sku, day, qty: 1, comesBack: true, ch: 'vendoor' });
     if (o.status !== 'shipped' || !o.shippedAt) return;
     const left = cairoDay(o.shippedAt); const back = o.returned ? docDay.get(o.returned.doc) ?? cairoDay(o.returned.at) : backOn.get(o.ref) ?? null;
-    if (left) for (const sku of o.lines) ships.push({ sku, day: left, back });
+    const kept = back ? keptOf(o.lines, marks.get(o.ref)) : {};
+    if (left) for (const sku of o.lines) { if (kept[sku]) { kept[sku]--; ships.push({ sku, day: left, back: null, kept: back! }); } else ships.push({ sku, day: left, back }); }
   };
   const day = new Map(s.pickups.map((p) => [p.id, p.date]));
   for (const o of s.orders) add(o, day.get(o.pickupId));
