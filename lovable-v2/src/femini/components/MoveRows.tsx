@@ -7,6 +7,8 @@ import { TableWrap, th, td } from './ui';
 import { TONE } from './tones';
 import type { Derived } from '@/femini/hooks/data';
 import type { Loc, Move } from '@/femini/domain/types';
+import type { DocRef } from '@/femini/domain/docRefs';
+import { RefsCell } from './OrderRefs';
 
 /** One operation (a document) as people think of it: what, which code, who, how many pieces, when. */
 export interface DocEvent { doc: string; type: string; by: string; pieces: number; ts: string; date: string; from: string; to: string; moves: Move[] }
@@ -26,11 +28,11 @@ export function docEvents(moves: Move[]): DocEvent[] {
 }
 
 /** The clean table of operations (same layout as the variant history): time · operation · code · by · from → to · pieces. */
-export function EventTable({ events, onOpen, showDate = false }: { events: DocEvent[]; onOpen?: (e: DocEvent) => void; showDate?: boolean }) {
+export function EventTable({ events, onOpen, showDate = false, refs }: { events: DocEvent[]; onOpen?: (e: DocEvent) => void; showDate?: boolean; /** the orders of an operation: a column for their numbers and waybills */ refs?: (doc: string) => DocRef[] }) {
   return (
     <TableWrap>
       <table className="text-sm">
-        <thead><tr>{[showDate ? 'التاريخ' : 'الوقت', 'العملية', 'الكود', 'بواسطة', 'من ← إلى', 'القطع'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+        <thead><tr>{[showDate ? 'التاريخ' : 'الوقت', 'العملية', 'الكود', ...(refs ? ['الأوردر / البوليصة'] : []), 'بواسطة', 'من ← إلى', 'القطع'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
         <tbody>{events.map((e) => {
           const rev = e.doc.endsWith('(عكس)'); const fix = e.doc.endsWith('(استلام)');   // a shop supply that arrived different
           return (
@@ -38,6 +40,7 @@ export function EventTable({ events, onOpen, showDate = false }: { events: DocEv
               <td className={td + ' whitespace-nowrap font-mono text-muted'}>{showDate ? e.date : timeCairo(e.ts)}{showDate && <span className="ms-1.5 text-[11px]">{timeCairo(e.ts)}</span>}</td>
               <td className={td}><span className={cn('inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium', rev ? 'bg-crit-bg text-crit' : TONE[e.type] ?? 'bg-lav text-ink')}>{fix ? 'فرق توريد المحل' : rev ? `عكس ${TYPE_AR[e.type] ?? e.type}` : TYPE_AR[e.type] ?? e.type}</span></td>
               <td className={td + ' whitespace-nowrap font-mono'}>{e.doc.replace(/ \((عكس|استلام)\)$/, '')}</td>
+              {refs && <td className={td}><RefsCell refs={refs(e.doc)} /></td>}
               <td className={td + ' whitespace-nowrap'}>{e.by}</td>
               <td className={td + ' whitespace-nowrap text-muted'}>{SHORT[e.from] ?? e.from} {fix && new Set(e.moves.map((m) => m.from)).size > 1 ? '↔' : '←'} {SHORT[e.to] ?? e.to}</td>
               <td className={td + ' font-mono tabular-nums font-semibold'}>{fmt(e.pieces)}</td>

@@ -24,6 +24,8 @@ import { CountReport } from '@/femini/components/CountReport';
 import { DocDetails } from '@/femini/components/DocDetails';
 import { ShopDetails } from '@/femini/components/ShopDetails';
 import { OpHistory } from '@/femini/components/OpHistory';
+import { RefsCell } from '@/femini/components/OrderRefs';
+import { refsOf, refsText } from '@/femini/domain/docRefs';
 import { AnswerBar, RequestNotes } from '@/femini/components/AnswerBar';
 import { isOverdue } from '@/femini/domain/holds';
 import { useNavigate, useSearchParams } from '@/femini/router';
@@ -734,19 +736,19 @@ function Docs({ d, onOpen }: { d: Derived; onOpen: (no: string) => void }) {
   const [t, setT] = useState('all'); const [q, setQ] = useState('');
   const types = [...new Set(d.snap.docs.map((x) => x.type))];
   const movesOf = useMemo(() => { const m = new Map<string, Move[]>(); for (const x of d.snap.moves) (m.get(x.doc) ?? m.set(x.doc, []).get(x.doc)!).push(x); return m; }, [d.snap.moves]);
-  const docs = [...d.snap.docs].reverse().filter((x) => (t === 'all' || x.type === t) && (!q || `${x.no} ${x.by} ${x.hdr.shop ?? ''} ${x.hdr.ref ?? ''} ${(x.hdr.refs as string[] | undefined)?.join(' ') ?? ''}`.toLowerCase().includes(q.toLowerCase())));
+  const docs = [...d.snap.docs].reverse().filter((x) => (t === 'all' || x.type === t) && (!q || `${x.no} ${x.by} ${x.hdr.shop ?? ''} ${x.hdr.ref ?? ''} ${(x.hdr.refs as string[] | undefined)?.join(' ') ?? ''} ${q ? refsText(refsOf(d.snap, x.no)) : ''}`.toLowerCase().includes(q.trim().toLowerCase())));
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative"><Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="رقم، محل، أوردر، شخص" className="ps-8" /></div>
+        <div className="relative"><Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="رقم، محل، أوردر، بوليصة، شخص" className="ps-8" /></div>
         <Chip pressed={t === 'all'} onClick={() => setT('all')}>الكل</Chip>{types.map((x) => <Chip key={x} pressed={t === x} onClick={() => setT(x)}>{TYPE_AR[x] ?? x}</Chip>)}
       </div>
       {!docs.length ? <Card><Empty>مفيش عمليات مطابقة.</Empty></Card> : (
-        <TableWrap><table className="text-sm"><thead><tr><th className={th}>الرقم</th><th className={th}>النوع</th><th className={th}>التاريخ</th><th className={th}>بواسطة</th><th className={th}>القطع</th><th className={th}>الحالة</th></tr></thead>
+        <TableWrap><table className="text-sm"><thead><tr><th className={th}>الرقم</th><th className={th}>النوع</th><th className={th}>الأوردر / البوليصة</th><th className={th}>التاريخ</th><th className={th}>بواسطة</th><th className={th}>القطع</th><th className={th}>الحالة</th></tr></thead>
           <tbody>{docs.map((x) => { const I = ICON[x.type] ?? FileText; return (
             <tr key={x.no} className="cursor-pointer hover:bg-lav" onClick={() => onOpen(x.no)}>
               <td className={td + ' font-mono font-semibold'}>{x.no}</td><td className={td}><span className="inline-flex items-center gap-1.5"><I className="size-4 text-muted" />{TYPE_AR[x.type] ?? x.type}</span></td>
-              <td className={td}>{dmy(x.date)}</td><td className={td}>{x.by}</td><td className={td + ' font-mono'}>{fmt(docPieces(x, movesOf.get(x.no) ?? []))}</td>
+              <td className={td}><RefsCell refs={refsOf(d.snap, x.no)} /></td><td className={td}>{dmy(x.date)}</td><td className={td}>{x.by}</td><td className={td + ' font-mono'}>{fmt(docPieces(x, movesOf.get(x.no) ?? []))}</td>
               <td className={td}>{x.type === 'SHP' ? <Pill tone={SUPPLY_TONE[supplyState(x)]}>{SUPPLY_AR[supplyState(x)]}</Pill> : x.status !== 'done' ? <Pill>معكوس</Pill> : <Pill tone="good">مؤكد</Pill>}</td></tr>); })}</tbody></table></TableWrap>)}
     </div>
   );

@@ -1,3 +1,4 @@
+import { refsOf, refsText } from '@/femini/domain/docRefs';
 import { searchable } from '@/femini/i18n';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { seesActivity } from '@/femini/access';
@@ -34,7 +35,9 @@ export default function Ledger({ embedded = false }: { embedded?: boolean } = {}
   const rows = useMemo(() => {
     if (!d) return [];
     const w = dq.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return d.snap.moves.filter((m) => (!type || m.type === type) && (!person || m.by === person) && (!range || (m.date >= range.from && m.date <= range.to)) && w.every((x) => `${m.sku} ${searchable(skuLabel(d.skuMap, m.sku))} ${m.doc}`.toLowerCase().includes(x)));
+    // an order's number or waybill finds the operations it was in (read once for each operation, not for each move)
+    const texts = new Map<string, string>(); const inRefs = (no: string, x: string) => { let t = texts.get(no); if (t === undefined) { t = refsText(refsOf(d.snap, no)); texts.set(no, t); } return t.includes(x); };
+    return d.snap.moves.filter((m) => (!type || m.type === type) && (!person || m.by === person) && (!range || (m.date >= range.from && m.date <= range.to)) && w.every((x) => `${m.sku} ${searchable(skuLabel(d.skuMap, m.sku))} ${m.doc}`.toLowerCase().includes(x) || inRefs(m.doc, x)));
   }, [d, dq, type, person, range]);
   const byDay = useMemo(() => { const m = new Map<string, DocEvent[]>(); for (const e of docEvents(rows)) (m.get(e.date) ?? m.set(e.date, []).get(e.date)!).push(e); return [...m].sort((a, b) => (a[0] < b[0] ? 1 : -1)); }, [rows]);
   // READY of each sku right after each move, in one pass over the ledger (it was recomputed from the whole ledger per row)
@@ -72,7 +75,7 @@ export default function Ledger({ embedded = false }: { embedded?: boolean } = {}
         {!archivedPickups.length && !d.snap.archivedDrafts.length && !d.snap.archivedSkus.length && !d.snap.supplies.some((s)=>s.archived) && <Empty>الأرشيف فارغ.</Empty>}
       </div> : <>
       <div className="mb-3 flex flex-wrap gap-2">
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="بحث بالصنف أو المستند" className="min-w-52 max-w-xs flex-1" aria-label="بحث" />
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="بحث بالصنف أو المستند أو الأوردر أو البوليصة" className="min-w-52 max-w-xs flex-1" aria-label="بحث" />
         <select value={type} onChange={(e) => setType(e.target.value)} aria-label="النوع"><option value="">كل الأنواع</option>{types.map((t) => <option key={t} value={t}>{TYPE_AR[t] ?? t}</option>)}</select>
         <select aria-label="الشخص" value={person} onChange={(e)=>setPerson(e.target.value)}><option value="">كل الأشخاص</option>{[...new Set(d.snap.moves.map((m)=>m.by))].map((p)=><option key={p}>{p}</option>)}</select>
         <DateFilter value={range} today={d.today} onChange={setRange} />
@@ -81,7 +84,7 @@ export default function Ledger({ embedded = false }: { embedded?: boolean } = {}
         {/* one clean row per operation: time · operation · code · by · from → to · pieces (same layout as the variant history) */}
         {byDay.map(([day, evs]) => <section key={day} className="min-w-0">
           <h2 className="mb-2 flex items-baseline gap-2 text-sm font-semibold"><span className="font-mono">{dmy(day)}</span><span className="text-xs font-normal text-muted">{dayLabel(day)} · {evs.length} عملية · {evs.reduce((a, e) => a + e.pieces, 0).toLocaleString('en')} قطعة</span></h2>
-          <EventTable events={evs} onOpen={(e) => setEvent(e.moves)} />
+          <EventTable events={evs} refs={(no) => refsOf(d.snap, no)} onOpen={(e) => setEvent(e.moves)} />
         </section>)}
         {supplyRows.length > 0 && <section className="min-w-0"><h2 className="mb-2 text-sm font-semibold">المستلزمات</h2><TableWrap><table className="text-sm"><thead><tr>{['التاريخ', 'المستلزم', 'السبب', 'بواسطة', 'الكمية'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>{supplyRows.map((e) => <tr key={`s${e.id}`}><td className={td + ' whitespace-nowrap font-mono text-muted'}>{dmy(e.date)}</td><td className={td}>{d.snap.supplies.find((s) => s.id === e.item)?.name ?? e.item}</td><td className={td + ' text-muted'}>{e.why}</td><td className={td + ' whitespace-nowrap'}>{e.by}</td><td className={td + ' font-mono tabular-nums font-semibold ' + (e.qty < 0 ? 'text-crit' : 'text-good')}>{e.qty > 0 ? '+' : ''}{e.qty}</td></tr>)}</tbody></table></TableWrap></section>}
         {!rows.length && <Empty>لا توجد أحداث مطابقة.</Empty>}</div> : <>
