@@ -7,6 +7,8 @@ import { createServerBackend } from './backend';
 import { createFakeServer, type FakeUser } from './fake-server';
 import type { Boot } from './v3';
 import { addDays, cairoToday } from '@/femini/domain/dates';
+import type { FactoryDelivery } from '@/femini/domain/delivery';
+import { dayReport } from '@/femini/domain/reports';
 
 const T = cairoToday();
 const ADMIN: FakeUser = { id: 'u1', name: 'Mosab', role: 'admin', perms: [] };
@@ -123,5 +125,91 @@ describe('delivery drafts', () => {
     expect(s.deliveryDrafts.map((x) => x.id)).toEqual([name]);   // one draft on the server too
     await g.r.sendDelivery({ lines: [{ sku: skus[0], q: 3 }], draft: name });
     s = await g.r.snapshot(); expect(s.deliveryDrafts).toEqual([]); expect(s.deliveries.map((x) => x.id)).toEqual([name]);
+  });
+});
+
+/**
+ * The objection: the warehouse confirmed a delivery, then found a wrong model in it. It writes what really came; the factory
+ * agrees, and only the difference moves. An item can go down to zero, never below.
+ */
+describe('an objection to a received delivery', () => {
+  const FACTORY2: FakeUser = { id: 'u5', name: 'مصنع 2', role: 'factory', perms: ['mfg', 'fdsend'] };
+  const SUP2: FakeUser = { id: 'u6', name: 'Omar', role: 'sup', perms: ['receive', 'scan', 'ship', 'fdsend'] };
+  const [A, B, C] = skus; const ready = async (r: ReturnType<typeof createMemoryRepo>, k: string) => (await r.snapshot()).balances[k]?.READY ?? 0;
+  /** A had 0 in stock; the delivery brought 6 of A and 4 of B, and the warehouse confirmed all of it */
+  const received = async () => {
+    const b = boot(); (b.state.moves as { sku: string; q: number }[]).forEach((m) => { if (m.sku === A) m.q = 1; });
+    const f = as(b, FACTORY); await f.r.snapshot(); const id = await f.r.sendDelivery({ lines: [{ sku: A, q: 6 }, { sku: B, q: 4 }] });
+    const w = as(f.srv.bootNow(), SUP); await w.r.snapshot(); const { doc } = await w.r.receiveDelivery({ id, kind: 'full' });
+    return { id, doc: doc!, w };
+  };
+  const row = async (r: ReturnType<typeof createMemoryRepo>, id: string) => (await r.snapshot()).deliveries.find((x) => x.id === id)!;
+
+  it('moves nothing until the factory agrees, then only the difference, on the receipt\'s own day', async () => {
+    const { id, doc, w } = await received(); expect(await ready(w.r, A)).toBe(7);
+    await expect(w.r.askDeliveryFix({ id, got: { [C]: 6, [B]: 4 }, note: ' ' })).rejects.toThrow(/سبب/);
+    await expect(w.r.askDeliveryFix({ id, got: { [A]: 6, [B]: 4 }, note: 'x' })).rejects.toThrow(/زي اللي متسجل/);
+    await w.r.askDeliveryFix({ id, got: { [C]: 6, [B]: 4 }, note: 'الموديل غلط' });
+    expect(await ready(w.r, A)).toBe(7); expect((await row(w.r, id)).fix).toMatchObject({ state: 'pending', by: SUP.name });
+    await expect(w.r.answerDeliveryFix({ id, ok: true })).rejects.toThrow();   // the warehouse does not answer itself
+
+    const f = as(w.srv.bootNow(), FACTORY); await f.r.snapshot();
+    expect(await f.r.answerDeliveryFix({ id, ok: true })).toMatchObject({ doc: `${doc} (تعديل)`, pieces: 12 });
+    expect([await ready(f.r, A), await ready(f.r, B), await ready(f.r, C)]).toEqual([1, 24, 26]);
+    const x = await row(f.r, id); expect(x.fix).toBeUndefined(); expect(x.status).toBe('partial');
+    expect(x.lines).toEqual([{ sku: A, q: 6 }, { sku: B, q: 4 }]); expect(x.recv).toMatchObject({ by: SUP.name, doc, lines: [{ sku: C, q: 6 }, { sku: B, q: 4 }] });
+    expect(x.fixes).toMatchObject([{ by: SUP.name, note: 'الموديل غلط', ok: { by: FACTORY.name } }]);
+    const s = await f.r.snapshot(); const day = s.docs.find((d) => d.no === doc)!.date; const mv = s.moves.filter((m) => m.doc.endsWith('(تعديل)'));
+    expect(mv).toHaveLength(2); expect(mv.every((m) => m.date === day)).toBe(true);
+    expect(dayReport(s, day).summary.received).toBe(10);   // the swap adds nothing to the day's receipts
+    // the server holds the same after a fresh load, and the receipt can no longer be reversed
+    const w2 = as(f.srv.bootNow(), SUP); expect([await ready(w2.r, A), await ready(w2.r, C)]).toEqual([1, 26]);
+    await expect(w2.r.reverseReceive(doc)).rejects.toThrow(/اتعدّل/);
+    // still wrong: another objection starts from what stands now
+    await w2.r.askDeliveryFix({ id, got: { [C]: 5, [B]: 4 }, note: 'طلعوا 5' }); const f2 = as(w2.srv.bootNow(), FACTORY); await f2.r.snapshot(); await f2.r.answerDeliveryFix({ id, ok: true });
+    expect(await ready(f2.r, C)).toBe(25); expect((await row(f2.r, id)).fixes).toHaveLength(2);
+  });
+
+  it('can take an item down to exactly zero', async () => {
+    const { id, w } = await received(); await w.r.postOp({ type: 'SHP', date: T, hdr: { shop: 'S' }, lines: [{ sku: A, q: 1 }] }).catch(() => undefined);
+    const b = w.srv.bootNow(); (b.state.moves as { id: number; t: number; date: string; sku: string; q: number; from: string; to: string; type: string; doc: string; by: string }[]).push({ id: 900, t: Date.now(), date: T, sku: A, q: 1, from: 'READY', to: 'EXT_SHOP', type: 'SHP', doc: 'SHP-0900', by: 'x' });
+    const w2 = as(b, SUP); expect(await ready(w2.r, A)).toBe(6); await w2.r.askDeliveryFix({ id, got: { [C]: 6, [B]: 4 }, note: 'غلط' });
+    const f = as(w2.srv.bootNow(), FACTORY); await f.r.snapshot(); await f.r.answerDeliveryFix({ id, ok: true }); expect(await ready(f.r, A)).toBe(0);
+  });
+
+  it('never takes an item below zero: not when it is asked, nor when the pieces left before the answer', async () => {
+    const { id, doc, w } = await received();
+    const sold = (b: Boot, q: number) => { (b.state.moves as object[]).push({ id: 900, t: Date.now(), date: T, sku: A, q, from: 'READY', to: 'EXT_SHOP', type: 'SHP', doc: 'SHP-0900', by: 'x' }); return b; };
+    const w1 = as(sold(w.srv.bootNow(), 2), SUP); await w1.r.snapshot();   // 5 ready, 6 to take out: -1
+    await expect(w1.r.askDeliveryFix({ id, got: { [C]: 6, [B]: 4 }, note: 'غلط' })).rejects.toThrow(/بالسالب/);
+    await w1.r.askDeliveryFix({ id, got: { [A]: 1, [C]: 5, [B]: 4 }, note: 'غلط' });   // the most it can take
+    // asked while they were there, sold before the answer
+    await w.r.askDeliveryFix({ id, got: { [C]: 6, [B]: 4 }, note: 'غلط' });
+    const f = as(sold(w.srv.bootNow(), 2), FACTORY); await f.r.snapshot();
+    await expect(f.r.answerDeliveryFix({ id, ok: true })).rejects.toThrow(/بالسالب/);
+    expect([await ready(f.r, A), await ready(f.r, C)]).toEqual([5, 20]); expect((await row(f.r, id)).fix?.state).toBe('pending');
+    // and the server refuses it even from a page that did not check
+    const boot2 = f.srv.bootNow(); const x = structuredClone((boot2.state.fdel as FactoryDelivery[]).find((d) => d.id === id)!); const fx = x.fix!; delete x.fix;
+    const bad = { ...x, status: 'partial', recv: { ...x.recv!, lines: fx.lines }, fixes: [{ at: fx.at, by: fx.by, note: fx.note, was: x.recv!.lines, lines: fx.lines, ok: { at: 'now', by: FACTORY.name } }] };
+    const mv = (mid: number, sku: string, from: string, to: string) => ({ id: mid, t: 1, date: T, sku, q: 6, from, to, type: 'RCV', doc: `${doc} (تعديل)`, by: FACTORY.name, note: '' });
+    const send = (moves: object[], up: object) => createFakeServer(f.srv.bootNow(), FACTORY).transport.push({ since: 99, moves, coll: { fdel: { up: [up], gone: [] } } } as never);
+    expect(await send([mv(901, A, 'READY', 'EXT_FACTORY'), mv(902, C, 'EXT_FACTORY', 'READY')], bad)).toMatchObject({ ok: false, error: 'negative_stock' });
+    expect(await send([mv(902, C, 'EXT_FACTORY', 'READY')], bad)).toMatchObject({ ok: false, error: 'bad_receipt' });   // half of it
+    expect(await send([mv(902, C, 'EXT_FACTORY', 'READY')], { ...x, fix: fx })).toMatchObject({ ok: false });   // the factory adds stock without an agreed objection
+  });
+
+  it('is refused with a reason, asked again or taken back; whoever asks never answers', async () => {
+    const { id, w } = await received(); await w.r.askDeliveryFix({ id, got: { [C]: 6, [B]: 4 }, note: 'غلط' });
+    const f = as(w.srv.bootNow(), FACTORY2); await f.r.snapshot();
+    await expect(f.r.answerDeliveryFix({ id, ok: false })).rejects.toThrow(/سبب الرفض/);
+    await f.r.answerDeliveryFix({ id, ok: false, note: 'راجعنا، بعتنا الصح' }); expect(await ready(f.r, A)).toBe(7);
+    expect((await row(f.r, id)).fix).toMatchObject({ state: 'rejected', reply: { by: FACTORY2.name, text: 'راجعنا، بعتنا الصح' } });
+    await expect(f.r.answerDeliveryFix({ id, ok: true })).rejects.toThrow();   // answered once
+    const o = as(f.srv.bootNow(), SUP2); await o.r.snapshot(); await o.r.askDeliveryFix({ id, got: { [C]: 6, [B]: 4 }, note: 'اتأكدنا تاني' });
+    await expect(o.r.answerDeliveryFix({ id, ok: true })).rejects.toThrow(/اللي قدّم الاعتراض/);   // even with both permissions
+    await o.r.dropDeliveryFix(id); expect((await row(o.r, id)).fix).toBeUndefined();
+    // a delivery that still waits is not objected to
+    const f2 = as(o.srv.bootNow(), FACTORY); await f2.r.snapshot(); const n = await f2.r.sendDelivery({ lines: [{ sku: B, q: 1 }] });
+    const w3 = as(f2.srv.bootNow(), SUP); await w3.r.snapshot(); await expect(w3.r.askDeliveryFix({ id: n, got: { [C]: 1 }, note: 'x' })).rejects.toThrow(/استلمه/);
   });
 });

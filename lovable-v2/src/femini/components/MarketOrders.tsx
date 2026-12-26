@@ -28,8 +28,8 @@ const chPill = (ch: Channel) => <Pill tone={ch === 'AMAZON' ? 'warn' : 'info'}>{
 
 const States = ({ of }: { of: ReturnType<typeof orderStatus> }) => <span className="inline-flex flex-wrap gap-1">{of.map((x) => <Pill key={x.text} tone={x.tone}>{x.text}</Pill>)}</span>;
 
-export function MarketOrdersCard({ d, recipes }: { d: Derived; recipes: Map<string, Recipe> }) {
-  const [q, setQ] = useState(''); const [ch, setCh] = useState<'all' | Channel>('all'); const [open, setOpen] = useState<{ ch: Channel; order: string } | null>(null);
+export function MarketOrdersCard({ d, recipes, first }: { d: Derived; recipes: Map<string, Recipe>; /** «AMAZON|number»: the order to open at once (from an operation or the ledger) */ first?: string }) {
+  const [q, setQ] = useState(''); const [ch, setCh] = useState<'all' | Channel>('all'); const [open, setOpen] = useState<{ ch: Channel; order: string } | null>(() => { const [c, order] = (first ?? '').split('|'); return order && (c === 'AMAZON' || c === 'NOON') ? { ch: c, order } : null; });
   const list = useQuery({ queryKey: ['mk-orders', q.trim(), ch], queryFn: () => get<{ orders: Row[] }>(`/api/market/orders?limit=300&q=${encodeURIComponent(q.trim())}${ch === 'all' ? '' : `&ch=${ch}`}`), staleTime: 60_000 });
   const rows = list.data?.orders ?? [];
   const money = rows.some((r) => 'total' in r); const sum = rows.reduce((a, r) => a + (r.total ?? 0), 0);

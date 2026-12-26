@@ -44,10 +44,11 @@ export interface NoticeList { list: Notice[]; unread: number }
 export interface TicketEntry { t: string; by: string; kind: string; text?: string; files?: number[] }
 export interface Ticket {
   id: number; no: string; type: string; status: 'open' | 'closed'; title: string; refs: string[]; follow: string; outcome: string | null;
+  /** the part of the work it is about (Tickets::SECTIONS): a customer return, a factory delivery, a shop supply … */ section: string;
   openedBy: string; openedByName: string; owner: string; ownerName: string; createdAt: string; updatedAt: string; closedAt: string | null; timeline: TicketEntry[];
 }
 export interface TicketsData {
-  list: Ticket[]; types: Record<string, string>; follow: Record<string, string>; outcomes: Record<string, string>;
+  list: Ticket[]; types: Record<string, string>; follow: Record<string, string>; outcomes: Record<string, string>; sections: Record<string, string>;
   manager: boolean; canOpen: boolean; people: { id: string; name: string }[];
 }
 

@@ -20,6 +20,34 @@ final class Tickets
     public const FOLLOW = ['courier' => 'شركة الشحن', 'warehouse' => 'المخزن', 'factory' => 'المصنع', 'cs' => 'خدمة العملاء', 'shop' => 'المحل', 'other' => 'مكان تاني'];
     public const OUTCOMES = ['solved' => 'اتحلّت', 'replaced' => 'اتبدّلت القطعة', 'back_stock' => 'القطعة رجعت المخزن', 'compensated' => 'اتعوّضنا', 'lost' => 'اتأكد إنها ضاعت', 'cancelled' => 'اتلغت', 'none' => 'من غير إجراء'];
 
+    /** the part of the work a ticket is about: a customer return, a factory delivery, a shop supply, an Amazon / noon order, a Vendoor order */
+    public const SECTIONS = ['return' => 'مرتجع عملاء', 'delivery' => 'توريد المصنع', 'shop' => 'توريد المحل', 'market' => 'أمازون ونون', 'order' => 'أوردر فيندور', 'other' => 'عام'];
+
+    /** The section of a ticket that was stored without one (every ticket before 26-12-2026), or opened by hand without choosing: from its title, order numbers and type. */
+    public static function sectionOf(string $type, string $title, string $refs): string
+    {
+        return match (true) {
+            str_starts_with($title, 'فرق في توريد المحل') => 'shop',
+            str_starts_with($title, 'فرق في التوريد') => 'delivery',
+            self::hasMarketOrder($refs) => 'market',
+            $type === 'return' => 'return',
+            $refs !== '' => 'order',
+            default => 'other',
+        };
+    }
+
+    /** Is one of the codes an Amazon / noon order? Amazon's by its shape, noon's (and any other) by the orders kept from the sheets; a noon line is its order and «-1». */
+    private static function hasMarketOrder(string $refs): bool
+    {
+        if (preg_match('/(^| )\d{3}-\d{7}-\d{7}( |$)/', $refs)) {
+            return true;
+        }
+        // Vendoor's own codes and waybills (ED1234, 23959877) are never looked up
+        $ask = array_filter(explode(' ', $refs), static fn($r) => $r !== '' && !preg_match('/^([A-Z]{2}\d{1,5}|\d+)$/', $r));
+        $ask = array_values(array_unique(array_merge($ask, array_map(static fn($r) => (string)preg_replace('/-\d+$/', '', $r), $ask))));
+        return $ask && Database::value("SELECT 1 FROM mk_orders WHERE ch IN ('AMAZON','NOON') AND order_id IN (" . implode(',', array_fill(0, count($ask), '?')) . ') LIMIT 1', $ask) !== null;
+    }
+
     public static function manager(array $user): bool
     {
         return Permissions::can($user, 'tickets');
@@ -61,6 +89,7 @@ final class Tickets
         $iso = static fn($v) => $v === null ? null : gmdate('c', strtotime($v . ' UTC'));
         return [
             'id' => (int)$t['id'], 'no' => $t['no'], 'type' => $t['type'], 'status' => $t['status'], 'title' => $t['title'],
+            'section' => $p['section'] ?? self::sectionOf((string)$t['type'], (string)$t['title'], (string)$t['refs']),
             'refs' => $t['refs'] === '' ? [] : explode(' ', $t['refs']), 'follow' => $t['follow'], 'outcome' => $t['outcome'],
             'openedBy' => $t['opened_by'], 'openedByName' => $names[$t['opened_by']] ?? '', 'owner' => $t['owner_id'], 'ownerName' => $names[$t['owner_id']] ?? '',
             'createdAt' => $iso($t['created_at']), 'updatedAt' => $iso($t['updated_at']), 'closedAt' => $iso($t['closed_at']),
@@ -112,6 +141,12 @@ final class Tickets
         if (!isset(self::FOLLOW[$follow])) {
             throw new HttpError(422, 'bad_follow', 'اختار بتتابعها فين.');
         }
+        $section = (string)($in['section'] ?? '');
+        if ($section === '') {
+            $section = self::sectionOf($type, $title, $refs);
+        } elseif (!isset(self::SECTIONS[$section])) {
+            throw new HttpError(422, 'bad_section', 'اختار القسم من القايمة.');
+        }
         if (!Database::value('SELECT COUNT(*) FROM users WHERE id = ? AND active = 1 AND arch = 0', [$owner])) {
             throw new HttpError(422, 'bad_owner', 'الشخص اللي هيتابع مش موجود.');
         }
@@ -125,12 +160,12 @@ final class Tickets
             }
         }
         $files = self::cleanFiles($in['files'] ?? []);
-        return Database::transaction(function () use ($user, $type, $title, $refs, $follow, $owner, $text, $files): array {
+        return Database::transaction(function () use ($user, $type, $title, $refs, $follow, $owner, $text, $files, $section): array {
             $timeline = [['t' => gmdate('c'), 'by' => $user['name'], 'kind' => 'open', 'text' => mb_substr($text, 0, 2000), 'files' => $files]];
             Database::run(
                 "INSERT INTO tickets (no, type, status, title, refs, follow, opened_by, owner_id, created_at, updated_at, payload) VALUES (?,?,'open',?,?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP(),?)",
                 ['new-' . bin2hex(random_bytes(5)), $type, mb_substr($title !== '' ? $title : self::TYPES[$type] . ' · ' . $refs, 0, 200), $refs, $follow, $user['id'], $owner,
-                 json_encode(['timeline' => $timeline], JSON_UNESCAPED_UNICODE)]
+                 json_encode(['section' => $section, 'timeline' => $timeline], JSON_UNESCAPED_UNICODE)]
             );
             $id = (int)Database::pdo()->lastInsertId();
             $no = sprintf('TKT-%04d', $id);   // numbered by the row itself: two tickets opened at once never share a number

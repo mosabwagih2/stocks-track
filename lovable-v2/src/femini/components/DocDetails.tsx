@@ -1,3 +1,4 @@
+import { pcs } from '@/femini/domain/delivery';
 import { useMemo, type ReactNode } from 'react';
 import { dmy } from '@/femini/domain/dates';
 import { ArrowLeft, Store } from 'lucide-react';
@@ -6,6 +7,8 @@ import type { Doc } from '@/femini/domain/types';
 import { movesPieces } from '@/femini/domain/ledger';
 import { LOC_AR, TYPE_AR, channelName } from '@/femini/domain/constants';
 import { DocLog } from './DocLog';
+import { refsOf } from '@/femini/domain/docRefs';
+import { OrderRefs } from './OrderRefs';
 import { flowText } from '@/femini/domain/docLog';
 import { SUPPLY_AR, SUPPLY_TONE, shopReceipt, supplyState } from '@/femini/domain/shop';
 import { Thumb } from './Thumb';
@@ -37,6 +40,8 @@ function facts(d: Derived, doc: Doc, pieces: number, varieties: number): [string
   if (h.declared != null && h.declared !== '') out.push(['المكتوب في الورقة', <span className={cn('num', Number(h.declared) !== pieces && 'font-semibold text-warn')}>{fmt(Number(h.declared))}{Number(h.declared) !== pieces ? ` (فرق ${fmt(pieces - Number(h.declared))})` : ''}</span>]);
   if (s('channel')) out.push(['القناة', channelName(s('channel')!)]);
   if (doc.type === 'RTN' && list('refs')) out.push(['البوالص', <span className="num">{fmt(list('refs'))}</span>]);
+  const kept = doc.type === 'RTN' ? refsOf(d.snap, doc.no).reduce((a, r) => a + (r.marks?.mp ?? 0), 0) : 0;
+  if (kept) out.push(['تسليم جزئي (مع العميل)', <span className="num">{fmt(kept)}</span>]);
   if (doc.type === 'RTN' && Array.isArray(h.sheets) && h.sheets.length) out.push(['الشيت', <span className="break-all text-sm">{(h.sheets as string[]).join('، ')}</span>]);
   if (doc.type === 'RTN' && s('editOf')) out.push(['تعديل على', <span className="num">{s('editOf')}</span>]);
   if (doc.type === 'RTN' && s('sortedBy')) out.push(['فرزه', `${s('sortedBy')}${s('sortedOn') ? ` · ${dmy(s('sortedOn')!)}` : ''}`]);
@@ -134,17 +139,21 @@ export function DocDetails({ d, doc, onClose, onOpen, actions, footer, link, car
   const byName = useMemo(() => new Map(diff ? d.snap.skus.map((k) => [`${k.model}|${k.color}|${k.size}`, k.id]) : []), [diff, d.snap.skus]);
   const skuAt = (model: string) => (color: string, size: string) => byName.get(`${model}|${color}|${size}`);
   const sentTotal = diff ? [...diff.sent.values()].reduce((a, q) => a + q, 0) : total;
+  const mended = doc.type === 'RCV' ? (d.snap.deliveries ?? []).find((x) => x.recv?.doc === doc.no && x.fixes?.length) : undefined;
   const reversed = doc.status === 'reversed'; const shop = !!card && (doc.type === 'SHP' || doc.type === 'SRT'); const varieties = new Set(pieces.filter((p) => p.qty).map((p) => p.sku)).size; const state = doc.type === 'SHP' ? supplyState(doc) : null;
   return (
     <Sheet onClose={onClose} wide={!shop} card={shop} footer={footer} title={<span className="flex flex-wrap items-center gap-2">{TYPE_AR[doc.type] ?? doc.type}<span className="num text-base font-normal text-muted">{doc.no}</span>{state ? <Pill tone={SUPPLY_TONE[state]}>{SUPPLY_AR[state]}</Pill> : reversed ? <Pill>معكوسة</Pill> : <Pill tone="good">مؤكدة</Pill>}</span>}>
       {state === 'none' ? <Alert tone="crit">التوريد ده ما وصلش المحل، والقطع رجعت للجاهز.{shopReceipt(doc)?.note ? ` السبب: ${shopReceipt(doc)!.note}` : ''}</Alert>
         : reversed && <Alert>العملية دي اتعكست: القطع رجعت مكانها. التفاصيل في السجل تحت.</Alert>}
 
+      {mended && <Alert tone="info">الاستلام ده اتعدّل بعد كده بموافقة المصنع. القطع تحت زي ما اتستلمت أول مرة، والمتسجل دلوقتي {fmt(pcs(mended.recv!.lines))} قطعة. التفاصيل في صفحة توريدات المصنع.</Alert>}
       {shop ? <ShopTop d={d} doc={doc} pieces={total} sent={sentTotal} varieties={varieties} models={models.length} link={link} /> : <section aria-label="الملخص" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {facts(d, doc, total, varieties).map(([k, v]) => (
           <div key={k} className="grid content-start gap-1 rounded-xl border border-line bg-surface px-3.5 py-2.5"><span className="text-xs text-muted">{k}</span><span className="min-w-0 break-words text-sm text-ink">{v}</span></div>
         ))}
       </section>}
+
+      <OrderRefs refs={refsOf(d.snap, doc.no)} />
 
       {flows.length > 0 && flowText(pieces) !== '' && <section aria-label="حركة المخزون" className="grid gap-2">
         <h3 className="text-sm font-semibold">حركة المخزون</h3>

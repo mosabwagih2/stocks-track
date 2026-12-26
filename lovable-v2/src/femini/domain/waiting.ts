@@ -1,3 +1,4 @@
+import { deliveryDiff, type FactoryDelivery } from '@/femini/domain/delivery';
 import type { Doc, OpDraft, ReturnReview } from '@/femini/domain/types';
 import type { MkPost } from '@/femini/domain/market';
 import { MK_NAME } from '@/femini/domain/market';
@@ -7,9 +8,9 @@ import { MK_NAME } from '@/femini/domain/market';
  * whoever approves returns), and size-swap requests of the other side (the warehouse approves the manager's, the manager the
  * warehouse's). `mine` lists what the user sent: waiting on the other side, or sent back to fix (`back`). Pure.
  */
-export interface Waiting { key: string; kind: 'RTN' | 'SWP' | 'MKR'; title: string; by: string; at: string; size: string; link: string; back?: boolean }
+export interface Waiting { key: string; kind: 'RTN' | 'SWP' | 'MKR' | 'FDF'; title: string; by: string; at: string; size: string; link: string; back?: boolean }
 
-export function waitingItems(drafts: OpDraft[], posts: MkPost[], who: { approvesReturns: boolean; swaps: boolean; side: 'mgr' | 'wh'; name: string }) {
+export function waitingItems(drafts: OpDraft[], posts: MkPost[], who: { approvesReturns: boolean; swaps: boolean; side: 'mgr' | 'wh'; name: string; sendsDeliveries?: boolean; receives?: boolean }, deliveries: FactoryDelivery[] = []) {
   const todo: Waiting[] = []; const mine: Waiting[] = [];
   for (const x of drafts) {
     const r = x.hdr.review as ReturnReview | undefined; if (r?.state !== 'pending' && r?.state !== 'rejected') continue;
@@ -23,6 +24,12 @@ export function waitingItems(drafts: OpDraft[], posts: MkPost[], who: { approves
       const it: Waiting = { key: x.id, kind: 'SWP', title: 'تبديل مقاس', by: r.by, at: r.at, size: `${n} قطعة`, link: `/operations?op=SWP&draft=${encodeURIComponent(x.id)}`, back };
       if (r.side !== who.side) { if (!back) todo.push(it); } else mine.push(it);
     }
+  }
+  // the warehouse's objections to deliveries it received: answered by the factory's side, never by whoever wrote them
+  for (const x of deliveries) {
+    const f = x.fix; if (!f || !x.recv) continue; const back = f.state === 'rejected';
+    const it: Waiting = { key: x.id, kind: 'FDF', title: 'اعتراض على توريد المصنع', by: f.by, at: f.at, size: `${deliveryDiff(x.recv.lines, f.lines).length} صنف`, link: '/deliveries', back };
+    if (!back && who.sendsDeliveries && f.by !== who.name) todo.push(it); else if (who.receives && f.by === who.name) mine.push(it);
   }
   for (const p of posts) {
     if (p.ret || p.count?.state !== 'pending') continue;

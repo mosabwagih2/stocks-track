@@ -15,7 +15,7 @@ export const DATA_EN: Record<string, string> = {
   'بور سعيد': 'Port Said', بورسعيد: 'Port Said', 'الوادي الجديد': 'New Valley', 'الساحل الشمالي': 'North Coast', 'خارج التغطية': 'not covered',
   // product names and units
   'باندل خمس قطع': 'Five-piece bundle', بوندل: 'Bundle', 'بيجامة فرو': 'Fur pyjamas', 'بيجامة قلوب': 'Hearts pyjamas', بيجامة: 'Pyjamas', بانتي: 'Panty', برا: 'Bra', متر: 'm',
-  الروب: 'Robe', روب: 'Robe', القميص: 'Nightshirt', قميص: 'Shirt', مطرزات: 'Embroidered', 'سبورت برا مبطن': 'Padded sports bra', 'سبورت برا': 'Sports bra', 'برا حماله رفيعه': 'Thin-strap bra', 'برا حمالة رفيعة': 'Thin-strap bra',
+  دانتيل: 'Lace', الروب: 'Robe', روب: 'Robe', القميص: 'Nightshirt', قميص: 'Shirt', مطرزات: 'Embroidered', 'سبورت برا مبطن': 'Padded sports bra', 'سبورت برا': 'Sports bra', 'برا حماله رفيعه': 'Thin-strap bra', 'برا حمالة رفيعة': 'Thin-strap bra',
   'هوت شورت': 'Hot shorts', شورت: 'Shorts', باندل: 'Bundle', طقم: 'Set', ترينج: 'Tracksuit', تيشيرت: 'T-shirt', فستان: 'Dress', لانجري: 'Lingerie',
   // short words that mean another thing beside a number or a period
   'من {0:n}': 'of {0}', 'مرتجع {0:n}': 'Returned {0}', 'من {0} أيام': '{0} {0#day|days} ago', 'من يوم': '1 day ago', 'من يومين': '2 days ago', '{0} طلب': '{0} needed', 'بالـصنف': 'in items', 'بالـقطعة': 'in pieces', 'بالـقطع': 'in pieces', 'بالـأوردر': 'in orders',

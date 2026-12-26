@@ -113,6 +113,20 @@ ok('the admin closes it with an outcome', $s === 200 && $j['ticket']['status'] =
 [$s, $j] = $packer->call('POST', '/api/tickets', ['action' => 'reopen', 'id' => $T1]);
 ok('reopening needs a reason', $s === 422, $j);
 [$s, $j] = $packer->call('POST', '/api/tickets', ['action' => 'reopen', 'id' => $T1, 'reason' => 'القطعة طلعت تالفة']);
+ok('a ticket opened by hand says which section it is about: a Vendoor order here', $s === 200 && $j['ticket']['section'] === 'order', $j);
+$reopened = [$s, $j];
+Database::run("INSERT INTO mk_orders (ch, order_id, hash, payload, events, first_seen, last_change) VALUES ('NOON', 'NTKT77', '', '{}', '[]', UTC_TIMESTAMP(), UTC_TIMESTAMP())");   // an order kept from the noon sheet
+$sec = static function (array $t) use ($packer): array { [$s, $j] = $packer->call('POST', '/api/tickets', ['action' => 'create', 'force' => true, 't' => $t]); if (isset($j['ticket'])) { Database::run('DELETE FROM tickets WHERE id = ?', [$j['ticket']['id']]); } return [$s, $j['ticket']['section'] ?? $j['error'] ?? '']; };
+ok('a return is a customer return, an Amazon or noon number is that section, no order at all is general', $sec(['type' => 'return', 'refs' => 'ED900']) === [201, 'return'] && $sec(['type' => 'return', 'refs' => '402-1234567-7654321']) === [201, 'market'] && $sec(['type' => 'lost', 'refs' => 'NTKT77-1']) === [201, 'market'] && $sec(['type' => 'lost', 'refs' => 'NTKT78-1']) === [201, 'order'] && $sec(['type' => 'other', 'title' => 'حاجة']) === [201, 'other']);
+Database::run("DELETE FROM mk_orders WHERE order_id = 'NTKT77'");
+[, $j] = $packer->call('POST', '/api/tickets', ['action' => 'create', 't' => ['type' => 'lost', 'refs' => 'ED903', 'section' => 'shop']]);
+$secId = (int)($j['ticket']['id'] ?? 0);
+[$s2, $j2] = $packer->call('POST', '/api/tickets', ['action' => 'update', 'id' => $secId, 'text' => 'متابعة']);
+ok('the section stays through an update, even when it is not the one its order would give', $s2 === 200 && $j2['ticket']['section'] === 'shop', $j2);
+Database::run('DELETE FROM tickets WHERE id = ?', [$secId]);
+ok('a section chosen by hand is kept, an unknown one refused', $sec(['type' => 'lost', 'refs' => 'ED901', 'section' => 'shop']) === [201, 'shop'] && $sec(['type' => 'lost', 'refs' => 'ED902', 'section' => 'x']) === [422, 'bad_section']);
+ok('older tickets have no stored section: read from their title', \Femini\Ops\Tickets::sectionOf('lost', 'فرق في التوريد #12', '') === 'delivery' && \Femini\Ops\Tickets::sectionOf('wrong', 'فرق في توريد المحل SHP-0090', '') === 'shop');
+[$s, $j] = $reopened;
 ok('the opener reopens it with a reason', $s === 200 && $j['ticket']['status'] === 'open' && $j['ticket']['outcome'] === null, $j);
 [$s, $j] = $admin->call('GET', '/api/notices');
 ok('the admin was notified about the tickets', $s === 200 && in_array('ticket', array_column($j['list'] ?? [], 'kind'), true) && $j['unread'] > 0, $j);

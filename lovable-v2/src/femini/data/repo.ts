@@ -49,6 +49,12 @@ export interface Repo {
   /** takes back a delivery that waits, or deletes a draft */
   deleteDelivery(id: string): Promise<void>;
   receiveDelivery(i: { id: string; kind: 'full' | 'partial' | 'none'; got?: Record<string, number>; note?: string; photo?: File | null }): Promise<{ status: import('@/femini/domain/delivery').DeliveryStatus; doc: string | null; pieces: number }>;
+  /** the warehouse objects to a delivery it received: what really came and why; nothing moves until the factory agrees */
+  askDeliveryFix(i: { id: string; got: Record<string, number>; note: string }): Promise<void>;
+  /** the warehouse takes its objection back */
+  dropDeliveryFix(id: string): Promise<void>;
+  /** the factory's answer to the objection: agreed (the difference moves now) or refused, with the reason */
+  answerDeliveryFix(i: { id: string; ok: boolean; note?: string }): Promise<{ doc: string | null; pieces: number }>;
   noteDelivery(id: string, text: string): Promise<void>;
   cancelOrder(i: { code: string; reason: string; returnStock: boolean; photo: File }): Promise<{ ref: string; returned: boolean }>;
   restoreOrder(ref: string): Promise<void>;

@@ -7,7 +7,7 @@ import { consumption } from '@/femini/domain/supplies';
 import { findByCode, skuLabel } from '@/femini/domain/orders';
 import { itemMapper } from '@/femini/domain/pickup';
 import { LOC_AR, skuPrefix } from '@/femini/domain/constants';
-import { buildOp, returnLines, type OpHdr, type OpLine, type ReturnExtras, type ReturnMarks } from '@/femini/domain/ops';
+import { buildOp, keptWhole, KEPT_WHOLE, returnLines, type OpHdr, type OpLine, type ReturnExtras, type ReturnMarks } from '@/femini/domain/ops';
 import { buildHoldOut, buildHoldSettle, HOLD_REASON_AR, outstanding, type Hold } from '@/femini/domain/holds';
 import { rowKey, supplyOnly, type Settlement } from '@/femini/domain/settle';
 import { MK_NAME, recipeId, stockFrom, sumPieces, type Channel, type MkPost, type PieceQty, type Recipe } from '@/femini/domain/market';
@@ -20,7 +20,7 @@ import type { Backend } from './cpanel/backend';
 import type { OriginalFile, DayClose } from '@/femini/domain/types';
 import { dayReport } from '@/femini/domain/reports';
 import { COVER_DEFAULT, LEVELS_DEFAULT, levelsError, mfgId, TARGET_DEFAULT, type Levels, type MfgOrder } from '@/femini/domain/mfg';
-import { deliveryDiff, nextDeliveryNo, pcs, receivedLines, type FactoryDelivery } from '@/femini/domain/delivery';
+import { deliveryDiff, fixDoc, fixedLines, fixShort, nextDeliveryNo, pcs, receivedLines, type DeliveryLine, type FactoryDelivery } from '@/femini/domain/delivery';
 import { shopFixDoc, shopNotes } from '@/femini/domain/shop';
 import { freeFold, isFreeSize, sizeCode, validSkuId } from '@/femini/domain/freeSize';
 import { applyFac, emptyFac, facOf, type FacState } from '@/femini/domain/factory';
@@ -163,6 +163,13 @@ export function createMemoryRepo(backend?: Backend): Repo {
     for (const l of lines) { if (!Number.isInteger(l.qty) || l.qty < 0) fail(`الكمية لازم تكون عدد قطع صحيح موجب (${l.sku}: ${l.qty})`); if (l.qty) t[l.sku] = (t[l.sku] ?? 0) + l.qty; }
     return Object.entries(t).map(([sku, qty]) => ({ sku, qty }));
   };
+  /** an order whose every piece stayed with the customer is a delivered order: it cannot be in a return */
+  const notKeptWhole = (h: { refs?: string[]; marks?: ReturnMarks; extras?: ReturnExtras }) => {
+    if (!Object.values(h.marks ?? {}).some((m) => Object.values(m ?? {}).some((x) => (x.p ?? 0) > 0))) return;
+    const known = new Map([...(S.archivedPickups ?? []).flatMap((a) => a.orders), ...S.orders].map((o) => [o.ref, o]));
+    const all = (h.refs ?? []).filter((r) => { const o = known.get(r); return !!o && keptWhole(o.lines, h.marks?.[r], h.extras?.[r]); });
+    if (all.length) fail(KEPT_WHOLE(all));
+  };
   const agg = (lines: string[]) => { const a: Record<string, number> = {}; for (const s of lines) a[s] = (a[s] ?? 0) + 1; return a; };
   const shownOf = (m: string): string => (S.cat.ren && Object.hasOwn(S.cat.ren, m) ? S.cat.ren[m] : m);
   /** a model's first code (what the stored data goes by) from the code shown now */
@@ -177,6 +184,11 @@ export function createMemoryRepo(backend?: Backend): Repo {
     if (!lines.length) fail('اكتب القطع اللي اتبعتت.');
     const known = new Set(allSkus().filter((k) => !S.cat.archived[k.id]).map((k) => k.id)); if (lines.some((l) => !known.has(l.sku))) fail('في صنف مش موجود.');
     return lines;
+  };
+  /** an objection never takes an item below zero: said by name, with the least that can stay (domain/delivery.ts fixShort) */
+  const fixFits = (was: DeliveryLine[], now: DeliveryLine[]) => {
+    const b = bal(); const short = fixShort(was, now, (sku) => qty(b, sku, 'READY')); if (!short.length) return;
+    const m = new Map(allSkus().map((k) => [k.id, k])); fail(`التعديل هيخلي الرصيد بالسالب: ${short.map((x) => `${skuLabel(m, x.sku)} الجاهز ${x.have} والمطلوب يتشال ${x.need}`).join('، ')}`);
   };
   const newDeliveryId = (day: string) => { const n = (S.fdel ?? []).filter((x) => x.day === day).length + 1; let id = `FD-${day}-${n}`; while ((S.fdel ?? []).some((x) => x.id === id)) id = `${id}b`; return id; };
   const modelOf = (s: string) => { const k = allSkus().find((x) => x.id === s); return k?.was ?? k?.model ?? ''; };   // the first code: the supplies' rules go by it
@@ -400,6 +412,37 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const t = (note ?? '').trim(); if (t) x!.notes = [...x!.notes, { at, by: actor(), text: t.slice(0, 500) }];
       save(); return { status, doc, pieces: pcs(lines) };
     },
+    async askDeliveryFix({ id, got, note }) {
+      guard();
+      const x = (S.fdel ?? []).find((d) => d.id === id); if (!x) return fail('التوريد ده مش موجود.');
+      const r = fixedLines(x, got); if ('err' in r) return fail(r.err);
+      const t = note.trim(); if (!t) fail('اكتب سبب الاعتراض عشان المصنع يعرف.'); if (t.length > 500) fail('الملاحظة طويلة؛ 500 حرف بالكتير.');
+      const had = new Set(x.recv!.lines.map((l) => l.sku)); const known = new Set(allSkus().filter((k) => !S.cat.archived[k.id]).map((k) => k.id));
+      if (r.lines.some((l) => !had.has(l.sku) && !known.has(l.sku))) fail('في صنف مش موجود في الكتالوج.');
+      if (!S.docs.some((d) => d.no === x.recv!.doc && d.status === 'done')) fail('مستند الاستلام ده مش موجود أو اتعكس.');
+      fixFits(x.recv!.lines, r.lines);
+      x.fix = { at: new Date().toISOString(), by: actor(), lines: r.lines, note: t, state: 'pending' }; save();
+    },
+    async dropDeliveryFix(id) {
+      guard();
+      const x = (S.fdel ?? []).find((d) => d.id === id); if (!x) return fail('التوريد ده مش موجود.');
+      if (!x.fix) fail('الاعتراض ده اترد عليه أو اتسحب.'); delete x.fix; save();
+    },
+    async answerDeliveryFix({ id, ok, note }) {
+      const x = (S.fdel ?? []).find((d) => d.id === id); if (!x) return fail('التوريد ده مش موجود.');
+      const f = x.fix; if (f?.state !== 'pending' || !x.recv?.doc) return fail('الاعتراض ده اترد عليه أو اتسحب.');
+      if (backend && f.by === actor()) fail('اللي قدّم الاعتراض ما ينفعش يوافق عليه؛ المصنع هو اللي يرد.');
+      const at = new Date().toISOString(); const t = (note ?? '').trim().slice(0, 500);
+      if (!ok) { if (!t) fail('اكتب سبب الرفض عشان المخزن يعرف.'); guard(); x.fix = { ...f, state: 'rejected', reply: { at, by: actor(), text: t } }; save(); return { doc: null, pieces: 0 }; }
+      const d = S.docs.find((y) => y.no === x.recv!.doc); if (!d || d.status !== 'done') return fail('مستند الاستلام ده مش موجود أو اتعكس.');
+      unlocked(d.date); fixFits(x.recv.lines, f.lines);   // the pieces may have moved since the objection was written
+      const diff = deliveryDiff(x.recv.lines, f.lines); const doc = fixDoc(d.no);
+      post(diff.map((l) => ({ date: d.date, sku: l.sku, qty: Math.abs(l.got - l.sent), ...(l.got < l.sent ? { from: 'READY' as const, to: 'EXT_FACTORY' as const } : { from: 'EXT_FACTORY' as const, to: 'READY' as const }), type: 'RCV', doc, by: actor(), note: `تعديل ${d.no} بعد اعتراض المخزن` })));
+      x.fixes = [...(x.fixes ?? []), { at: f.at, by: f.by, note: f.note, was: x.recv.lines, lines: f.lines, ok: { at, by: actor() } }];
+      x.recv = { ...x.recv, lines: f.lines }; x.status = deliveryDiff(x.lines, f.lines).length ? 'partial' : 'full'; delete x.fix;
+      if (t) x.notes = [...x.notes, { at, by: actor(), text: t }];
+      save(); return { doc, pieces: diff.reduce((a, l) => a + Math.abs(l.got - l.sent), 0) };
+    },
     /** A note under a delivery, from the factory or the warehouse. */
     async noteDelivery(id, text) {
       guard();
@@ -410,6 +453,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
     async reverseReceive(doc) {
       const d = S.docs.find((x) => x.no === doc); if (!d || d.type !== 'RCV') fail('مستند استلام غير معروف');
       if (d!.status !== 'done') fail('الاستلام ده اتعكس قبل كده');
+      if ((S.fdel ?? []).some((x) => x.id === d!.hdr.delivery && x.fixes?.length)) fail('الاستلام ده اتعدّل بموافقة المصنع، فما ينفعش يتعكس. لو لسه فيه غلط قدّم اعتراض جديد.');
       unlocked(d!.date);
       const rev = `${doc} (عكس)`; if (S.moves.some((m) => m.doc === rev)) fail('تم عكس العملية مسبقًا');
       const orig = S.moves.filter((m) => m.doc === doc && m.type === 'RCV'); if (!orig.length) fail('الاستلام ده مالوش حركات');
@@ -423,7 +467,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       post(orig.map((m) => ({ date: d!.date, sku: m.sku, qty: m.qty, from: m.to, to: m.from, type: 'RCV', doc: rev, by: actor(), note: `عكس ${doc}` })));
       d!.status = 'reversed';
       // a receipt of a factory delivery: the delivery waits for the warehouse again
-      const del = (S.fdel ?? []).find((x) => x.id === d!.hdr.delivery); if (del) { del.status = 'sent'; delete del.recv; }
+      const del = (S.fdel ?? []).find((x) => x.id === d!.hdr.delivery); if (del) { del.status = 'sent'; delete del.recv; delete del.fix; }
       save(); return { pieces: orig.reduce((a, m) => a + m.qty, 0) };
     },
     async moveState({ lines: raw, from, to, reason }) {
@@ -451,6 +495,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
           }
           if (o.status !== 'shipped') fail(`الأوردر ${ref} مش متشحن`); if (o.returned) fail(`الأوردر ${ref} اتسجل له مرتجع قبل كده (${o.returned.doc})`);
         }
+        notKeptWhole(h);
       }
       const r = buildOp(type, h, lines, bal(), date, today, (s) => skuLabel(skuMap, s));
       if (!r.ok) fail(r.err[0] ?? r.checks.find((c) => !c.ok)?.t ?? 'العملية ناقصة');
@@ -574,6 +619,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
         if (!o) { if (!(S.archivedPickups ?? []).some((a) => a.orders.some((x) => x.ref === ref))) fail(`الأوردر ${ref} مش موجود`); continue; }
         if (o.status !== 'shipped') fail(`الأوردر ${ref} مش متشحن`); if (o.returned) fail(`الأوردر ${ref} اتسجل له مرتجع قبل كده (${o.returned.doc})`);
       }
+      notKeptWhole(hdr);
       const r = buildOp('RTN', { ...hdr, hasPhoto: false }, lines, bal(), date, cairoToday(), (s) => skuLabel(skuMap, s));
       if (!r.ok) fail(r.err[0] ?? r.checks.find((c) => !c.ok)?.t ?? 'المرتجع ناقص');
       S.drafts = S.drafts ?? []; const key = id ?? `D${Date.now().toString(36)}`;

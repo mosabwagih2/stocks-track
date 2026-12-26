@@ -1,3 +1,4 @@
+import { refsOf } from '@/femini/domain/docRefs';
 import { serverEdition } from '@/femini/data';
 import { DateField } from '@/femini/components/DateField';
 import { dayClosed } from '@/femini/domain/reports';
@@ -278,7 +279,7 @@ function Day({ onLate }: { onLate?: () => void }) {
         </div>
         <Deferred minHeight={220}>
           <Card title="حصل إيه في اليوم ده" hint={dayEvents.length ? `${dayEvents.length} عملية · ${fmt(dayEvents.reduce((a, e) => a + e.pieces, 0))} قطعة` : ''}>
-            {!dayEvents.length ? <Empty>مفيش عمليات اتسجلت في اليوم ده.</Empty> : <EventTable events={dayEvents} onOpen={(e) => setEvent(e.moves)} />}
+            {!dayEvents.length ? <Empty>مفيش عمليات اتسجلت في اليوم ده.</Empty> : <EventTable events={dayEvents} refs={(no) => refsOf(d.snap, no)} onOpen={(e) => setEvent(e.moves)} />}
           </Card>
         </Deferred>
       </div>

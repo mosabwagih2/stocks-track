@@ -7,6 +7,9 @@ import { useSearchParams } from '@/femini/router';
 import { useServer } from '@/femini/hooks/ops';
 import { ApiError, fmtDateTime, opsApi, uploadTicketFile, type Ticket, type TicketsData } from '@/femini/data/cpanel/ops';
 
+const TONE: Record<string, 'good' | 'warn' | 'crit' | 'info'> = { return: 'crit', delivery: 'info', shop: 'good', market: 'warn' };
+/** the part of the work a ticket is about: a customer return, a factory delivery, a shop supply … */
+const Section = ({ t, data }: { t: Ticket; data: TicketsData }) => <Pill tone={TONE[t.section]}>{data.sections?.[t.section] ?? 'عام'}</Pill>;
 const ageDays = (iso: string) => Math.floor((Date.now() - Date.parse(iso)) / 864e5);
 
 /** Server edition: the tickets page, the only place they open (old links to the tab of Orders come here: spa/main.tsx) */
@@ -23,7 +26,7 @@ export default function TicketsPage() {
 function TicketsPanel() {
   const [sp, setSp] = useSearchParams();
   const [status, setStatus] = useState<'open' | 'closed' | 'all'>('open');
-  const [q, setQ] = useState(sp.get('q') ?? '');
+  const [q, setQ] = useState(sp.get('q') ?? ''); const [sec, setSec] = useState('');
   const { data, error, reload, set } = useServer<TicketsData>(`/api/tickets${status === 'all' ? '' : `?status=${status}`}`, 120000);
   const openId = Number(sp.get('id') ?? 0);
   const [creating, setCreating] = useState(sp.get('new') === '1');
@@ -34,8 +37,8 @@ function TicketsPanel() {
   useEffect(() => { if (askNew) setCreating(true); }, [askNew]);
   const list = useMemo(() => {
     const t = q.trim().toUpperCase();
-    return (data?.list ?? []).filter((x) => !t || x.no.includes(t) || x.refs.some((r) => r.includes(t)) || x.title.toUpperCase().includes(t));
-  }, [data, q]);
+    return (data?.list ?? []).filter((x) => (!sec || x.section === sec) && (!t || x.no.includes(t) || x.refs.some((r) => r.includes(t)) || x.title.toUpperCase().includes(t)));
+  }, [data, q, sec]);
   const current = data?.list.find((t) => t.id === openId) ?? null;
   // a ticket opened from a link (notification) that is not in the current filter
   useEffect(() => { if (openId && data && !current && status !== 'all') setStatus('all'); }, [openId, data, current, status]);
@@ -45,6 +48,7 @@ function TicketsPanel() {
       <p className="mb-3 text-sm text-muted">مرتجع، مشكلة شحن، قطعة مفقودة أو تالفة: افتح تذكرة على الأوردر وتابعها لحد ما تتقفل. التذكرة مش بتحرّك المخزون.</p>
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <Seg value={status} onChange={setStatus} options={[['open', 'مفتوحة'], ['closed', 'مقفولة'], ['all', 'الكل']]} />
+        {data && <select aria-label="تبع قسم" className="w-auto" value={sec} onChange={(e) => setSec(e.target.value)}><option value="">كل الأقسام</option>{Object.entries(data.sections ?? {}).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}
         {data?.canOpen && <Button variant="primary" onClick={() => setCreating(true)}><Plus className="size-4" /> تذكرة جديدة</Button>}
         <label className="relative ms-auto w-full max-w-xs"><Search className="pointer-events-none absolute start-3 top-2.5 size-4 text-muted" />
           <input className="w-full ps-9" placeholder="كود أوردر، بوليصة، أو رقم تذكرة" value={q} onChange={(e) => setQ(e.target.value)} /></label>
@@ -53,10 +57,11 @@ function TicketsPanel() {
       {data && !list.length ? <Card><Empty>{status === 'open' ? 'مفيش تذاكر مفتوحة.' : 'مفيش تذاكر.'}</Empty></Card> : data && (
         <TableWrap>
           <table className="w-full text-sm">
-            <thead><tr><th className={th}>التذكرة</th><th className={th}>النوع</th><th className={th}>الأوردرات</th><th className={th}>بتتابع مع</th><th className={th}>مسؤول</th><th className={th}>آخر تحديث</th><th className={th}>الحالة</th></tr></thead>
+            <thead><tr><th className={th}>التذكرة</th><th className={th}>تبع قسم</th><th className={th}>النوع</th><th className={th}>الأوردرات</th><th className={th}>بتتابع مع</th><th className={th}>مسؤول</th><th className={th}>آخر تحديث</th><th className={th}>الحالة</th></tr></thead>
             <tbody>{list.map((t) => (
               <tr key={t.id} className="cursor-pointer hover:bg-lav" onClick={() => setOpen(t.id)}>
                 <td className={td}><b className="num">{t.no}</b><div className="max-w-[260px] truncate text-xs text-muted">{t.title}</div></td>
+                <td className={td}><Section t={t} data={data} /></td>
                 <td className={td}>{data.types[t.type] ?? t.type}</td>
                 <td className={td + ' font-mono tabular-nums text-xs'} dir="ltr">{t.refs.join(' ')}</td>
                 <td className={td}>{data.follow[t.follow] ?? t.follow}</td>
@@ -94,7 +99,7 @@ function Attach({ files, setFiles, draft }: { files: number[]; setFiles: (f: num
 }
 
 function NewTicket({ data, preset, onClose, onDone }: { data: TicketsData; preset: string; onClose: () => void; onDone: (t: Ticket) => void }) {
-  const [type, setType] = useState(''); const [refs, setRefs] = useState(preset); const [title, setTitle] = useState('');
+  const [type, setType] = useState(''); const [section, setSection] = useState(''); const [refs, setRefs] = useState(preset); const [title, setTitle] = useState('');
   const [follow, setFollow] = useState('courier'); const [owner, setOwner] = useState(''); const [text, setText] = useState('');
   const [files, setFiles] = useState<number[]>([]); const [err, setErr] = useState(''); const [dup, setDup] = useState<Ticket | null>(null);
   const [draft] = useState(() => 'new-' + Math.random().toString(36).slice(2, 12));
@@ -102,7 +107,7 @@ function NewTicket({ data, preset, onClose, onDone }: { data: TicketsData; prese
   const save = async (force = false) => {
     setErr('');
     try {
-      const r = await opsApi<{ ticket: Ticket }>('POST', '/api/tickets', { action: 'create', force, t: { type, refs, title, follow, owner: owner || undefined, text, files } });
+      const r = await opsApi<{ ticket: Ticket }>('POST', '/api/tickets', { action: 'create', force, t: { type, section, refs, title, follow, owner: owner || undefined, text, files } });
       toast(`اتفتحت ${r.ticket.no}`); onDone(r.ticket);
     } catch (e) {
       if (e instanceof ApiError && e.code === 'duplicate') setDup(e.data.dup as Ticket); else setErr((e as Error).message);
@@ -112,6 +117,7 @@ function NewTicket({ data, preset, onClose, onDone }: { data: TicketsData; prese
     <Sheet title="تذكرة جديدة" onClose={onClose} footer={<Button variant="primary" disabled={!type || (!refs.trim() && !title.trim())} onClick={() => save(false)}><Send className="size-4" /> افتح التذكرة</Button>}>
       <div className="grid gap-3">
         <Field label="النوع"><select data-autofocus value={type} onChange={(e) => setType(e.target.value)}><option value="">اختار…</option>{Object.entries(data.types).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+        <Field label="تبع قسم"><select value={section} onChange={(e) => setSection(e.target.value)}><option value="">يتحدد لوحده من النوع والأوردر</option>{Object.entries(data.sections ?? {}).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
         <Field label="كود الأوردر أو البوليصة (ممكن أكتر من واحد)"><input dir="ltr" value={refs} onChange={(e) => setRefs(e.target.value)} placeholder="ED1234 WB-5566" /></Field>
         <Field label="عنوان قصير (اختياري)"><input value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -145,6 +151,7 @@ function TicketSheet({ t, data, onClose, onChange, reload }: { t: Ticket; data: 
     <Sheet wide title={<span><span className="num">{t.no}</span> · {data.types[t.type] ?? t.type}</span>} onClose={onClose}>
       <div className="grid gap-4">
         <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted">تبع قسم:</span><Section t={t} data={data} />
           {t.status === 'open' ? <Pill tone="info">مفتوحة</Pill> : <Pill tone="good">{data.outcomes[t.outcome ?? ''] ?? 'مقفولة'}</Pill>}
           {t.refs.length > 0 && <span className="num text-xs" dir="ltr">{t.refs.join(' · ')}</span>}
           <span className="text-xs text-muted">فتحها {t.openedByName} · {fmtDateTime(t.createdAt)}</span>

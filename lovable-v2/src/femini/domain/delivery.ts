@@ -14,6 +14,43 @@ export interface FactoryDelivery {
   /** the warehouse's answer: who, when, what came (none: nothing), and the receipt it made */
   recv?: { at: string; by: string; lines: DeliveryLine[]; doc: string | null };
   notes: DeliveryNote[];
+  /** the warehouse's objection to what it had received, until the factory answers it */
+  fix?: DeliveryFix;
+  /** the objections the factory agreed to, oldest first: `recv` always holds what stands now */
+  fixes?: DeliveryFixed[];
+}
+
+/**
+ * The objection (الاعتراض): after a delivery was received, the warehouse finds a mistake (a wrong model) and writes what really
+ * came, with the reason. No stock moves until somebody else, at the factory («fdsend»), agrees; then only the difference moves,
+ * under «<receipt> (تعديل)» on the receipt's own day, so the day's receipts and the production orders read right. A piece that
+ * is no longer in READY cannot be taken out: an item may go down to zero, never below. Rules.php checkDeliveryFix.
+ */
+export interface DeliveryFix { at: string; by: string; lines: DeliveryLine[]; note: string; state: 'pending' | 'rejected'; reply?: DeliveryNote }
+export interface DeliveryFixed { at: string; by: string; note: string; was: DeliveryLine[]; lines: DeliveryLine[]; ok: { at: string; by: string } }
+
+const FIX = ' (تعديل)';
+export const fixDoc = (receipt: string) => receipt + FIX;
+export const isFixDoc = (doc: string) => doc.endsWith(FIX);
+
+/** What the warehouse says really came, against what stands as received now. Pure. */
+export function fixedLines(x: Pick<FactoryDelivery, 'status' | 'recv'>, got: Record<string, number>): { lines: DeliveryLine[] } | { err: string } {
+  if ((x.status !== 'full' && x.status !== 'partial') || !x.recv?.doc) return { err: 'الاعتراض بيبقى على توريد المخزن استلمه.' };
+  const lines: DeliveryLine[] = [];
+  for (const [sku, v] of Object.entries(got)) {
+    const q = Number(v); if (!q) continue;
+    if (!Number.isInteger(q) || q < 0) return { err: 'العدد لازم يبقى قطع صحيحة.' };
+    lines.push({ sku, q });
+  }
+  if (!lines.length) return { err: 'لازم يفضل صنف واحد على الأقل. لو التوريد كله ما وصلش، اعكس الاستلام من العمليات.' };
+  if (!deliveryDiff(x.recv.lines, lines).length) return { err: 'اللي كتبته زي اللي متسجل بالظبط؛ مفيش تعديل.' };
+  return { lines };
+}
+
+/** The items an objection would take below zero: `have` is ready now, `min` the least that can stand as received. */
+export function fixShort(was: DeliveryLine[], now: DeliveryLine[], ready: (sku: string) => number): { sku: string; have: number; need: number; min: number }[] {
+  return deliveryDiff(was, now).filter((f) => f.got < f.sent && ready(f.sku) - (f.sent - f.got) < 0)
+    .map((f) => ({ sku: f.sku, have: ready(f.sku), need: f.sent - f.got, min: f.sent - Math.max(0, ready(f.sku)) }));
 }
 
 export const DELIVERY_AR: Record<DeliveryStatus, string> = { sent: 'مستني الاستلام', full: 'اتستلم كله', partial: 'اتستلم مع تعديل', none: 'ما اتستلمش', draft: 'مسودة' };

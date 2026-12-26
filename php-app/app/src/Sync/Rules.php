@@ -62,6 +62,9 @@ final class Rules
             if (!Permissions::isManager($this->user) && !Permissions::can($this->user, 'swap')) {
                 throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بتبديل المقاس.', ['needs' => 'swap']);
             }
+        } elseif ($type === 'RCV' && self::isFixDoc((string)($m['doc'] ?? '')) && Permissions::can($this->user, 'fdsend')) {
+            // the factory agrees to the warehouse's objection: only with that delivery, and only its difference
+            // (checkDeliveryFix, SyncService::checkMovesBelongToDocs, checkFixedReceipts)
         } else {
             // a customer return (RTN) and an Amazon / noon return (MKR) move stock only once someone who approves returns
             // confirms them: the warehouse sorts / counts them and they wait (a draft, or the mkpost row's «count»)
@@ -480,7 +483,10 @@ final class Rules
                 throw new HttpError(409, 'immutable', 'التوريد اتستلم ومش بيتعدّل.');
             }
         }
-        if (($old['status'] ?? '') !== $status || Collections::encode($old['recv'] ?? null) !== Collections::encode($row['recv'] ?? null)) {
+        if (!$this->checkDeliveryFix($row, $old, $status) && (($old['status'] ?? '') !== $status || Collections::encode($old['recv'] ?? null) !== Collections::encode($row['recv'] ?? null))) {
+            if ($status === 'sent' && (!empty($old['fixes']) || !empty($row['fix']))) {
+                throw new HttpError(409, 'immutable', 'الاستلام ده اتعدّل بموافقة المصنع، فما ينفعش يتعكس. لو لسه فيه غلط قدّم اعتراض جديد.');
+            }
             $this->need('receive');
             if (!(($old['status'] ?? '') === 'sent' || $status === 'sent')) {
                 throw new HttpError(409, 'immutable', 'التوريد اتستلم قبل كده.');
@@ -501,6 +507,117 @@ final class Rules
             }
             $this->deliveryEvents[] = ['note', $row, end($fresh)];
         }
+    }
+
+    /** the moves of an agreed objection are filed under «<receipt> (تعديل)»: domain/delivery.ts fixDoc */
+    public const FIX_DOC = ' (تعديل)';
+    public static function isFixDoc(string $doc): bool
+    {
+        return str_ends_with($doc, self::FIX_DOC);
+    }
+
+    /** @var array<string,array> deliveries whose objection was agreed to in this push, by their receipt's number */
+    public array $fixedReceipts = [];
+
+    /**
+     * The warehouse's objection (الاعتراض) to a delivery it received: it writes what really came and why («receive»); nothing
+     * moves. Somebody else at the factory («fdsend») agrees or refuses. Agreed: what stands as received becomes exactly what the
+     * warehouse wrote, kept with who agreed (fixes), and only the difference moves (checkFixedReceipts); an item can go down
+     * to zero, never below (checkNoNegative). True: agreed. Mirrored in fake-server.ts deliveryFix.
+     */
+    private function checkDeliveryFix(array $row, array $old, string $status): bool
+    {
+        $enc = static fn(mixed $v): string => Collections::encode($v);
+        $was = $old['fix'] ?? null;
+        $now = $row['fix'] ?? null;
+        $before = array_values((array)($old['fixes'] ?? []));
+        $after = array_values((array)($row['fixes'] ?? []));
+        if ($enc($was) === $enc($now) && $enc($before) === $enc($after)) {
+            return false;
+        }
+        $me = (string)$this->user['name'];
+        $bad = static fn(string $m): HttpError => new HttpError(422, 'bad_delivery', $m);
+        $text = static fn(mixed $t): bool => is_string($t) && trim($t) !== '' && mb_strlen($t) <= 500;
+        $other = function () use ($was, $me): void {
+            $this->need('fdsend');
+            if (is_array($was) && ($was['by'] ?? null) === $me) {
+                throw new HttpError(403, 'same_person', 'اللي قدّم الاعتراض ما ينفعش يوافق عليه؛ المصنع هو اللي يرد.');
+            }
+        };
+        if ($enc($before) !== $enc($after)) {
+            if (count($after) !== count($before) + 1 || $enc(array_slice($after, 0, -1)) !== $enc($before) || $now !== null || !is_array($was) || ($was['state'] ?? '') !== 'pending') {
+                throw new HttpError(409, 'immutable', 'الاعتراض ده اترد عليه أو اتسحب.');
+            }
+            $other();
+            $f = (array)end($after);
+            $okBy = is_array($f['ok'] ?? null) ? ($f['ok']['by'] ?? null) : null;
+            $this->checkActorField($okBy, null);
+            $sum = static function (mixed $ls) use ($enc): string {
+                $m = [];
+                foreach ((array)$ls as $l) {
+                    $m[(string)($l['sku'] ?? '')] = ($m[(string)($l['sku'] ?? '')] ?? 0) + (int)($l['q'] ?? 0);
+                }
+                ksort($m, SORT_STRING);
+                return $enc($m);
+            };
+            $recv = is_array($old['recv'] ?? null) ? $old['recv'] : [];
+            $same = is_string($okBy) && $okBy !== '' && ($f['by'] ?? null) === ($was['by'] ?? null) && ($f['at'] ?? null) === ($was['at'] ?? null)
+                && ($f['note'] ?? null) === ($was['note'] ?? null) && $enc($f['lines'] ?? null) === $enc($was['lines'] ?? null) && $enc($f['was'] ?? null) === $enc($recv['lines'] ?? null);
+            $recv['lines'] = $was['lines'];
+            if (!$same || $enc($row['recv'] ?? null) !== $enc($recv) || $status !== ($sum($row['lines']) === $sum($was['lines']) ? 'full' : 'partial')) {
+                throw $bad('الموافقة لازم تكون على اللي المخزن كتبه بالظبط.');
+            }
+            $this->fixedReceipts[(string)($recv['doc'] ?? '')] = $row;
+            $this->deliveryEvents[] = ['fixok', $row, $f];
+            return true;
+        }
+        if ($status === 'sent' && $now === null) {
+            return false;   // the receipt is undone: its open objection goes with it
+        }
+        if (($old['status'] ?? '') !== $status || $enc($old['recv'] ?? null) !== $enc($row['recv'] ?? null)) {
+            throw new HttpError(409, 'immutable', 'التوريد اتستلم قبل كده.');
+        }
+        if ($now === null) {   // taken back
+            $this->need('receive');
+            return false;
+        }
+        $wrong = $bad('الاعتراض ناقص أو غلط.');
+        if (!is_array($now)) {
+            throw $wrong;
+        }
+        if (($now['state'] ?? '') === 'pending') {
+            $this->need('receive');
+            if (($now['by'] ?? null) !== $me) {
+                throw new HttpError(403, 'forged_actor', 'اسم المنفّذ لازم يكون اسمك. حدّث الصفحة.');
+            }
+            if (!in_array($status, ['full', 'partial'], true) || empty(((array)($old['recv'] ?? []))['doc'])) {
+                throw $bad('الاعتراض بيبقى على توريد المخزن استلمه.');
+            }
+            $lines = $now['lines'] ?? null;
+            $ok = $text($now['note'] ?? null) && !isset($now['reply']) && is_array($lines) && array_is_list($lines) && $lines !== [];
+            foreach ($ok ? $lines : [] as $l) {
+                $ok = $ok && is_array($l) && is_string($l['sku'] ?? null) && is_int($l['q'] ?? null) && $l['q'] > 0;
+            }
+            if (!$ok) {
+                throw $wrong;
+            }
+            $this->deliveryEvents[] = ['fix', $row, $now];
+            return false;
+        }
+        if (($now['state'] ?? '') === 'rejected' && is_array($was) && ($was['state'] ?? '') === 'pending') {
+            $other();
+            $reply = is_array($now['reply'] ?? null) ? $now['reply'] : [];
+            $this->checkActorField($reply['by'] ?? null, null);
+            $plain = $now;
+            unset($plain['reply']);
+            $plain['state'] = 'pending';
+            if (!$text($reply['text'] ?? null) || !is_string($reply['by'] ?? null) || $reply['by'] === '' || $enc($plain) !== $enc($was)) {
+                throw $wrong;
+            }
+            $this->deliveryEvents[] = ['fixno', $row, $now];
+            return false;
+        }
+        throw $wrong;
     }
 
     /** An archived pickup changed by someone without «pickup»: only its orders' shipping (open <-> shipped, by «scan»). Mirrored in fake-server.ts. */
