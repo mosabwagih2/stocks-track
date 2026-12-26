@@ -45,3 +45,6 @@ export function ticketFacts(text: string): TicketFacts | null {
 
 /** how many pieces of each problem, in the one order */
 export const problemSums = (f: TicketFacts): { kind: ProblemKind; n: number }[] => PROBLEMS.map((kind) => ({ kind, n: f.problems.filter((p) => p.kind === kind).reduce((a, p) => a + p.n, 0) })).filter((x) => x.n > 0);
+
+/** the number of the delivery a ticket is about, from the title the server gives it: «فرق في التوريد #012», «فرق في توريد المحل SHP-0090 (…)»; '' when it has none */
+export const deliveryNo = (title: string): string => /^فرق في (?:التوريد (#\d+)|توريد المحل (SHP-\d+))/.exec(title)?.slice(1).find(Boolean) ?? '';

@@ -4549,5 +4549,6 @@
 "تم تسجيل {0} ({1} قطعة)": "{0} recorded ({1} {1#pc|pcs})",
 "لون {0}": "colour {0}",
 "اختار كل اللي ظاهر": "Choose everything shown",
-"دوس على الخانات اللي عايزها، أو على اسم اللون أو المقاس، واعمل عليهم إجراء واحد.": "Tap the cells you want, or a colour or size name, and do one action for all of them."
+"دوس على الخانات اللي عايزها، أو على اسم اللون أو المقاس، واعمل عليهم إجراء واحد.": "Tap the cells you want, or a colour or size name, and do one action for all of them.",
+"توريدة": "Delivery"
 }

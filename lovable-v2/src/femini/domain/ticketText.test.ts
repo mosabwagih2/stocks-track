@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { problemSums, ticketFacts } from './ticketText';
+import { deliveryNo, problemSums, ticketFacts } from './ticketText';
 import { returnTicket } from './returnTicket';
 
 describe('a ticket read back from its text', () => {
@@ -18,6 +18,9 @@ describe('a ticket read back from its text', () => {
     const f = ticketFacts('BR2-BLK-L: بعت 4، جه 3 (ناقص 1)\nSH1-RED-M: بعت 1، وصل 2\nPAN3-BEG-S: ما اتبعتش، جه 2 (زيادة)\nالكرتونة التانية مفتوحة')!;
     expect(f.problems).toEqual([{ kind: 'short', n: 1, item: 'BR2-BLK-L', more: 'بعت 4، جه 3' }, { kind: 'more', n: 1, item: 'SH1-RED-M', more: 'بعت 1، وصل 2' }, { kind: 'more', n: 2, item: 'PAN3-BEG-S', more: 'ما اتبعتش' }]);
     expect(f.note).toBe('الكرتونة التانية مفتوحة'); expect(f.order).toBeUndefined();
+  });
+  it('a delivery is named by its number; one from before numbers, or anything else, by none', () => {
+    expect(['فرق في التوريد #012', 'فرق في توريد المحل SHP-0090 (محل المعادي)', 'فرق في التوريد Dmx81a', 'مرتجع wf9309: مفقود 1'].map(deliveryNo)).toEqual(['#012', 'SHP-0090', '', '']);
   });
   it('words somebody wrote are left as they are', () => { expect(ticketFacts('القطعة مش موجودة في الكرتونة')).toBeNull(); expect(ticketFacts('')).toBeNull(); });
 });
