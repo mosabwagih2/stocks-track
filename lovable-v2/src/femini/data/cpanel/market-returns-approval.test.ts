@@ -8,7 +8,7 @@ import { createServerBackend } from './backend';
 import { createFakeServer, type FakeUser } from './fake-server';
 import type { Boot } from './v3';
 import { addDays, cairoToday } from '@/femini/domain/dates';
-import { earlyReturn, expand, expectedReturns, marketDayFlow, marketDemand, marketShippers, marketWindow, notInSheetYet, postsByCode, recordedPieces } from '@/femini/domain/market';
+import { didItComeBack, earlyReturn, expand, expectedReturns, marketDrafts, marketDayFlow, marketDemand, marketShippers, marketWindow, notInSheetYet, postsByCode, recordedPieces } from '@/femini/domain/market';
 import { plannerHistory } from '@/femini/domain/planner';
 import type { Snapshot } from '@/femini/domain/types';
 import type { OpHdr, OpLine } from '@/femini/domain/ops';
@@ -180,5 +180,18 @@ describe('an Amazon / noon return is a customer return', () => {
     expect(numbers('back')).toEqual(out); expect(numbers('done')).toEqual(out);
     // no sheet at all: the line is counted once, from what the stock recorded
     expect(recordedPieces(s.mkposts, []).map((p) => [p.sku, p.qty])).toEqual([[sku, 2]]);
+  });
+
+  it('asking whether an order came back is answered at every step, and records nothing', async () => {
+    const a = await shipped(); let s = await a.r.snapshot(); const at0 = await at(a.r);
+    const say = (st: string, code = '402-1') => didItComeBack(code, s.mkposts, [line(st)], expectedReturns([line(st)], [], new Map(s.mkposts.map((p) => [p.id, p]))), marketDrafts(s.drafts ?? []));
+    expect(say('out')).toMatchObject({ state: 'out', order: '402-1', sheet: ['Shipped'], open: [ID] }); expect(say('back')).toMatchObject({ state: 'expected', open: [ID] }); expect(say('out', '4021')?.state).toBe('out');
+    expect(say('out', '999')).toBeNull(); expect(say('out', '')).toBeNull();
+    expect(didItComeBack('402-1', [], [line('pending')], [], new Map())).toMatchObject({ state: 'unsent', open: [] }); expect(didItComeBack('402-1', [], [line('cancel')], [], new Map())?.state).toBe('cancelled'); expect(didItComeBack('402-1', [], [line('out')], [], new Map())?.state).toBe('left');
+    expect((await at(a.r)).q).toEqual(at0.q);
+    const w = as(a.srv.bootNow(), WORKER); const id = await w.r.submitReturn({ ...early(7), note: '' }); s = await w.r.snapshot(); expect(say('out')).toMatchObject({ state: 'pending', open: [] });
+    const m = as(w.srv.bootNow(), ADMIN); await m.r.reviewReturn({ id, ok: true }); s = await m.r.snapshot(); expect(say('out')).toMatchObject({ state: 'back', open: [] }); expect(say('back')?.state).toBe('back');
+    // two lines, one of them back
+    const other = { ...s.mkposts[0], id: 'AMAZON|2', item: '2', ret: null }; s = { ...s, mkposts: [...s.mkposts, other] }; expect(say('out')).toMatchObject({ state: 'part', open: ['AMAZON|2'] });
   });
 });

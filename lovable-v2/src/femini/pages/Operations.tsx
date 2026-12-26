@@ -10,7 +10,7 @@ import { ErrorBox, Photo, PhotoInput } from '@/femini/components/shared';
 import { VariantPicker } from '@/femini/components/VariantPicker';
 import { FileDrop } from '@/femini/components/FileDrop';
 import { Spinner } from '@/femini/components/Spinner';
-import { LOCS, LOC_AR, LOC_COLOR, LOC_HINT, TYPE_AR, sortColors } from '@/femini/domain/constants';
+import { LOCS, LOC_AR, LOC_COLOR, TYPE_AR, sortColors } from '@/femini/domain/constants';
 import { docPieces, locTotal, qty } from '@/femini/domain/ledger';
 import { findByCode, skuLabel } from '@/femini/domain/orders';
 import { addDays, dmy } from '@/femini/domain/dates';
@@ -28,7 +28,6 @@ import { ShopDetails } from '@/femini/components/ShopDetails';
 import { OpHistory } from '@/femini/components/OpHistory';
 import { MARK_KINDS, RefsCell, type MarkKind } from '@/femini/components/OrderRefs';
 import { StatePieces } from '@/femini/components/StatePieces';
-import { LocDetail } from '@/femini/components/LocDetail';
 import { refsOf, refsText } from '@/femini/domain/docRefs';
 import { AnswerBar, RequestNotes } from '@/femini/components/AnswerBar';
 import { isOverdue } from '@/femini/domain/holds';
@@ -61,23 +60,6 @@ function StateTiles({ d, value, onChange, locs, label }: { d: Derived; value?: L
   );
 }
 
-/** Where the pieces that are not for sale are now: a tap shows them one by one, and what can be done with them. */
-function NotForSale({ d }: { d: Derived }) {
-  const [open, setOpen] = useState<Loc | null>(null);
-  return (
-    <section>
-      <h2 className="mb-2 text-sm font-semibold text-muted">الهالك والمفقود: فين دلوقتي</h2>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{(['DIRTY', 'FACTORY', 'SCRAP', 'LOST'] as Loc[]).map((l) => { const n = locTotal(d.snap.balances, l); return (
-        <button key={l} type="button" onClick={() => setOpen(l)} className="grid gap-1 rounded-2xl border border-line bg-surface p-4 text-start shadow-sm transition hover:border-accent/50 hover:shadow-md">
-          <span className="flex items-center gap-2 font-semibold"><i className={cn('size-2.5 shrink-0 rounded-full', LOC_COLOR[l])} />{LOC_AR[l]}</span>
-          <span><b className={cn('num text-2xl', !n && 'text-muted')}>{fmt(n)}</b> <span className="text-sm text-muted">قطعة</span></span>
-          <span className="text-xs text-muted">{n ? 'دوس تشوفهم بالموديل واللون والمقاس' : LOC_HINT[l]}</span>
-        </button>); })}</div>
-      {open && <LocDetail d={d} loc={open} onClose={() => setOpen(null)} />}
-    </section>
-  );
-}
-
 /* ------------------------------------------------------------------ launcher */
 function Launcher({ d, onPick, onDraft, onHold }: { d: Derived; onPick: (t: OpType) => void; onDraft: (x: OpDraft) => void; onHold: () => void }) {
   const nav = useNavigate(); const act = useAct();
@@ -104,7 +86,6 @@ function Launcher({ d, onPick, onDraft, onHold }: { d: Derived; onPick: (t: OpTy
           })}</div>
         </Card>
       )}
-      <NotForSale d={d} />
       {groups.map((g) => (
         <section key={g}>
           <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-muted">{g === 'in' ? <ArrowDownToLine className="size-4" /> : g === 'out' ? <ArrowUpFromLine className="size-4" /> : g === 'internal' ? <Shuffle className="size-4" /> : <ClipboardCheck className="size-4" />}{GROUP_AR[g]}</h2>
@@ -419,7 +400,7 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
     <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
       {!brief && <div className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-xl border border-line bg-lav p-3">
         <Field label={mk ? 'رقم الأوردر أو الفاتورة (تقدر تلصق أكتر من واحد)' : 'البوليصة أو رقم الأوردر (تقدر تلصق أكتر من واحد)'} className="grid-cols-[minmax(0,1fr)]">
-          <div className="flex flex-wrap gap-2"><input value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && lookup()} placeholder={mk ? 'امسح أو اكتب رقم الأوردر' : 'امسح أو اكتب البوليصة'} className="min-w-48 flex-1" /><Button variant="primary" onClick={lookup} disabled={!code.trim()}><Search className="size-4" /> لاقي الأوردر</Button></div>
+          <div className="flex flex-wrap gap-2"><input value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && lookup()} placeholder={mk ? 'امسح أو اكتب رقم الأوردر' : 'امسح أو اكتب البوليصة'} className="min-w-48 flex-1" /><Button variant="primary" onClick={lookup} disabled={!code.trim()}>{mk ? <><Plus className="size-4" /> ضيفه للمرتجع</> : <><Search className="size-4" /> لاقي الأوردر</>}</Button></div>
         </Field>
         <FileDrop compact accept=".xlsx,.xls,.csv" onFile={(f) => void readSheet(f)} title="اسحب شيت المرتجعات هنا أو اضغط للاختيار" hint="Excel أو CSV فيه البوليصة أو رقم الأوردر في أي عمود" />
         {mk && !expected && <p className="text-xs text-muted">{market.error ? `شيت أمازون ونون مش متاح دلوقتي: ${(market.error as Error).message}` : 'بجيب المرتجعات المتوقعة من شيت أمازون ونون…'}</p>}

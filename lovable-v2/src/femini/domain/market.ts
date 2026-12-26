@@ -637,3 +637,20 @@ export function notInSheetYet(posts: MkPost[], lines: MkLine[], refunds: RefundR
   const by = new Map(lines.map((l) => [postId(l.ch, l.item), l])); const asked = new Set(refunds.map((r) => `${r.order}|${r.sku}`));
   return posts.filter((p) => p.ret?.early && p.ret.how === 'received').flatMap((p) => { const l = by.get(p.id); return l && (l.state === 'back' || (p.ch === 'AMAZON' && asked.has(`${l.order}|${l.sku}`))) ? [] : [{ post: p, status: l?.status ?? '' }]; }).sort((a, b) => a.post.ret!.at.localeCompare(b.post.ret!.at));
 }
+
+/** Where one order stands with coming back: an answer to «did it come back?», nothing is recorded by asking. */
+export type BackState = 'back' | 'part' | 'closed' | 'pending' | 'draft' | 'expected' | 'out' | 'blocked' | 'left' | 'unsent' | 'cancelled';
+export interface BackAnswer { ch: Channel; order: string; state: BackState; /** its lines that left our stock */ posts: MkPost[]; /** what the sheet says of its lines now, each once */ sheet: string[]; /** the lines that can still be recorded as a return */ open: string[] }
+export function didItComeBack(code: string, posts: MkPost[], lines: MkLine[], expected: ExpectedReturn[], drafts: Map<string, ReturnDraftOf>): BackAnswer | null {
+  const k = orderKey(code); if (!k) return null;
+  const hit = postsByCode(posts, code)[0] ?? lines.find((l) => orderKey(l.order) === k) ?? lines.find((l) => orderKey(l.item) === k); if (!hit) return null;
+  const { ch, order } = hit; const own = posts.filter((p) => p.ch === ch && p.order === order); const ls = lines.filter((l) => l.ch === ch && l.order === order);
+  const back = own.filter((p) => p.ret?.how === 'received'); const rest = own.filter((p) => !p.ret);
+  const of = (p: MkPost) => drafts.get(p.id)?.state ?? (p.count ? p.count.state : undefined);
+  const wanted = new Set(expected.map((r) => r.id));
+  const state: BackState = !own.length ? (ls.every((l) => l.state === 'cancel') ? 'cancelled' : ls.some((l) => LEFT.includes(l.state)) ? 'left' : 'unsent')
+    : back.length ? (back.length === own.length ? 'back' : 'part') : !rest.length ? 'closed'
+    : rest.some((p) => of(p) === 'pending') ? 'pending' : rest.some((p) => of(p)) ? 'draft'
+    : rest.some((p) => wanted.has(p.id)) ? 'expected' : rest.every((p) => p.wait) ? 'blocked' : 'out';
+  return { ch, order, state, posts: own, sheet: [...new Set(ls.map((l) => l.status).filter(Boolean))], open: rest.filter((p) => !p.wait && !of(p)).map((p) => p.id) };
+}
