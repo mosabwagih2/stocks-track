@@ -8,6 +8,12 @@ export const EXACT_CODE = /^[A-Za-z1-9][A-Za-z0-9_-]{0,23}$/;
 /** the code as it will be saved: typed by hand it is normalised, from a pickup it stays exactly as written */
 export const modelCodeOf = (raw: string, exact: boolean) => (exact ? raw.trim() : normalizeModelCode(raw));
 
+/** Why a model cannot take the code `to` ('' = it can). `others`: every other model's codes, now and before a rename; `first`: its own first code, always free to go back to. */
+export function renameError(to: string, others: string[], first?: string): string {
+  if (to !== first && !EXACT_CODE.test(to)) return 'الكود حروف إنجليزية أو أرقام أو - أو _، من خانة واحدة لحد 24، ومش بيبدأ بصفر.';
+  return others.some((c) => c.toUpperCase() === to.toUpperCase()) ? 'الكود ده بتاع موديل تاني (موجود أو مؤرشف أو كان اسمه كده قبل كده).' : '';
+}
+
 export function validateNewModel(input: { code: string; name: string; min: string; colors: string[]; sizes: string[] }, exists: boolean, exact = false) {
   const errors: Record<string, string> = {};
   if (exact ? !EXACT_CODE.test(input.code.trim()) : !HAND_CODE.test(normalizeModelCode(input.code))) errors.code = exact ? 'الكود زي البيك أب: يبدأ بحرف إنجليزي أو رقم (مش صفر) وبعده حروف أو أرقام أو - أو _ ولحد 24 حرف.' : 'أدخل كودًا من حروف إنجليزية أو أرقام، من خانة واحدة لحد 10، ومش بيبدأ بصفر (مثل 1 أو A أو PAN6).';

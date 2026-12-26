@@ -4,6 +4,7 @@ import { expand, marketDemand, marketShippers, marketWindow, scannersOf, type Mk
 import { storeDemand, storePieces, type StorePiece } from '@/femini/domain/shop';
 import { marketQuery, type MarketData } from './marketSource';
 import { lineBase } from '@/femini/domain/constants';
+import { shareSwatches } from '@/femini/components/swatch';
 import { serverEdition } from '@/femini/data';
 import { useCallback, useEffect, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -139,6 +140,7 @@ export const mkTaken = (dm: { byCh: Record<string, Record<string, number>> }): R
 const derivedCache = new WeakMap<Snapshot, { today: string; mk: unknown; d: Derived }>();
 
 function computeDerived(data: Snapshot, today: string, mkData: MarketData | undefined): Derived {
+  shareSwatches(data.hex);
   {
     const skuMap = new Map(data.skus.map((s) => [s.id, s]));
     const modelMap = new Map(data.models.map((m) => [m.code, m]));

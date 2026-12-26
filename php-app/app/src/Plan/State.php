@@ -115,8 +115,20 @@ final class State
         return str_ends_with($doc, ' (استلام)') ? substr($doc, 0, -strlen(' (استلام)')) : $doc;
     }
 
+    /** @var array<string,string> a renamed model's present code => its first one (what costs, recipes and item codes go by) */
+    private array $first = [];
+
+    /** a model's present code from its first one (cat.ren; the app's `shownOf`) */
+    public function shown(string $model): string
+    {
+        return (string)($this->raw['cat']['ren'][$model] ?? $model);
+    }
+
     private function catalog(array $cat): void
     {
+        foreach ((array)($cat['ren'] ?? []) as $old => $now) {
+            $this->first[(string)$now] = (string)$old;
+        }
         static $base = null;
         $base ??= json_decode((string)file_get_contents(dirname(__DIR__, 2) . '/data/catalog.json'), true);
         $arch = (array)($cat['arch'] ?? []);
@@ -126,6 +138,7 @@ final class State
         }
         $active = [];
         foreach ($all as [$id, $m, $c, $s, $min]) {
+            $m = $this->shown($m);
             $row = ['id' => $id, 'model' => $m, 'color' => $c, 'size' => $s, 'min' => $min];
             if (!empty($arch[$id])) {
                 $this->archived[$id] = $row;
@@ -135,8 +148,9 @@ final class State
             }
         }
         foreach (array_merge($base['models'], $cat['models'] ?? []) as $m) {
-            if (isset($active[$m['code']])) {
-                $this->models[(string)$m['code']] = (string)($cat['names'][$m['code']] ?? $m['name'] ?? $m['code']);
+            $now = $this->shown((string)$m['code']);
+            if (isset($active[$now])) {
+                $this->models[$now] = (string)($cat['names'][$m['code']] ?? $m['name'] ?? $m['code']);
             }
         }
     }
@@ -176,7 +190,7 @@ final class State
     /** سعر التوريد of a model (0 = none recorded) */
     public function cost(string $model): float
     {
-        $c = $this->raw['costs'][$model] ?? [];
+        $c = $this->raw['costs'][$this->first[$model] ?? $model] ?? [];
         foreach (['cost', 'price'] as $k) {
             if ((is_int($c[$k] ?? null) || is_float($c[$k] ?? null)) && $c[$k] > 0) {
                 return (float)$c[$k];

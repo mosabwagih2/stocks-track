@@ -172,5 +172,10 @@ foreach ([[['mfg', 'fdsend'], true], [['mrp'], true], [['mfg', 'mrp'], true], [[
     ok('factory account only: ' . (implode('+', $perms) ?: 'no permissions') . ' => ' . ($only ? 'yes' : 'no'), \Femini\Ops\AiPages::factoryOnly(['perms' => $perms]) === $only);
 }
 ok('nothing recorded yet: an empty plan, no error', $none->base === null && $none->plan()['total'] === 0 && $none->shifts('model') === []);
+// a renamed model (cat.ren): shown by its present code, its items and price found by the first one, a code that is only a number included
+$ren = new State(['moves' => [], 'orders' => [], 'pickups' => [], 'docs' => [], 'costs' => ['BR1' => ['cost' => 70]], 'cat' => ['ren' => ['BR1' => '7', 'BR2' => 'New-B'], 'names' => ['BR1' => 'برا']]], '2026-12-23');
+$br1 = array_filter($ren->skus, static fn($k) => str_starts_with($k['id'], 'BR1-'));
+ok('a renamed model has its present code on every item', $br1 && array_unique(array_column($br1, 'model')) === ['7'] && isset($ren->models['New-B']) && !isset($ren->models['BR2']), array_keys($ren->models));
+ok('and keeps its name and price', ($ren->models['7'] ?? '') === 'برا' && $ren->cost('7') === 70.0 && $ren->shown('BR1') === '7' && $ren->shown('BR3') === 'BR3');
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);

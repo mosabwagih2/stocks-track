@@ -11,12 +11,12 @@ describe('the factory delivery template', () => {
   });
   it('reads back only the filled rows, Arabic digits included', () => {
     const aoa = [['توريد'], [], [...TEMPLATE_HEAD], ['BR1-RED-S', 'BR1', 'أحمر', 'S', '١٦'], ['BR1-RED-M', 'BR1', 'أحمر', 'M', ''], ['PAN3-BLK-L', '', '', '', 12], ['BR1-RED-S', '', '', '', 4], ['XX-1', '', '', '', 3], ['SH2-BLK-L', '', '', '', '2.5'], ['SH2-BLK-L', '', '', '', 0]];
-    const r = readTemplate(aoa, new Set(skus.map((k) => k.id)));
+    const r = readTemplate(aoa, skus);
     expect(r.lines).toEqual([{ sku: 'BR1-RED-S', q: 20 }, { sku: 'PAN3-BLK-L', q: 12 }]);
     expect(r.unknown).toEqual(['XX-1']);
     expect(r.bad).toEqual(['SH2-BLK-L: «2.5»']);
   });
   it('a sheet that is not the template says so', () => {
-    expect(readTemplate([['a', 'b']], new Set()).noHead).toBe(true);
+    expect(readTemplate([['a', 'b']], []).noHead).toBe(true);
   });
 });

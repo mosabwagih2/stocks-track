@@ -217,7 +217,7 @@ function closeV(c: DayClose & { id?: string }, orig: Row | undefined, ctx: { id:
   ]);
 }
 
-// catalog: server {skus:[{id,m,c,s,min,open}], models:[{code,name,colors,sizes}], colors, sizes, arch, names, ext, hex}
+// catalog: server {skus:[{id,m,c,s,min,open}], models:[{code,name,colors,sizes}], colors, sizes, arch, names, ext, hex, ren (renamed models: first code -> present code)}
 type Cat = State['cat'];
 function catL(c: Row | undefined): Cat {
   const x = c ?? {};
@@ -225,6 +225,7 @@ function catL(c: Row | undefined): Cat {
     skus: (x.skus ?? []).map((k: Row): Sku => ({ id: String(k.id), model: String(k.m), color: String(k.c), size: String(k.s), minAlert: Number(k.min) || 0 })),
     models: (x.models ?? []).map((m: Row) => ({ code: String(m.code), name: String(m.name ?? m.code) })),
     archived: { ...(x.arch ?? {}) }, names: { ...(x.names ?? {}) }, colors: (x.colors ?? []).map((k: Row) => ({ code: String(k.code), ar: String(k.ar) })), sizes: [...(x.sizes ?? [])],
+    ren: Object.fromEntries(Object.entries(x.ren ?? {}).map(([a, b]) => [a, String(b)])), hex: Object.fromEntries(Object.entries(x.hex ?? {}).map(([a, b]) => [a, String(b)])),
   };
 }
 function catV(c: Cat, orig: Row | undefined): Row {
@@ -235,6 +236,8 @@ function catV(c: Cat, orig: Row | undefined): Row {
   if (!L || !same(L.names, c.names)) row.names = { ...c.names };
   if (!L || !same(L.colors, c.colors)) row.colors = c.colors.map((k) => ({ code: k.code, ar: k.ar }));
   if (!L || !same(L.sizes, c.sizes)) row.sizes = [...c.sizes];
+  if (!same(L?.ren ?? {}, c.ren ?? {})) row.ren = { ...c.ren };
+  if (!same(L?.hex ?? {}, c.hex ?? {})) row.hex = { ...c.hex };
   return row;
 }
 

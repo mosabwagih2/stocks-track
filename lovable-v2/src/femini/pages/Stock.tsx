@@ -20,7 +20,7 @@ import { NEXT } from '@/femini/domain/flow';
 import { cn, fmt } from '@/femini/cn';
 import { skuLabel } from '@/femini/domain/orders';
 import { lineOf } from '@/femini/domain/lines';
-import { swatchOf } from '@/femini/components/swatch';
+import { ColorDot as Swatch } from '@/femini/components/ColorDot';
 import { repo } from '@/femini/data';
 import { seesMoney } from '@/femini/access';
 import { supplyPrice } from '@/femini/domain/price';
@@ -28,7 +28,6 @@ import { stockExcel } from '@/femini/components/stockExcel';
 import type { Derived } from '@/femini/hooks/data';
 import type { Loc, Sku } from '@/femini/domain/types';
 
-const Swatch = ({ c }: { c: string }) => <i className="inline-block size-3 rounded-full border border-line2 align-[-1px]" style={{ background: swatchOf(c) }} />;
 const OTHER = 'موديلات أخرى';
 const LINES = ['بانتي', 'برا', 'شورت'];
 

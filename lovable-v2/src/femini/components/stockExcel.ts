@@ -2,6 +2,7 @@ import { colorCmp, sortColors } from '@/femini/domain/constants';
 import type { Derived } from '@/femini/hooks/data';
 import type { Sku } from '@/femini/domain/types';
 import { qty } from '@/femini/domain/ledger';
+import { skuCode } from '@/femini/domain/orders';
 
 /** S, M, L … 5XL in their natural order; anything else (FREE SIZE, numbers) after them, by name. */
 const SIZE_RANK = ['XS', 'S', 'M', 'L', 'XL', '2XL', 'XXL', '3XL', 'XXXL', '4XL', '5XL', '6XL'];
@@ -15,7 +16,7 @@ export interface StockRow { model: string; name: string; color: string; size: st
 /** Every item and what is in the warehouse now (ready), lost, and wanted by open orders; archived items only while they still hold stock. */
 export function stockRows(d: Derived): StockRow[] {
   const b = d.snap.balances;
-  const row = (s: Sku): StockRow => ({ model: s.model, name: d.modelMap.get(s.model)?.name ?? '', color: s.color, size: s.size, sku: s.id,
+  const row = (s: Sku): StockRow => ({ model: s.model, name: d.modelMap.get(s.model)?.name ?? '', color: s.color, size: s.size, sku: skuCode(s),
     ready: qty(b, s.id, 'READY'), lost: qty(b, s.id, 'LOST'), open: d.openAll[s.id] ?? 0 });
   const rows = [...d.snap.skus.map(row), ...d.snap.archivedSkus.map(row).filter((r) => r.ready || r.lost)];
   const rank = new Map(d.modelOrder.map((m, i) => [m, i]));

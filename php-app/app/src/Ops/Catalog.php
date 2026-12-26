@@ -18,7 +18,7 @@ final class Catalog
         'ROS' => 'روز', 'RBK' => 'احمر تطعيم اسود',
     ];
 
-    /** @var array{skus:array<string,array{0:string,1:string,2:string}>,colors:array<string,string>}|null */
+    /** @var array{skus:array<string,array{0:string,1:string,2:string}>,colors:array<string,string>,ren:array<string,string>}|null */
     private static ?array $cat = null;
 
     public static function reset(): void
@@ -34,6 +34,7 @@ final class Catalog
         $raw = json_decode((string)(Database::value("SELECT v FROM meta WHERE k = 'cat'") ?? 'null'), true);
         $skus = [];
         $colors = self::COLORS;
+        $ren = is_array($raw) ? (array)($raw['ren'] ?? []) : [];   // renamed models: first code => present code
         if (is_array($raw)) {
             foreach ((array)($raw['colors'] ?? []) as $c) {
                 if (is_array($c) && isset($c['code'], $c['ar'])) {
@@ -46,7 +47,7 @@ final class Catalog
                 }
             }
         }
-        return self::$cat = ['skus' => $skus, 'colors' => $colors];
+        return self::$cat = ['skus' => $skus, 'colors' => $colors, 'ren' => $ren];
     }
 
     public static function label(string $sku): string
@@ -54,13 +55,14 @@ final class Catalog
         $c = self::cat();
         if (isset($c['skus'][$sku])) {
             [$m, $col, $s] = $c['skus'][$sku];
-            return "$m · $col · $s";
+            return ($c['ren'][$m] ?? $m) . " · $col · $s";
         }
         $p = explode('-', $sku);
         if (count($p) >= 3) {
             $size = array_pop($p);
             $code = array_pop($p);
-            return implode('-', $p) . ' · ' . ($c['colors'][$code] ?? $code) . ' · ' . $size;
+            $m = implode('-', $p);
+            return ($c['ren'][$m] ?? $m) . ' · ' . ($c['colors'][$code] ?? $code) . ' · ' . $size;
         }
         return $sku;
     }

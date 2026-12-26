@@ -3,7 +3,8 @@ export type ExtLoc = 'EXT_OPEN' | 'EXT_FACTORY' | 'EXT_CH' | 'EXT_SHOP' | 'EXT_A
 export type AnyLoc = Loc | ExtLoc;
 
 export interface Model { code: string; name: string; /** data URL (demo) or storage path (Supabase) of the square product photo */ image?: string | null }
-export interface Sku { id: string; model: string; color: string; size: string; minAlert: number }
+/** `was`: the model's first code, when it was renamed. The item's own code (`id`) keeps it for good: moves and orders are written by it. */
+export interface Sku { id: string; model: string; color: string; size: string; minAlert: number; was?: string }
 
 export interface Move {
   id: number; ts: string; date: string; sku: string; qty: number;
@@ -53,6 +54,8 @@ export type Balances = Record<string, Partial<Record<Loc, number>>>;
 export interface Snapshot {
   today: string;
   models: Model[];
+  /** colour name -> the dot a person picked for it (everyone sees it); any other colour's dot comes from its name (domain/colors.ts) */
+  hex?: Record<string, string>;
   skus: Sku[];
   /** removed (archived) variants, kept for the history and for restoring */
   archivedSkus: Sku[];
