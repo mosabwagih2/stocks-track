@@ -18,7 +18,7 @@ describe('analytics period', () => {
     expect(shiftRange({ from: '2026-09-01', to: '2026-09-30' }, 1, today)).toEqual({ from: '2026-10-01', to: '2026-10-31' });
     expect(shiftRange({ from: '2026-10-01', to: '2026-10-31' }, 1, today)).toEqual({ from: '2026-11-01', to: today });
   });
-  it('names the window', () => {
+  it.skipIf(process.env.FEMINI_TEST_LANG === 'en')('names the window', () => {
     expect(describeRange({ from: today, to: today }, today).title).toBe('النهارده');
     expect(describeRange({ from: '2026-11-03', to: today }, today)).toEqual({ title: 'آخر 7 أيام', days: '7 أيام' });
     expect(describeRange({ from: '2026-10-01', to: '2026-10-31' }, today).title).toBe('أكتوبر 2026');

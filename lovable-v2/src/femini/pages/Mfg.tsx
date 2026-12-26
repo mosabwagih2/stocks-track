@@ -1,3 +1,4 @@
+import { saveBook } from '@/femini/i18n';
 import { colorCmp, sortColors } from '@/femini/domain/constants';
 import { modelOfItem, shownId } from '@/femini/domain/orders';
 import { useMemo, useState } from 'react';
@@ -159,7 +160,7 @@ async function mfgExcel(title: string, file: string, rows: Row[], owedOnly: bool
   ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: head.length - 1 } }];
   ws['!autofilter'] = { ref: X.utils.encode_range({ s: { r: 2, c: 0 }, e: { r: 2 + body.length, c: head.length - 1 } }) };
   const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'التصنيع'); wb.Workbook = { Views: [{ RTL: true }] };
-  X.writeFile(wb, file);
+  saveBook(X, wb, file);
 }
 
 /** Table or model grids, with the Excel button. */

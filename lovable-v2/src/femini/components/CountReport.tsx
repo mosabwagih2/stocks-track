@@ -1,3 +1,4 @@
+import { uiLocale } from '@/femini/i18n';
 import { useMemo, useState } from 'react';
 import { seesMoney } from '@/femini/access';
 import { FileSpreadsheet } from 'lucide-react';
@@ -13,7 +14,7 @@ import { HBars, C } from './charts';
 import { exportExcel } from '@/femini/insights-tools';
 import { useToast } from './toast';
 
-const money = (n: number) => new Intl.NumberFormat('ar-EG-u-nu-latn', { maximumFractionDigits: 0 }).format(Math.round(n));
+const money = (n: number) => new Intl.NumberFormat(uiLocale(), { maximumFractionDigits: 0 }).format(Math.round(n));
 const Egp = ({ v }: { v: number }) => <span dir="rtl" className="inline-flex items-baseline gap-1.5"><span className="num">{money(v)}</span><span className="font-sans text-sm font-medium text-muted">جنيه</span></span>;
 const signed = (n: number) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `−${fmt(-n)}` : '0');
 type Span = '30' | '90' | 'all';

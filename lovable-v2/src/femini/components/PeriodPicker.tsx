@@ -1,10 +1,11 @@
+import { english, uiLocale } from '@/femini/i18n';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { addMonths, canStepForward, describeRange, monthGrid, presets, sameRange, shiftRange, type Range } from '@/femini/domain/range';
 import { cn } from '@/femini/cn';
 
-const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2026, i, 1)).toLocaleDateString('ar-EG-u-nu-latn', { month: 'long', timeZone: 'UTC' }));
+const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2026, i, 1)).toLocaleDateString(uiLocale(), { month: 'long', timeZone: 'UTC' }));
 const WEEK = ['س', 'ح', 'ن', 'ث', 'ر', 'خ', 'ج'];   // Saturday first, like the Egyptian work week
 
 /**
@@ -24,8 +25,8 @@ export function PeriodPicker({ value, today, first, onChange }: { value: Range; 
       const r = box.current?.getBoundingClientRect(); if (!r) return;
       const vw = document.documentElement.clientWidth;   // without the scrollbar
       const width = Math.min(560, vw - 16);
-      // its left edge on the control's left edge (the end side in Arabic), kept on the screen
-      setAt({ top: r.bottom + 8, left: Math.max(8, Math.min(r.left, vw - width - 8)), width });
+      // its end edge on the control's end edge (the left one in Arabic), kept on the screen
+      setAt({ top: r.bottom + 8, left: Math.max(8, Math.min(english() ? r.right - width : r.left, vw - width - 8)), width });
     };
     place(); window.addEventListener('resize', place); window.addEventListener('scroll', place, true);
     return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
@@ -137,7 +138,7 @@ export function DateFilter({ value, today, onChange }: { value: Range | null; to
     const place = () => {
       const r = box.current?.getBoundingClientRect(); if (!r) return;
       const vw = document.documentElement.clientWidth; const width = Math.min(560, vw - 16);
-      setAt({ top: r.bottom + 8, left: Math.max(8, Math.min(r.left, vw - width - 8)), width });
+      setAt({ top: r.bottom + 8, left: Math.max(8, Math.min(english() ? r.right - width : r.left, vw - width - 8)), width });
     };
     place(); window.addEventListener('resize', place); window.addEventListener('scroll', place, true);
     return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };

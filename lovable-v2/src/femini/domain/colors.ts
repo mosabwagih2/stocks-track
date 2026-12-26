@@ -1,3 +1,5 @@
+import { english } from '@/femini/i18n/tr';
+
 /**
  * A colour's dot from its name alone: Arabic or English, any spelling, one colour or several («احمر تطعيم اسود» is half red,
  * half black). It is display only: it never changes a colour's name, its code or how the pickup is matched.
@@ -160,6 +162,8 @@ const MANY: [string[], string][] = [
   [['#1e1b24', '#ffffff'], 'zebra|زيبرا|حمار وحشي|dalmatian|دلماسي'],
   [['#4b5320', '#a8937c', '#2b2f1f'], 'camouflage|camo|كاموفلاج|مموه|جيشي مموه'],
 ];
+/** every colour's spellings, one string per colour (i18n/words.ts) */
+export const COLOR_SPELLINGS = [...DICT, ...MANY].map(([, n]) => n);
 const DARK = 'dark|deep|غامق|داكن|دارك|غامء|غميق'; const LIGHT = 'light|pastel|pale|soft|فاتح|لايت|باستيل|هادي|باهت';
 /** Words beside a colour that are not a colour: finishes, patterns, fillers. */
 const NOISE = 'stripes|stripe|striped|logo|print|printed|accents|accent|color|colour|colors|لون|اللون|mark|marks|sole|soles|نعل|trim|trimming|trimmed|lace|دانتيل|دانتل|ساده|سادة|plain|solid|shiny|glossy|لامع|لميع|matte|matt|mat|مط|مطفي|ناعم|burnished|فرنيه|suede|شمواه|ستارز|stars|star|satin|ساتان|velvet|قطيفه|قطيفة|cotton|قطن|منقوش|منقط|مقلم|مشجر|كاروهات|كارو|مربعات|ورد|قلوب|floral|dots|dotted|نقشه|نقش|مطبوع|مطبوعه|طباعه|جديد|new|شيك|ملكي|royalty|شانيه|metallic|ميتاليك|classic|كلاسيك';
@@ -242,10 +246,10 @@ export function colorsOf(name: string): string[] {
   if (cache.size > 2000) cache.clear(); cache.set(raw, out); return out;
 }
 
-/** The CSS background of a dot: a plain colour, halves for two (the first one on the right, as it is read), equal slices for more. */
+/** The CSS background of a dot: a plain colour, halves for two (the first one where reading starts), equal slices for more. */
 export function dotBackground(hexes: string[]): string {
   if (hexes.length < 2) return hexes[0] ?? UNKNOWN_DOT;
-  if (hexes.length === 2) return `linear-gradient(to left, ${hexes[0]} 50%, ${hexes[1]} 50%)`;
+  if (hexes.length === 2) return `linear-gradient(to ${english() ? 'right' : 'left'}, ${hexes[0]} 50%, ${hexes[1]} 50%)`;
   const s = 360 / hexes.length; return `conic-gradient(${hexes.map((h, i) => `${h} ${Math.round(i * s)}deg ${Math.round((i + 1) * s)}deg`).join(', ')})`;
 }
 export const UNKNOWN_DOT = '#cfc2ec';

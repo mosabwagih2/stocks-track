@@ -1,3 +1,4 @@
+import { english, searchable, tr } from '@/femini/i18n';
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CornerDownLeft, FileText, LayoutGrid, LifeBuoy, Package, Search, Shirt } from 'lucide-react';
@@ -43,7 +44,7 @@ export function CommandPalette({ items }: { items: { to: string; label: string }
       ...(serverEdition ? [{ key: 'a-tkt', kind: 'action' as const, title: 'تذكرة جديدة على أوردر', to: '/tickets?new=1' }, { key: 'a-att', kind: 'action' as const, title: 'سجّل حضور / انصراف', to: '/team' }] : []),
     ];
     if (!t) return [...pages, ...actions];
-    const out: Hit[] = [...pages, ...actions].filter((h) => h.title.toLowerCase().includes(t) || (h.sub ?? '').toLowerCase().includes(t));
+    const out: Hit[] = [...pages, ...actions].filter((h) => searchable(h.title).toLowerCase().includes(t) || searchable(h.sub ?? '').toLowerCase().includes(t));
     if (d && t.length >= 2) {
       let n = 0;
       for (const o of d.snap.orders) {
@@ -58,12 +59,12 @@ export function CommandPalette({ items }: { items: { to: string; label: string }
       let m = 0;
       for (const [code, model] of d.modelMap) {
         if (m >= 6) break;
-        if (code.toLowerCase().includes(t) || (model.name ?? '').toLowerCase().includes(t)) { m++; out.push({ key: 'm' + code, kind: 'model', title: `${code} · ${model.name ?? ''}`, to: `/stock?q=${encodeURIComponent(code)}` }); }
+        if (code.toLowerCase().includes(t) || searchable(model.name ?? '').toLowerCase().includes(t)) { m++; out.push({ key: 'm' + code, kind: 'model', title: `${code} · ${model.name ?? ''}`, to: `/stock?q=${encodeURIComponent(code)}` }); }
       }
       let s = 0;
       for (const k of d.snap.skus) {
         if (s >= 8) break;
-        if (k.id.toLowerCase().includes(t) || skuCode(k).toLowerCase().includes(t)) { s++; out.push({ key: 's' + k.id, kind: 'sku', title: skuLabel(d.skuMap, k.id), sub: skuCode(k), to: `/stock?q=${encodeURIComponent(k.model)}` }); }
+        if (k.id.toLowerCase().includes(t) || skuCode(k).toLowerCase().includes(t) || (english() && tr(skuLabel(d.skuMap, k.id)).toLowerCase().includes(t))) { s++; out.push({ key: 's' + k.id, kind: 'sku', title: skuLabel(d.skuMap, k.id), sub: skuCode(k), to: `/stock?q=${encodeURIComponent(k.model)}` }); }
       }
     }
     if (serverEdition && /^tkt-?\d+$/i.test(t)) out.unshift({ key: 'tk', kind: 'ticket', title: t.toUpperCase(), sub: 'افتح التذكرة', to: `/tickets?q=${encodeURIComponent(t.toUpperCase())}` });

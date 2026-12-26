@@ -57,6 +57,9 @@ if ($page === false) {
     http_response_code(500);
     exit('The app build is missing (public/app/cpanel.html). Run: cd lovable-v2 && npm run build:cpanel');
 }
+if (($_COOKIE['femini_lang'] ?? '') === 'en') {   // the English version starts left to right, before any script runs (src/spa/boot.tsx does the rest)
+    $page = str_replace(['<html lang="ar" dir="rtl">', 'نظام المخزن</title>', '/app/manifest.webmanifest'], ['<html lang="en" dir="ltr">', 'Warehouse system</title>', '/app/manifest.en.webmanifest'], $page);
+}
 header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store');   // the page carries the live state and the session's CSRF token
 echo str_replace('<!--FEMINI_BOOT-->', '<script nonce="' . $nonce . '">window.FEM_BOOT=' . $json . ';</script>', $page);

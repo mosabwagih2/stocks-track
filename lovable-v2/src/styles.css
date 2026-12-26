@@ -185,7 +185,8 @@
 
 @layer base {
   * { border-color: var(--color-line); }
-  html { direction: rtl; -webkit-text-size-adjust: 100%; }
+  html:not([dir=ltr]) { direction: rtl; }
+  html { -webkit-text-size-adjust: 100%; }
   body {
     background-color: var(--page);
     color: var(--ink);
@@ -295,6 +296,15 @@ tbody tr { transition: background-color .12s ease; }
 
 .recharts-wrapper { direction: ltr; }
 .recharts-tooltip-wrapper { direction: rtl; }
+
+/* The English version (<html dir="ltr">). Arrows and chevrons are drawn for the Arabic page, where forward is left: they turn. */
+[dir=ltr] .recharts-tooltip-wrapper { direction: ltr; }
+[dir=ltr] .heat-scale { background: linear-gradient(to right, var(--chart-secondary), var(--chart-track)); }
+html[dir=ltr] :is(.lucide-arrow-left, .lucide-arrow-right, .lucide-chevron-left, .lucide-chevron-right, .lucide-panel-right-open, .lucide-panel-right-close):not(.as-drawn) { transform: scaleX(-1); }
+@keyframes sheet-in-ltr { from { transform: translateX(28px); opacity: .3; } to { transform: none; opacity: 1; } }
+@media (min-width: 768px) { html[dir=ltr] .sheet-in:not(.md\:pop-in) { animation-name: sheet-in-ltr; } }
+/* changing the language reloads the page: the two pages fade into each other */
+@view-transition { navigation: auto; }
 
 @media print {
   @page { size: A4; margin: 12mm; }

@@ -1,3 +1,4 @@
+import { uiLocale } from '@/femini/i18n';
 import { addDays } from './dates';
 
 /**
@@ -10,7 +11,7 @@ export interface Range { from: string; to: string }
 const rangeLen = (r: Range) => Math.round((Date.parse(r.to) - Date.parse(r.from)) / 864e5) + 1;
 
 const at = (day: string) => new Date(day + 'T12:00:00Z');
-const fmt = (day: string, o: Intl.DateTimeFormatOptions) => at(day).toLocaleDateString('ar-EG-u-nu-latn', { timeZone: 'UTC', ...o });
+const fmt = (day: string, o: Intl.DateTimeFormatOptions) => at(day).toLocaleDateString(uiLocale(), { timeZone: 'UTC', ...o });
 const monthStart = (day: string) => day.slice(0, 8) + '01';
 const monthEnd = (day: string) => addDays(addMonths(monthStart(day), 1), -1);
 export function addMonths(day: string, n: number): string {

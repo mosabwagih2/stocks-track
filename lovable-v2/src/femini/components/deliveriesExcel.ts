@@ -1,3 +1,4 @@
+import { saveBook } from '@/femini/i18n';
 import type { Derived } from '@/femini/hooks/data';
 import { shownId } from '@/femini/domain/orders';
 import { DELIVERY_AR, deliveryLabel, deliveryNumbers, type DeliveryStatus, type FactoryDelivery } from '@/femini/domain/delivery';
@@ -51,5 +52,5 @@ export async function deliveriesExcel(d: Derived, all: FactoryDelivery[], at: st
     ws['!autofilter'] = { ref: X.utils.encode_range({ s: { r: 3, c: 0 }, e: { r: 3 + body.length, c: head.length - 1 } }) };
     X.utils.book_append_sheet(wb, ws, name);
   }
-  X.writeFile(wb, `توريدات-المصنع-${at.slice(0, 10)}.xlsx`);
+  saveBook(X, wb, `توريدات-المصنع-${at.slice(0, 10)}.xlsx`);
 }

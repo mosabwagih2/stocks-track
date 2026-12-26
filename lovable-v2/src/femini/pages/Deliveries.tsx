@@ -1,3 +1,4 @@
+import { searchable } from '@/femini/i18n';
 import { useMemo, useRef, useState } from 'react';
 import { FilePen, FileSpreadsheet, MessageSquare, Save, Search, PackageCheck, PackageX, PackageOpen, Plus, Send, Trash2 } from 'lucide-react';
 import { useAct, useDerived, type Derived } from '@/femini/hooks/data';
@@ -40,7 +41,7 @@ function narrow(d: Derived, x: FactoryDelivery, no: number | undefined, q: strin
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return x;
   const head = [deliveryLabel(no), String(no ?? ''), x.by, x.note, x.recv?.by ?? ''].join(' ').toLowerCase();
-  const item = (sku: string) => [sku, skuLabel(d.skuMap, sku), d.modelMap.get(d.skuMap.get(sku)?.model ?? '')?.name ?? ''].join(' ').toLowerCase();
+  const item = (sku: string) => [sku, searchable(skuLabel(d.skuMap, sku)), searchable(d.modelMap.get(d.skuMap.get(sku)?.model ?? '')?.name ?? '')].join(' ').toLowerCase();
   const keep = (l: DeliveryLine) => { const t = `${head} ${item(l.sku)}`; return words.every((w) => t.includes(w)); };
   const lines = x.lines.filter(keep); const got = x.recv?.lines.filter(keep) ?? [];
   if (!lines.length && !got.length) return null;

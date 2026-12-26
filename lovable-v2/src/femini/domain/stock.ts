@@ -1,3 +1,4 @@
+import { searchable } from '@/femini/i18n/tr';
 import type { Balances, Sku } from './types';
 import { qty } from './ledger';
 import { normColor } from './constants';
@@ -36,7 +37,7 @@ export function coverLabel(c: Pick<Cell, 'ready' | 'velocity'>, estimated = fals
 export function findStock(skus: Sku[], q: string, nameOf?: (model: string) => string): Sku[] {
   const split = (s: string) => normColor(s).split(/[\s\-·]+/).filter(Boolean);
   const words = split(q); if (!words.length) return [];
-  const parts = skus.map((k) => split(`${k.id} ${k.model} ${k.color} ${k.size} ${nameOf?.(k.model) ?? ''}`));
+  const parts = skus.map((k) => split(`${k.id} ${k.model} ${searchable(k.color)} ${k.size} ${searchable(nameOf?.(k.model) ?? '')}`));
   const whole = new Set(words.filter((w) => parts.some((p) => p.includes(w))));
   return skus.filter((_, i) => words.every((w) => (whole.has(w) ? parts[i].includes(w) : parts[i].some((p) => p.includes(w)))));
 }

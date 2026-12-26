@@ -1,3 +1,4 @@
+import { searchable } from '@/femini/i18n';
 import Supplies from './Supplies';
 import { dmy } from '@/femini/domain/dates';
 import { Archive, Check, FileSpreadsheet, Pencil, Plus, X } from 'lucide-react';
@@ -145,7 +146,7 @@ export default function Stock() {
   const modelDemand = (m: string) => d.snap.skus.reduce((a, s) => a + (s.model === m ? d.openAll[s.id] ?? 0 : 0), 0);
   const words = dq.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const otherCodes = d ? d.modelOrder.filter((c) => lineOf(c) === OTHER) : [];
-  const shown = order.filter((c) => (line === 'all' || lineOf(c) === line) && (line !== OTHER || otherModel === 'all' || c === otherModel) && (loc === 'READY' || modelSum(c,loc) !== 0) && (!words.length || d.snap.skus.some((s)=>s.model===c && words.every((w)=>`${c} ${mName(c)} ${s.color} ${s.size}`.toLowerCase().includes(w)))));
+  const shown = order.filter((c) => (line === 'all' || lineOf(c) === line) && (line !== OTHER || otherModel === 'all' || c === otherModel) && (loc === 'READY' || modelSum(c,loc) !== 0) && (!words.length || d.snap.skus.some((s)=>s.model===c && words.every((w)=>`${c} ${searchable(mName(c))} ${searchable(s.color)} ${s.size}`.toLowerCase().includes(w)))));
   const head = (c: string) => (
     <div className="mb-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
       <div className="flex min-w-0 items-center gap-3">

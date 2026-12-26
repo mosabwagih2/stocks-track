@@ -1,3 +1,4 @@
+import { LangSwitch } from './LangSwitch';
 import logo from '@/femini/assets/femini-logo.png';
 import { approvesReturns, canSwap, seesActivity, seesCollections, seesFactory, swapSide, seesPlanner } from '@/femini/access';
 import { FAC_HOME, FAC_NAV } from '@/femini/components/factory/kit';
@@ -83,7 +84,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   useMfgAuto(factoryOnly ? null : d);   // the day's production order, made by itself after the day's pickup
   const path = useRouterState({ select: (state) => state.location.pathname });
   // safety net: on a new page with nothing open over it, the page always scrolls (a lock can never outlive its sheet)
-  useEffect(() => { const t = setTimeout(() => { if (!document.querySelector('[aria-modal="true"]') && !document.querySelector('nav[aria-label="التنقل"].visible')) resetPageLock(); }, 400); return () => clearTimeout(t); }, [path]);
+  useEffect(() => { const t = setTimeout(() => { if (!document.querySelector('[aria-modal="true"]') && !document.querySelector('nav[data-rail].visible')) resetPageLock(); }, 400); return () => clearTimeout(t); }, [path]);
   const isToday = path === '/';
   const [menu, setMenu] = useState(false);
   const navRef = useRef<HTMLElement>(null); const backRef = useRef<HTMLDivElement>(null);
@@ -145,7 +146,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     <div className={`min-h-screen md:grid ${mini ? 'md:grid-cols-[76px_minmax(0,1fr)]' : 'md:grid-cols-[248px_minmax(0,1fr)]'} print:block`}>
       {/* phone: the menu slides in from the right edge over a backdrop that fades in, and slides back out (300ms) */}
       <div ref={backRef} className={`fixed inset-0 z-40 bg-black/40 transition-opacity duration-[260ms] ease-out md:hidden print:hidden ${menu ? 'opacity-100' : 'pointer-events-none opacity-0'}`} onClick={() => setMenu(false)} aria-hidden="true" />
-      <nav ref={navRef} aria-label="التنقل" className={`print:hidden fixed inset-y-0 start-0 z-50 flex w-72 max-w-[85vw] flex-col gap-0.5 overflow-y-auto overscroll-contain border-e border-line bg-rail p-4 shadow-xl transition-[translate,visibility] duration-[260ms] ease-[cubic-bezier(.32,.72,0,1)] motion-reduce:transition-none md:sticky md:top-0 md:z-auto md:visible md:h-screen md:w-auto md:max-w-none md:translate-x-0 md:shadow-none ${menu ? 'visible translate-x-0' : 'invisible translate-x-full'}`}>
+      <nav ref={navRef} data-rail aria-label="التنقل" className={`print:hidden fixed inset-y-0 start-0 z-50 flex w-72 max-w-[85vw] flex-col gap-0.5 overflow-y-auto overscroll-contain border-e border-line bg-rail p-4 shadow-xl transition-[translate,visibility] duration-[260ms] ease-[cubic-bezier(.32,.72,0,1)] motion-reduce:transition-none md:sticky md:top-0 md:z-auto md:visible md:h-screen md:w-auto md:max-w-none md:translate-x-0 md:shadow-none ${menu ? 'visible translate-x-0' : 'invisible translate-x-full max-md:ltr:-translate-x-full'}`}>
         <div className="mb-5 flex items-center justify-between gap-2 px-2 pt-1">
           {/* the logo opens the home page (اليوم); whoever has the production order only goes to it, as the switch below does */}
           {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
@@ -160,7 +161,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             {([[false, factoryOnly ? '/mfg' : '/', 'المخزن', Boxes], [true, FAC_HOME, 'المصنع', Factory]] as const).map(([fac, to, label, Icon]) => (
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               <Link key={label} to={to as any} role="tab" aria-selected={inFactory === fac} title={mini ? label : undefined}
-                className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[13px] font-semibold transition ${inFactory === fac ? 'bg-accent text-on-accent shadow-sm' : 'text-rail-mute hover:bg-lav hover:text-on-rail'}`}>
+                className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 ltr:px-1 text-[13px] font-semibold transition ${inFactory === fac ? 'bg-accent text-on-accent shadow-sm' : 'text-rail-mute hover:bg-lav hover:text-on-rail'}`}>
                 <Icon className="size-4 shrink-0" strokeWidth={1.8} /><span className={mini ? 'md:sr-only' : ''}>{label}</span>
               </Link>
             ))}
@@ -178,8 +179,9 @@ export default function Shell({ children }: { children: ReactNode }) {
           </Link>
         ))}
         <div className="flex-1" />
+        <LangSwitch mini={mini} />
         <Link to="/settings" preload="intent"
-          className="mt-4 flex flex-row items-center gap-3 rounded-xl border border-line px-3 py-2.5 text-sm font-medium text-rail-mute transition hover:bg-lav hover:text-on-rail data-[status=active]:bg-accent-soft data-[status=active]:text-accent">
+          className="mt-2 flex flex-row items-center gap-3 rounded-xl border border-line px-3 py-2.5 text-sm font-medium text-rail-mute transition hover:bg-lav hover:text-on-rail data-[status=active]:bg-accent-soft data-[status=active]:text-accent">
           <Cog className="size-[18px] shrink-0" strokeWidth={1.8} /><span className={mini ? 'md:sr-only' : ''}>الإعدادات</span>
         </Link>
       </nav>

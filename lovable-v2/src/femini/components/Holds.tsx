@@ -1,3 +1,4 @@
+import { say, uiLocale } from '@/femini/i18n';
 import { useMemo, useState } from 'react';
 import { AlertTriangle, ArrowUpFromLine, CheckCircle2, Clock, Hand, Plus, Trash2, User } from 'lucide-react';
 import { useAct } from '@/femini/hooks/data';
@@ -12,7 +13,7 @@ import type { Loc } from '@/femini/domain/types';
 import { repo } from '@/femini/data';
 import { cn, fmt } from '@/femini/cn';
 
-const when = (iso: string) => new Date(iso).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' });
+const when = (iso: string) => new Date(iso).toLocaleString(uiLocale(), { dateStyle: 'medium', timeStyle: 'short' });
 const reasonOf = (h: Hold) => (h.reason === 'other' ? h.reasonText || HOLD_REASON_AR.other : HOLD_REASON_AR[h.reason]);
 
 /* ---------------- new hold */
@@ -146,7 +147,7 @@ export function Holds({ d, openNew, onOpenNew }: { d: Derived; openNew: boolean;
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{list.map((h) => { const out = outstandingTotal(h); const late2 = isOverdue(h); return (
           <button key={h.no} onClick={() => setOpen(h.no)} className={cn('grid gap-2 rounded-2xl border bg-surface p-4 text-start shadow-sm transition hover:-translate-y-0.5 hover:shadow-md', late2 ? 'border-crit/50' : 'border-line hover:border-accent/50')}>
             <div className="flex items-center gap-2"><span className="grid size-9 place-items-center rounded-xl bg-info/10 text-info"><User className="size-4" /></span><b className="flex-1 truncate">{h.who}</b>
-              <Pill tone={h.status === 'closed' ? 'good' : late2 ? 'crit' : 'warn'}>{h.status === 'closed' ? 'مقفول' : late2 ? 'متأخر' : 'برا'}</Pill></div>
+              <Pill tone={h.status === 'closed' ? 'good' : late2 ? 'crit' : 'warn'}>{h.status === 'closed' ? 'مقفول' : late2 ? 'متأخر' : say('برا', 'Out')}</Pill></div>
             <p className="text-sm text-muted">{reasonOf(h)}{h.note ? ` · ${h.note}` : ''}</p>
             <div className="flex items-center justify-between text-xs text-muted"><span className="inline-flex items-center gap-1"><Clock className="size-3.5" />{when(h.at)}</span><span className="font-mono">{h.no}</span></div>
             <div className="flex items-center gap-1.5 text-sm">{h.status === 'open' ? <><Hand className="size-4 text-warn" /> {fmt(out)} من {fmt(h.lines.reduce((a, l) => a + l.q, 0))} قطعة برا · {daysOut(h)} يوم</> : <><CheckCircle2 className="size-4 text-good" /> اتقفل</>}{late2 && <AlertTriangle className="size-4 text-crit" />}</div>

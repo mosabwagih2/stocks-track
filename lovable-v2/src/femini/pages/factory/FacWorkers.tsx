@@ -3,6 +3,7 @@
  * wage), the workers and their accounts (what they earned, advances, pay), each one's output and efficiency over a period, and
  * the quality checks (defect rate, the defects that come most, by order and by worker, rework still to fix).
  */
+import { say } from '@/femini/i18n';
 import { useMemo, useState } from 'react';
 import { Archive, Plus, Wallet } from 'lucide-react';
 import { PageHead } from '@/femini/components/PageHead';
@@ -134,7 +135,7 @@ function DayEntry({ f, d, onJob }: { f: FacState; d: Derived; onJob: (id: string
   if (!workers.length) return <Empty>ضيف العمال الأول من زرار «عامل جديد».</Empty>;
   return (
     <div className="grid gap-4">
-      <Field label="اليوم" className="max-w-48"><input type="date" max={d.today} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+      <Field label={say('اليوم', 'Day')} className="max-w-48"><input type="date" max={d.today} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
       {can && (
         <Card title="شغل بالقطعة" hint="العامل خلّص كام قطعة من عملية في أمر. السالب بيصحّح.">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(10rem,1fr)_minmax(10rem,1fr)_minmax(10rem,1fr)_7rem_auto]">

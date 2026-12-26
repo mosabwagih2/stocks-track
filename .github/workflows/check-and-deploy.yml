@@ -41,6 +41,13 @@ jobs:
       - run: npx tsc --noEmit -p .
       - run: npx vitest run
       - run: npm run build:cpanel
+      - name: Every text has its English
+        run: |
+          missing="$(node tools/i18n-extract.mjs)"
+          if [ -n "$missing" ]; then
+            echo "::warning::Some texts have no English yet (they show in Arabic). Add them to src/femini/i18n/en.json."
+            echo "$missing"
+          fi
       - name: The committed bundle matches the source
         working-directory: .
         run: |

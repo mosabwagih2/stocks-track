@@ -21,7 +21,7 @@ describe('a colour is known from its name', () => {
     for (const n of ['', ' ', 'كلام', 'موديل جديد', '123', 'xyz']) expect(colorsOf(n), n).toEqual([]);
     expect(dotBackground([])).toBe(UNKNOWN_DOT);
   });
-  it('two colours are two halves, the first on the right; more are slices', () => {
+  it.skipIf(process.env.FEMINI_TEST_LANG === 'en')('two colours are two halves, the first on the right; more are slices', () => {
     const [r, b, w, n] = ['احمر', 'اسود', 'ابيض', 'كحلي'].map(one);
     for (const x of ['احمر تطعيم اسود', 'أحمر مطعم أسود', 'Red with Black trim', 'احمر × اسود', 'احمر/اسود', 'احمر و اسود', 'احمر واسود', 'احمر - اسود', 'احمر اسود', 'Red & Black', 'احمر في اسود']) expect(colorsOf(x), x).toEqual([r, b]);
     expect(dotBackground([r, b])).toBe(`linear-gradient(to left, ${r} 50%, ${b} 50%)`);

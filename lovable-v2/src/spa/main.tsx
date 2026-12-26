@@ -4,6 +4,7 @@
  * Built with `npm run build:cpanel` into php-app/public/app/.
  */
 import '../styles.css';
+import { tr } from '@/femini/i18n';
 import { StrictMode, useEffect, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -61,7 +62,7 @@ const root = createRootRoute({
 const oldTickets = (search: Record<string, unknown>) => { const { tab, ...rest } = search; if (tab === 'tickets') throw redirect({ to: '/tickets', search: rest as never, replace: true }); };
 const page = (path: string, C: ComponentType, title: string, enter?: (search: Record<string, unknown>) => void) => createRoute({
   getParentRoute: () => root, path, beforeLoad: ({ search }) => enter?.(search as Record<string, unknown>),
-  component: function Page() { useEffect(() => { document.title = `${title} · Fémini Stock`; }, []); return <C />; },
+  component: function Page() { useEffect(() => { document.title = tr(`${title} · Fémini Stock`); }, []); return <C />; },
 });
 /** a factory page; one that is hidden (MFG_PAUSED) sends an old link to the factory's first page */
 const facPage = (path: string, C: ComponentType, title: string) => (FAC_NAV.some((n) => n.to === path) ? page(path, C, title)
@@ -86,6 +87,7 @@ const router = createRouter({ routeTree, scrollRestoration: true, defaultPreload
 declare module '@tanstack/react-router' { interface Register { router: typeof router } }
 
 const queryClient = new QueryClient();
-createRoot(document.getElementById('root')!).render(
+/** called by boot.tsx once the language is set (a call, so the build keeps this file: package.json says files have no side effects) */
+export const start = () => createRoot(document.getElementById('root')!).render(
   <StrictMode><QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider></StrictMode>,
 );

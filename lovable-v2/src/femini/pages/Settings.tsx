@@ -1,3 +1,4 @@
+import { uiLocale } from '@/femini/i18n';
 import { lazy, Suspense, useRef, useState } from 'react';
 import { seesMoney } from '@/femini/access';
 import { FileDrop } from '@/femini/components/FileDrop';
@@ -65,7 +66,7 @@ export default function Settings() {
           <Alert tone="warn">البيانات محفوظة في هذا المتصفح فقط؛ نسخة احتياطية منتظمة تحمي شغلك. إغلاق الأيام هنا محلي وليس حماية أمنية بين الموظفين.</Alert>
         </Card>
         <Card title="النسخة الاحتياطية">
-          <p className="mb-3 text-sm text-muted">{d?.snap.lastBackup ? `آخر نسخة: ${new Date(d.snap.lastBackup).toLocaleString('ar-EG-u-nu-latn')}` : 'لم تُؤخذ نسخة احتياطية بعد.'}</p>
+          <p className="mb-3 text-sm text-muted">{d?.snap.lastBackup ? `آخر نسخة: ${new Date(d.snap.lastBackup).toLocaleString(uiLocale())}` : 'لم تُؤخذ نسخة احتياطية بعد.'}</p>
           <p className="mb-4 text-sm text-muted">تشمل العمليات والأوردرات والكتالوج والمستلزمات والصور والملفات المحفوظة.</p>
           <div className="flex flex-wrap gap-2"><Button variant="primary" disabled={busy} onClick={() => run(async () => { const b = await repo.exportBackup(); downloadBlob(new Blob([JSON.stringify(b)], { type:'application/json' }), `femini-backup-${d?.today ?? 'today'}.json`); toast('تم تجهيز النسخة الاحتياطية للتنزيل'); })}><Download className="size-4" />تنزيل نسخة احتياطية</Button></div>
           <FileDrop compact accept=".json" disabled={busy} className="mt-3" title="استيراد / استرجاع نسخة: اسحب الملف هنا أو اضغط للاختيار" onFile={async (f) => { setError(''); setPreview(null); try { const current = await repo.snapshot(); setPreview(previewBackup(JSON.parse(await f.text()), current.moves)); setAck(false); setSearch(''); } catch(e) {setError(friendlyError(e));} }} />

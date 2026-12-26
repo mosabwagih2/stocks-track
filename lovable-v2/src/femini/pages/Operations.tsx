@@ -1,3 +1,4 @@
+import { searchable } from '@/femini/i18n';
 import { SUPPLY_AR, SUPPLY_TONE, suppliedLines, supplyState } from '@/femini/domain/shop';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DateField } from '@/femini/components/DateField';
@@ -299,8 +300,8 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
 
   // search: an order's code or waybill, or a product (model, colour, size in any order: "br2 احمر l") that one of its lines is or came back as
   const raw = q.trim().toLowerCase(); const tokens = queryWords(raw); const codeQ = raw.replace(/[#\s]/g, '');
-  const lineHit = (ref: string, sku: string) => { if (!tokens.length) return false; const as = marks[ref]?.[sku]?.as; return [sku, as].some((s) => !!s && labelMatches(label(s), raw)); };
-  const extraHit = (_ref: string, e: ReturnExtra) => tokens.length > 0 && labelMatches(label(e.sku), raw);
+  const lineHit = (ref: string, sku: string) => { if (!tokens.length) return false; const as = marks[ref]?.[sku]?.as; return [sku, as].some((s) => !!s && labelMatches(searchable(label(s)), raw)); };
+  const extraHit = (_ref: string, e: ReturnExtra) => tokens.length > 0 && labelMatches(searchable(label(e.sku)), raw);
   const orderHit = (ref: string) => {
     if (!tokens.length) return true; const o = ordOf(ref); if (!o) return false;
     return ref.toLowerCase().includes(codeQ) || o.waybill.replace(/\s/g, '').toLowerCase().includes(codeQ) || [...new Set(o.lines)].some((s) => lineHit(ref, s)) || (extras[ref] ?? []).some((e) => extraHit(ref, e));
@@ -410,7 +411,7 @@ function CountSheet({ d, hdr, setHdr, focus }: { d: Derived; hdr: OpHdr; setHdr:
   const models = d.modelOrder; const fset = useMemo(() => new Set(focus ?? []), [focus]);
   const [model, setModel] = useState(fset.size ? FOCUS : models[0] ?? ''); const [q, setQ] = useState('');
   const state = hdr.state ?? 'READY'; const cnt = hdr.cnt ?? {}; const snap = hdr.snap ?? {};
-  const skus = d.snap.skus.filter((s) => (model === FOCUS ? fset.has(s.id) : s.model === model) && (!q || `${s.color} ${s.size}`.includes(q)));
+  const skus = d.snap.skus.filter((s) => (model === FOCUS ? fset.has(s.id) : s.model === model) && (!q || `${searchable(s.color)} ${s.size}`.toLowerCase().includes(q.toLowerCase())));
   const setCnt = (sku: string, v: string) => {
     const c = { ...cnt }; const s = { ...snap };
     if (v === '') delete c[sku]; else { c[sku] = Math.max(0, Math.floor(+v || 0)); if (!(sku in s)) s[sku] = qty(d.snap.balances, sku, state); }

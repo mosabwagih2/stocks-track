@@ -8,7 +8,7 @@ import path from 'node:path';
 export default defineConfig({
   root: __dirname,
   base: '/app/',
-  plugins: [react(), tailwindcss()],
+  plugins: [react({ jsxImportSource: '@/femini/i18n' }), tailwindcss()],
   resolve: { alias: { '@': path.resolve(__dirname, 'src') } },
   build: {
     outDir: path.resolve(__dirname, '../php-app/public/app'),

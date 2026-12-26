@@ -1,3 +1,4 @@
+import { saveBook } from '@/femini/i18n';
 import { useState } from 'react';
 import { Download, Send } from 'lucide-react';
 import { useAct, type Derived } from '@/femini/hooks/data';
@@ -29,7 +30,7 @@ export function DeliveryTemplate({ d, onClose }: { d: Derived; onClose: () => vo
     ws['!cols'] = [24, 12, 14, 10, 10].map((wch) => ({ wch }));
     const wb = X.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
     X.utils.book_append_sheet(wb, ws, 'التوريد');
-    X.writeFile(wb, `تمبليت-توريد-${all ? 'الكل' : pick.join('-')}-${d.today}.xlsx`);
+    saveBook(X, wb, `تمبليت-توريد-${all ? 'الكل' : pick.join('-')}-${d.today}.xlsx`);
   };
   const upload = async (f: File) => {
     setErr(''); setRead(null); setStep(0); setFile(f.name);

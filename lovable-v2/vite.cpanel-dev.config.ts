@@ -103,9 +103,12 @@ function fakeServer(): Plugin {
   };
 }
 
+// the English version's JSX runtime is the app's own file: bundled as a dependency it would be a second copy that never hears the language
+const oneRuntime: Plugin = { name: 'femini-one-runtime', enforce: 'post', config(c) { if (c.optimizeDeps?.include) c.optimizeDeps.include = c.optimizeDeps.include.filter((x) => !x.startsWith('@/')); } };
+
 export default defineConfig({
   root: __dirname,
-  plugins: [react(), tailwindcss(), fakeServer()],
+  plugins: [react({ jsxImportSource: '@/femini/i18n' }), tailwindcss(), fakeServer(), oneRuntime],
   resolve: { alias: { '@': path.resolve(__dirname, 'src') } },
   server: { port: 5181, strictPort: true },
 });

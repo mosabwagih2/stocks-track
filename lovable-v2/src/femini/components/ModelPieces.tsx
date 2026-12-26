@@ -1,3 +1,4 @@
+import { searchable } from '@/femini/i18n';
 import { useMemo, useState, type ReactNode } from 'react';
 import { modelOfItem } from '@/femini/domain/orders';
 import { ChevronDown, Search } from 'lucide-react';
@@ -60,7 +61,7 @@ export function PiecesSheet({ d, title, sub, rows, cols, sortBy, refs, onClose }
   const [open, setOpen] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const key = q.trim().toLowerCase();
-  const shown = key ? groups.filter((g) => g.model.toLowerCase().includes(key) || (d.modelMap.get(g.model)?.name ?? '').toLowerCase().includes(key) || g.items.some((x) => `${x.sku} ${x.color} ${x.size}`.toLowerCase().includes(key))) : groups;
+  const shown = key ? groups.filter((g) => g.model.toLowerCase().includes(key) || searchable(d.modelMap.get(g.model)?.name ?? '').toLowerCase().includes(key) || g.items.some((x) => `${x.sku} ${searchable(x.color)} ${x.size}`.toLowerCase().includes(key))) : groups;
   const total = (k: string) => shown.reduce((a, g) => a + (g.tot[k] ?? 0), 0);
   return (
     <Sheet wide title={title} onClose={onClose}>
