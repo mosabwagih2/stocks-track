@@ -108,7 +108,7 @@ final class SyncService
                         // received with changes: the difference is a ticket, followed by whoever sent the delivery (at the factory)
                         $owner = (string)(Database::value('SELECT id FROM users WHERE name = ? AND active = 1 AND arch = 0 ORDER BY id LIMIT 1', [(string)($row['by'] ?? '')]) ?? $me);
                         $extra = str_contains($diff, 'زيادة') || str_contains($diff, 'ما اتبعتش');
-                        Tickets::create($this->user, ['type' => $extra ? 'wrong' : 'lost', 'title' => 'فرق في التوريد ' . $label($row), 'refs' => '', 'follow' => 'factory', 'owner' => $owner,
+                        Tickets::create($this->user, ['type' => $extra ? 'wrong' : 'lost', 'section' => 'delivery', 'title' => 'فرق في التوريد ' . $label($row), 'refs' => '', 'follow' => 'factory', 'owner' => $owner,
                             'text' => $body], true);
                     }
                 } elseif ($kind === 'note' && is_array($note)) {
@@ -386,7 +386,7 @@ final class SyncService
                 Notify::send($to, 'delivery', "توريد المحل $label: {$state[$r['kind']]} ($who)", $body, $url);
                 if ($diff !== '') {
                     $owner = (string)(Database::value('SELECT id FROM users WHERE name = ? AND active = 1 AND arch = 0 ORDER BY id LIMIT 1', [(string)($d['by'] ?? '')]) ?? $this->user['id']);
-                    Tickets::create($this->user, ['type' => str_contains($diff, 'زيادة') ? 'wrong' : 'lost', 'title' => "فرق في توريد المحل $label", 'refs' => '', 'follow' => 'shop', 'owner' => $owner, 'text' => $body], true);
+                    Tickets::create($this->user, ['type' => str_contains($diff, 'زيادة') ? 'wrong' : 'lost', 'section' => 'shop', 'title' => "فرق في توريد المحل $label", 'refs' => '', 'follow' => 'shop', 'owner' => $owner, 'text' => $body], true);
                 }
             }
         } catch (\Throwable $e) {

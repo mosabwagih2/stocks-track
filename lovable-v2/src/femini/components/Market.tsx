@@ -90,7 +90,7 @@ export function RecipeSheet({ d, ch, family, title, example, sizes, start, notes
 }
 
 /** Analytics › Amazon and noon: codes waiting for a person, the pieces that will run short, and the confirmed recipes. */
-export function MarketView({ d, from, to }: { d: Derived; from: string; to: string }) {
+export function MarketView({ d, from, to, order }: { d: Derived; from: string; to: string; /** one order to open at once (?order=) */ order?: string }) {
   const act = useAct();
   const mk = useMarketData();
   const v = useMarketView(d, mk.data);
@@ -165,7 +165,7 @@ export function MarketView({ d, from, to }: { d: Derived; from: string; to: stri
         {v.noSize.length > 0 && <Alert className="mt-3">{v.noSize.length} سطر الكود بتاعه من غير مقاس (زي <span dir="ltr" className="font-mono">{v.noSize[0].sku}</span>)، مش داخلين في الحساب.</Alert>}
       </Card>
 
-      <MarketOrdersCard d={d} recipes={v.recipes} />
+      <MarketOrdersCard d={d} recipes={v.recipes} first={order} />
 
       <Card title={`التركيبات المتأكدة (${fmt(recipes.length)})`} hint="⚠ = اتأكدت بعكس اسم المنتج على المنصة">
         {recipes.length ? <TableWrap maxHeight="22rem"><table className="text-sm"><thead><tr>{['الكود', 'القناة', 'القطع', 'أكدها', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>

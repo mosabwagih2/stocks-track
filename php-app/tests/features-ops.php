@@ -113,6 +113,11 @@ ok('the admin closes it with an outcome', $s === 200 && $j['ticket']['status'] =
 [$s, $j] = $packer->call('POST', '/api/tickets', ['action' => 'reopen', 'id' => $T1]);
 ok('reopening needs a reason', $s === 422, $j);
 [$s, $j] = $packer->call('POST', '/api/tickets', ['action' => 'reopen', 'id' => $T1, 'reason' => 'القطعة طلعت تالفة']);
+ok('a ticket opened by hand says which section it is about: a Vendoor order here, kept through every update', $s === 200 && $j['ticket']['section'] === 'order', $j);
+$sec = static function (array $t) use ($packer): array { [$s, $j] = $packer->call('POST', '/api/tickets', ['action' => 'create', 'force' => true, 't' => $t]); if (isset($j['ticket'])) { Database::run('DELETE FROM tickets WHERE id = ?', [$j['ticket']['id']]); } return [$s, $j['ticket']['section'] ?? $j['error'] ?? '']; };
+ok('a return is a customer return, an Amazon or noon number is that section, no order at all is general', $sec(['type' => 'return', 'refs' => 'ED900']) === [201, 'return'] && $sec(['type' => 'return', 'refs' => '402-1234567-7654321']) === [201, 'market'] && $sec(['type' => 'lost', 'refs' => 'NEGH50012345678']) === [201, 'market'] && $sec(['type' => 'other', 'title' => 'حاجة']) === [201, 'other']);
+ok('a section chosen by hand is kept, an unknown one refused', $sec(['type' => 'lost', 'refs' => 'ED901', 'section' => 'shop']) === [201, 'shop'] && $sec(['type' => 'lost', 'refs' => 'ED902', 'section' => 'x']) === [422, 'bad_section']);
+ok('older tickets have no stored section: read from their title', \Femini\Ops\Tickets::sectionOf('lost', 'فرق في التوريد #12', '') === 'delivery' && \Femini\Ops\Tickets::sectionOf('wrong', 'فرق في توريد المحل SHP-0090', '') === 'shop');
 ok('the opener reopens it with a reason', $s === 200 && $j['ticket']['status'] === 'open' && $j['ticket']['outcome'] === null, $j);
 [$s, $j] = $admin->call('GET', '/api/notices');
 ok('the admin was notified about the tickets', $s === 200 && in_array('ticket', array_column($j['list'] ?? [], 'kind'), true) && $j['unread'] > 0, $j);

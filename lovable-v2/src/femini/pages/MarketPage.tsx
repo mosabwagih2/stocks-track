@@ -26,7 +26,7 @@ export default function MarketPage() {
       <PageHead title="أمازون ونون" sub="الأوردرات والمبيعات وحركة المخزن من شيت المبيعات.">
         <PeriodPicker value={range} today={d.today} first={first} onChange={setRange} />
       </PageHead>
-      <MarketView d={d} from={range.from} to={range.to} />
+      <MarketView d={d} from={range.from} to={range.to} order={sp.get('order') ?? undefined} />
     </>
   );
 }

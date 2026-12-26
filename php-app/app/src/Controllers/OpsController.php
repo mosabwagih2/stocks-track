@@ -232,7 +232,7 @@ final class OpsController
         $user = Auth::requireUser();
         Response::json([
             'ok' => true, 'list' => Tickets::list($user, (string)($req->query['status'] ?? '')),
-            'types' => Tickets::TYPES, 'follow' => Tickets::FOLLOW, 'outcomes' => Tickets::OUTCOMES,
+            'types' => Tickets::TYPES, 'follow' => Tickets::FOLLOW, 'outcomes' => Tickets::OUTCOMES, 'sections' => Tickets::SECTIONS,
             'manager' => Tickets::manager($user), 'canOpen' => Tickets::canOpen($user),
             'people' => Database::all('SELECT id, name FROM users WHERE active = 1 AND arch = 0 ORDER BY name'),
         ]);
