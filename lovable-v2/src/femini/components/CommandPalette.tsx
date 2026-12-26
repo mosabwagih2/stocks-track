@@ -4,7 +4,7 @@ import { CornerDownLeft, FileText, LayoutGrid, LifeBuoy, Package, Search, Shirt 
 import { useDerived } from '@/femini/hooks/data';
 import { useNavigate } from '@/femini/router';
 import { serverEdition } from '@/femini/data';
-import { skuLabel } from '@/femini/domain/orders';
+import { skuCode, skuLabel } from '@/femini/domain/orders';
 import { cn } from '@/femini/cn';
 
 const OPEN_EVENT = 'femini:palette';
@@ -63,7 +63,7 @@ export function CommandPalette({ items }: { items: { to: string; label: string }
       let s = 0;
       for (const k of d.snap.skus) {
         if (s >= 8) break;
-        if (k.id.toLowerCase().includes(t)) { s++; out.push({ key: 's' + k.id, kind: 'sku', title: skuLabel(d.skuMap, k.id), sub: k.id, to: `/stock?q=${encodeURIComponent(k.model)}` }); }
+        if (k.id.toLowerCase().includes(t) || skuCode(k).toLowerCase().includes(t)) { s++; out.push({ key: 's' + k.id, kind: 'sku', title: skuLabel(d.skuMap, k.id), sub: skuCode(k), to: `/stock?q=${encodeURIComponent(k.model)}` }); }
       }
     }
     if (serverEdition && /^tkt-?\d+$/i.test(t)) out.unshift({ key: 'tk', kind: 'ticket', title: t.toUpperCase(), sub: 'افتح التذكرة', to: `/tickets?q=${encodeURIComponent(t.toUpperCase())}` });

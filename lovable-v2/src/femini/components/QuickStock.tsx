@@ -5,6 +5,7 @@ import { Button, Empty, Pill, Sheet } from '@/femini/components/ui';
 import { fmt } from '@/femini/cn';
 import { LOC_AR } from '@/femini/domain/constants';
 import { qty } from '@/femini/domain/ledger';
+import { skuCode } from '@/femini/domain/orders';
 import { findStock } from '@/femini/domain/stock';
 import { useNavigate } from '@/femini/router';
 
@@ -38,7 +39,7 @@ function Panel({ d, onClose }: { d: Derived; onClose: () => void }) {
             const rest = (['DIRTY', 'FACTORY', 'SCRAP', 'LOST'] as const).map((l) => [l, qty(d.snap.balances, k.id, l)] as const).filter(([, n]) => n);
             return (
               <li key={k.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line bg-surface p-3">
-                <span className="min-w-0 flex-1"><b className="block">{k.model} · {k.color} · {k.size}</b><bdi dir="ltr" className="font-mono text-xs text-muted">{k.id}</bdi></span>
+                <span className="min-w-0 flex-1"><b className="block">{k.model} · {k.color} · {k.size}</b><bdi dir="ltr" className="font-mono text-xs text-muted">{skuCode(k)}</bdi></span>
                 <span className="text-end"><b className={`num block text-xl ${r <= 0 || r < asked ? 'text-crit' : ''}`}>{fmt(r)}</b><span className="text-xs text-muted">{LOC_AR.READY}</span></span>
                 {(rest.length > 0 || asked > 0) && <span className="flex w-full flex-wrap gap-1.5">{asked > 0 && <Pill tone={r < asked ? 'crit' : 'info'}>مطلوب في أوردرات مفتوحة {fmt(asked)}</Pill>}{rest.map(([l, n]) => <Pill key={l}>{LOC_AR[l]} {fmt(n)}</Pill>)}</span>}
               </li>);

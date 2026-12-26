@@ -22,6 +22,9 @@ export function sheetKind(rows: unknown[][]): SheetKind {
     // QRbot's export
     if (h.has('codecontent')) return 'scan';
   }
+  // the typed scan sheet («شيت سكان — …»: م / الكود / ملاحظات): the title says it, and a column holds the codes. The title is
+  // needed too, as «الكود» alone could be any sheet's column.
+  if (top.some((r) => (r ?? []).some((c) => /شيت(ال)?(ا)?سكان/.test(norm(c)))) && top.some((r) => (r ?? []).some((c) => /^(ال)?كود$/.test(norm(c))))) return 'scan';
   return null;
 }
 
@@ -32,7 +35,7 @@ export function refuseOtherSheet(rows: unknown[][], slot: 'pickup' | 'scan'): vo
   const k = sheetKind(rows);
   if (!k || k === slot) return;
   if (k === 'pickup') throw new Error(`ده شيت بيك أب من فيندور، مش ملف إسكان. ارفعه في خانة ${SLOT.pickup}.`);
-  if (k === 'scan') throw new Error(`ده ملف إسكان (QRbot)، مش شيت بيك أب. ارفعه في خانة ${SLOT.scan}.`);
+  if (k === 'scan') throw new Error(`ده ملف إسكان، مش شيت بيك أب. ارفعه في خانة ${SLOT.scan}.`);
   if (k === 'settle') throw new Error('ده شيت تسوية (تحصيل)، مش ' + (slot === 'scan' ? 'ملف إسكان' : 'شيت بيك أب') + '. ارفعه من صفحة التحصيل.');
   throw new Error('ده شيت مرتجعات، مش ' + (slot === 'scan' ? 'ملف إسكان' : 'شيت بيك أب') + '. ارفعه من صفحة المرتجعات.');
 }

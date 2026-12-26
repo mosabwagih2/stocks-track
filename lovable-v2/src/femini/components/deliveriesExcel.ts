@@ -1,4 +1,5 @@
 import type { Derived } from '@/femini/hooks/data';
+import { shownId } from '@/femini/domain/orders';
 import { DELIVERY_AR, deliveryLabel, deliveryNumbers, type DeliveryStatus, type FactoryDelivery } from '@/femini/domain/delivery';
 import { timeCairo } from '@/femini/domain/dates';
 
@@ -23,7 +24,7 @@ export function deliveryRows(d: Pick<Derived, 'skuMap'>, all: FactoryDelivery[])
     const skus = [...sent.keys(), ...[...got.keys()].filter((s) => !sent.has(s))];
     for (const sku of skus) {
       const k = d.skuMap.get(sku); const s = sent.get(sku) ?? 0; const g = x.recv ? got.get(sku) ?? 0 : null;
-      out.push({ id: x.id, no: deliveryLabel(nos.get(x.id)), day: day(x.day), time: timeCairo(x.at), by: x.by, status: x.status, model: k?.model ?? '', color: k?.color ?? '', size: k?.size ?? '', sku,
+      out.push({ id: x.id, no: deliveryLabel(nos.get(x.id)), day: day(x.day), time: timeCairo(x.at), by: x.by, status: x.status, model: k?.model ?? '', color: k?.color ?? '', size: k?.size ?? '', sku: shownId(d.skuMap, sku),
         sent: s, got: g, diff: g === null ? null : g - s, recvBy: x.recv?.by ?? '', note: x.note });
     }
   }

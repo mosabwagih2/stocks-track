@@ -1,13 +1,19 @@
-/** Colour name -> hex for the dots next to colours. One shared table; colours added with the picker are remembered in this browser. */
-const BASE: Record<string, string> = { اسود: '#1e1b24', ابيض: '#ffffff', احمر: '#d9262e', بيج: '#ead9be', رمادي: '#bdbcc4', برتقالي: '#f07a2b', زيتى: '#6f7a3c', فوشيا: '#c2317a', اصفر: '#f2c230', 'مينت جرين': '#8fd3b6', 'بيبي بلو': '#a9cbe8', كحلي: '#1f2a5a', بينك: '#f4b6c8', سيمون: '#f3a28c', روز: '#e58fa8', 'احمر تطعيم اسود': '#a3262c' };
-const KEY = 'femini-swatches';
-const HEX = /^#[0-9a-f]{6}$/i;
+import { colorsOf, dotBackground, UNKNOWN_DOT } from '@/femini/domain/colors';
 
-function custom(): Record<string, string> {
-  try { const o = JSON.parse(localStorage.getItem(KEY) ?? '{}'); return o && typeof o === 'object' ? o : {}; } catch { return {}; }
+/**
+ * The dot next to a colour. In this order: the one a person picked (kept with the catalog, so everyone sees it), what the name
+ * says (domain/colors.ts), then a pick this browser kept from before picks were shared.
+ */
+const KEY = 'femini-swatches'; const OLD_DEFAULT = '#7c5cff';   // the picker's old starting colour: kept by mistake, never a choice
+const HEX = /^#[0-9a-f]{6}$/i;
+let shared: Record<string, string> = {};
+/** the catalog's picks, handed over with every new snapshot (hooks/data.tsx) */
+export const shareSwatches = (hex: Record<string, string> | undefined) => { shared = hex ?? {}; };
+
+function local(name: string): string | undefined {
+  try { const h = (JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, string> | null)?.[name]; return typeof h === 'string' && HEX.test(h) && h.toLowerCase() !== OLD_DEFAULT ? h : undefined; } catch { return undefined; }
 }
-export const swatchOf = (name: string): string => { const c = custom()[name]; return BASE[name] ?? (c && HEX.test(c) ? c : '#cfc2ec'); };
-export function rememberSwatch(name: string, hex: string) {
-  if (!name || !HEX.test(hex)) return;
-  try { localStorage.setItem(KEY, JSON.stringify({ ...custom(), [name]: hex })); } catch { /* storage blocked: the dot just stays neutral */ }
-}
+export const swatchOf = (name: string): string => {
+  if (Object.hasOwn(shared, name) && HEX.test(shared[name])) return shared[name];
+  const said = colorsOf(name); return said.length ? dotBackground(said) : local(name) ?? UNKNOWN_DOT;
+};

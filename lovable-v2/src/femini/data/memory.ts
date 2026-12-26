@@ -25,7 +25,7 @@ import { shopFixDoc, shopNotes } from '@/femini/domain/shop';
 import { freeFold, isFreeSize, sizeCode, validSkuId } from '@/femini/domain/freeSize';
 import { applyFac, emptyFac, facOf, type FacState } from '@/femini/domain/factory';
 
-interface Catalog { skus: Sku[]; models: Model[]; archived: Record<string, true | { by: string; at: string }>; names: Record<string, string>; colors: { code: string; ar: string }[]; sizes: string[]}
+interface Catalog { skus: Sku[]; models: Model[]; archived: Record<string, true | { by: string; at: string }>; names: Record<string, string>; colors: { code: string; ar: string }[]; sizes: string[]; /** renamed models: first code -> present code. Everything stored goes by the first one; only `snapshot` and `allSkus` show the present one. */ ren?: Record<string, string>; hex?: Record<string, string> }
 export interface State {
   v: 2; mid: number; sid: number; moves: Move[]; pickups: Pickup[]; orders: Order[]; supplies: Supply[]; log: SupplyEntry[]; docs: Doc[]; seq: Record<string, number>; costs?: Record<string,{cost:number;price:number}>;
   images: Record<string, string | null>; cat: Catalog; drafts?: OpDraft[]; shops?: string[]; files?: OriginalFile[]; archivedPickups?: { pickup: Pickup; orders: Order[]; by?: string; at?: string; fresh?: string }[]; archivedDrafts?: OpDraft[]; closes?: DayClose[]; autoClose?: boolean; lastBackup?: string; holds?: Hold[]; settles?: Settlement[]; recipes?: Recipe[]; mkposts?: MkPost[];
@@ -164,7 +164,13 @@ export function createMemoryRepo(backend?: Backend): Repo {
     return Object.entries(t).map(([sku, qty]) => ({ sku, qty }));
   };
   const agg = (lines: string[]) => { const a: Record<string, number> = {}; for (const s of lines) a[s] = (a[s] ?? 0) + 1; return a; };
-  const allSkus = () => baseSkus.concat(S.cat.skus);
+  const shownOf = (m: string): string => (S.cat.ren && Object.hasOwn(S.cat.ren, m) ? S.cat.ren[m] : m);
+  /** a model's first code (what the stored data goes by) from the code shown now */
+  const firstOf = (m: string): string => Object.entries(S.cat.ren ?? {}).find(([, now]) => now === m)?.[0] ?? m;
+  const allSkus = (): Sku[] => { const all = baseSkus.concat(S.cat.skus); return Object.keys(S.cat.ren ?? {}).length ? all.map((k) => { const now = shownOf(k.model); return now === k.model ? k : { ...k, model: now, was: k.model }; }) : all; };
+  /** is this code any model's, now or before it was renamed? `but`: the first code of the model that may keep it */
+  const codeTaken = (c: string, but?: string): boolean => baseModels.concat(S.cat.models).some((m) => m.code !== but && [m.code, shownOf(m.code)].some((x) => x.toUpperCase() === c.toUpperCase()));
+  const pickHex = (hex?: Record<string, string>) => { for (const [c, h] of Object.entries(hex ?? {})) if (c.trim() && /^#[0-9a-f]{6}$/i.test(h)) (S.cat.hex ??= {})[c.trim()] = h.toLowerCase(); };
   /** a delivery's lines: whole positive numbers, one line an item, catalog items only */
   const deliveryLines = (raw: { sku: string; q: number }[]) => {
     const lines = pieces(raw.map((l) => ({ sku: l.sku, qty: l.q }))).filter((l) => l.qty > 0).map((l) => ({ sku: l.sku, q: l.qty }));
@@ -173,7 +179,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
     return lines;
   };
   const newDeliveryId = (day: string) => { const n = (S.fdel ?? []).filter((x) => x.day === day).length + 1; let id = `FD-${day}-${n}`; while ((S.fdel ?? []).some((x) => x.id === id)) id = `${id}b`; return id; };
-  const modelOf = (s: string) => allSkus().find((k) => k.id === s)?.model ?? '';
+  const modelOf = (s: string) => { const k = allSkus().find((x) => x.id === s); return k?.was ?? k?.model ?? ''; };   // the first code: the supplies' rules go by it
   const colorCode = (ar: string): string => {
     const f = seed.colors.find((c) => c.ar === ar) ?? S.cat.colors.find((c) => c.ar === ar); if (f) return f.code;
     const used = new Set([...seed.colors, ...S.cat.colors].map((c) => c.code)); let n = S.cat.colors.length + 1; while (used.has(`X${n}`)) n++;
@@ -230,16 +236,17 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const all = allSkus(); const skus = all.filter((k) => !S.cat.archived[k.id]); const archivedSkus = all.filter((k) => S.cat.archived[k.id]);
       const archivedSkuBy = Object.fromEntries(archivedSkus.map((k) => { const v = S.cat.archived[k.id]; return [k.id, typeof v === 'object' ? v.by : '']; }));
       const active = new Set(skus.map((k) => k.model));
-      const modelOf = (m: Model) => ({ code: m.code, name: S.cat.names[m.code] ?? m.name, image: m.code in S.images ? S.images[m.code] : seedImg[m.code] ?? null });
-      const models = baseModels.concat(S.cat.models).filter((m) => active.has(m.code)).map(modelOf);
+      const modelOf = (m: Model) => ({ code: shownOf(m.code), name: S.cat.names[m.code] ?? m.name, image: m.code in S.images ? S.images[m.code] : seedImg[m.code] ?? null });
+      const models = baseModels.concat(S.cat.models).filter((m) => active.has(shownOf(m.code))).map(modelOf);
       // removed models keep their name and photo for the archive list
       const gone = new Set(archivedSkus.map((k) => k.model).filter((c) => !active.has(c)));
-      const archivedModels = baseModels.concat(S.cat.models).filter((m) => gone.has(m.code)).map(modelOf);
+      const archivedModels = baseModels.concat(S.cat.models).filter((m) => gone.has(shownOf(m.code))).map(modelOf);
       const sizes = [...new Set([...seed.sizes, ...S.cat.sizes])];
       const colors = [...seed.colors, ...S.cat.colors];
       // copies, so React Query's structural sharing can see in-place edits of the demo state
       const c = structuredClone({ drafts: S.drafts ?? [], shops: S.shops ?? [], pickups: S.pickups, orders: S.orders, supplies: S.supplies, supplyLog: S.log, docs: S.docs, moves: S.moves.slice().reverse() });
-      const snap: Snapshot = { today: cairoToday(), models, archivedModels, skus, archivedSkus, archivedSkuBy, balances: bal(), ...c, colors, sizes, files: structuredClone(S.files ?? []), archivedPickups: structuredClone(S.archivedPickups ?? []), archivedDrafts: structuredClone(S.archivedDrafts ?? []), holds: structuredClone(S.holds ?? []), settles: (S.settles ?? []).map((x) => supplyOnly(structuredClone(x))), recipes: structuredClone(S.recipes ?? []), mkposts: structuredClone(S.mkposts ?? []), mfg: structuredClone(S.mfg ?? []), deliveries: structuredClone((S.fdel ?? []).filter((x) => x.status !== 'draft')), deliveryDrafts: structuredClone((S.fdel ?? []).filter((x) => x.status === 'draft')).sort((a, b) => b.at.localeCompare(a.at)), plan: { cover: S.plan?.cover ?? COVER_DEFAULT, target: S.plan?.target ?? TARGET_DEFAULT, lv: { ...(S.levels ?? LEVELS_DEFAULT) } }, closes: structuredClone(S.closes ?? []), autoClose: S.autoClose ?? true, lastBackup: S.lastBackup ?? null, costs: structuredClone(S.costs??{}), fac: facOf(structuredClone(S.fac ?? emptyFac())), ...(backend ? { lock: S.lock ?? '' } : {}) };
+      for (const s of c.supplies) if (s.rule.kind === 'pieces' && s.rule.model) s.rule.model = shownOf(s.rule.model);
+      const snap: Snapshot = { today: cairoToday(), hex: { ...(S.cat.hex ?? {}) }, models, archivedModels, skus, archivedSkus, archivedSkuBy, balances: bal(), ...c, colors, sizes, files: structuredClone(S.files ?? []), archivedPickups: structuredClone(S.archivedPickups ?? []), archivedDrafts: structuredClone(S.archivedDrafts ?? []), holds: structuredClone(S.holds ?? []), settles: (S.settles ?? []).map((x) => supplyOnly(structuredClone(x))), recipes: structuredClone(S.recipes ?? []), mkposts: structuredClone(S.mkposts ?? []), mfg: structuredClone(S.mfg ?? []), deliveries: structuredClone((S.fdel ?? []).filter((x) => x.status !== 'draft')), deliveryDrafts: structuredClone((S.fdel ?? []).filter((x) => x.status === 'draft')).sort((a, b) => b.at.localeCompare(a.at)), plan: { cover: S.plan?.cover ?? COVER_DEFAULT, target: S.plan?.target ?? TARGET_DEFAULT, lv: { ...(S.levels ?? LEVELS_DEFAULT) } }, closes: structuredClone(S.closes ?? []), autoClose: S.autoClose ?? true, lastBackup: S.lastBackup ?? null, costs: Object.fromEntries(Object.entries(structuredClone(S.costs??{})).map(([m, v]) => [shownOf(m), v])), fac: facOf(structuredClone(S.fac ?? emptyFac())), ...(backend ? { lock: S.lock ?? '' } : {}) };
       cached = { stamp: at, today: snap.today, snap }; return snap;
     },
     async importPickup(i) {
@@ -730,35 +737,44 @@ export function createMemoryRepo(backend?: Backend): Repo {
     async photoUrl(path) { if (backend) return backend.fileUrl(path); const b = await getPhoto(path); return b ? URL.createObjectURL(b) : null; },
 
     // ---------- product images ----------
-    async setModelImage(code, file) {
-      S.images[code] = file ? await blobToDataUrl(await squareImage(file)) : null; save();
+    async setModelImage(shown, file) {
+      const code = firstOf(shown); S.images[code] = file ? await blobToDataUrl(await squareImage(file)) : null; save();
     },
     // ---------- catalog ----------
-    async catalogNewModel({ code, name, colors: c0, sizes: z0, minAlert, exact }) {
+    async catalogNewModel({ code, name, colors: c0, sizes: z0, minAlert, exact, hex }) {
       // typed by hand: pa-3 / pa 3 / PA3 are one code. From a pickup the code stays exactly as Vendoor writes it (FC-PAN6-Bundle).
       const c = exact ? code.trim() : code.toUpperCase().replace(/[^A-Z0-9]/g, '');
       // a colour or size picked twice is one variant, never two with the same code
       const colors = [...new Set(c0.map((x) => x.trim()).filter(Boolean))]; const sizes = [...new Set(z0.map((x) => x.trim()).filter(Boolean))];
       if (!(exact ? /^[A-Za-z1-9][A-Za-z0-9_-]{0,23}$/ : /^[A-Z1-9][A-Z0-9]{0,9}$/).test(c)) fail(exact ? 'كود الموديل يبدأ بحرف إنجليزي أو رقم (مش صفر) وبعده حروف أو أرقام أو - أو _ ولحد 24 حرف' : 'كود الموديل حروف إنجليزية أو أرقام، لحد 10 خانات، ومش بيبدأ بصفر (مثل 1 أو A أو PAN6)');
-      if (baseModels.concat(S.cat.models).some((m) => (exact ? m.code.toUpperCase() === c.toUpperCase() : m.code === c))) fail('كود الموديل موجود بالفعل');
+      if (codeTaken(c)) fail('كود الموديل موجود بالفعل');   // a renamed model's first code too: its items are still coded by it
       if (!name.trim()) fail('أدخل نوع الموديل'); if (!colors.length || !sizes.length) fail('اختر لونًا ومقاسًا على الأقل');
       for (const z of sizes) if (![...seed.sizes, ...S.cat.sizes].includes(z)) S.cat.sizes.push(z);
       const ids = colors.flatMap((col) => sizes.map((z) => ({ col, z, id: `${c}-${colorCode(col)}-${sizeCode(z)}` })));   // «FREE SIZE» → FREESIZE: the server refuses spaces in item codes
       if (ids.some((x) => x.id.length > 40)) fail('الكود طويل: اسم الصنف بيعدّي 40 حرف. اختصر الكود');   // the server keeps item codes to 40 characters
-      S.cat.models.push({ code: c, name: name.trim() }); let n = 0;
+      pickHex(hex); S.cat.models.push({ code: c, name: name.trim() }); let n = 0;
       for (const x of ids) { S.cat.skus.push({ id: x.id, model: c, color: x.col, size: x.z, minAlert }); n++; }
       relink(); save(); return { model: c, skus: n };
     },
-    async catalogEditModel({ code, name, add, remove }) {
-      if (!baseModels.concat(S.cat.models).some((m) => m.code === code)) fail('موديل غير معروف');
+    async catalogEditModel({ code: shown, newCode, name, add, remove, hex }) {
+      const code = firstOf(shown); if (!baseModels.concat(S.cat.models).some((m) => m.code === code)) fail('موديل غير معروف');
+      const to = newCode?.trim() ?? shown;
+      if (to !== shown) {
+        if (to !== code && !/^[A-Za-z1-9][A-Za-z0-9_-]{0,23}$/.test(to)) fail('كود الموديل يبدأ بحرف إنجليزي أو رقم (مش صفر) وبعده حروف أو أرقام أو - أو _ ولحد 24 حرف');
+        if (codeTaken(to, code)) fail('كود الموديل موجود بالفعل');
+      }
+      // checked before anything is written, so a refused edit leaves the model as it was
+      for (const id of remove) { const b = blockers(id); if (b) fail(`لا يمكن إزالته: ${b}`); }
+      if (to !== shown) { const ren = { ...(S.cat.ren ?? {}) }; if (to === code) delete ren[code]; else ren[code] = to; S.cat.ren = ren; }
+      pickHex(hex);
       if (name.trim()) S.cat.names[code] = name.trim(); let a = 0; let r = 0;
       for (const x of add) {
         if (![...seed.sizes, ...S.cat.sizes].includes(x.size)) S.cat.sizes.push(x.size);
-        const ex = allSkus().find((k) => k.model === code && k.color === x.color && k.size === x.size);
+        const ex = allSkus().find((k) => (k.was ?? k.model) === code && k.color === x.color && k.size === x.size);
         if (ex) { if (S.cat.archived[ex.id]) { delete S.cat.archived[ex.id]; a++; } } else { const id = `${skuPrefix(code)}-${colorCode(x.color)}-${sizeCode(x.size)}`; if (id.length > 40) fail('الكود طويل: اسم الصنف بيعدّي 40 حرف'); S.cat.skus.push({ id, model: code, color: x.color, size: x.size, minAlert: 0 }); a++; }
       }
-      for (const id of remove) { const b = blockers(id); if (b) fail(`لا يمكن إزالته: ${b}`); S.cat.archived[id] = { by: actor(), at: new Date().toISOString() }; r++; }
-      relink(); save(); return { added: a, removed: r };
+      for (const id of remove) { S.cat.archived[id] = { by: actor(), at: new Date().toISOString() }; r++; }
+      relink(); save(); return { added: a, removed: r, model: to };
     },
     async catalogRemoveModel(code) {
       const ids = allSkus().filter((k) => k.model === code && !S.cat.archived[k.id]).map((k) => k.id);
@@ -795,7 +811,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       if (!i.name.trim()) fail('أدخل اسم المستلزم');
       if (i.rule.kind !== 'none' && !(i.rule.qty > 0)) fail('يجب أن تكون الكمية في قاعدة الخصم أكبر من صفر');
       const ex = i.id ? S.supplies.find((s) => s.id === i.id) : undefined;
-      const body = { name: i.name.trim(), unit: i.unit.trim() || 'قطعة', pack: Math.max(1, Math.floor(i.pack) || 1), packName: i.packName.trim(), minAlert: Math.max(0, Math.floor(i.minAlert) || 0), note: i.note.trim(), rule: i.rule };
+      const body = { name: i.name.trim(), unit: i.unit.trim() || 'قطعة', pack: Math.max(1, Math.floor(i.pack) || 1), packName: i.packName.trim(), minAlert: Math.max(0, Math.floor(i.minAlert) || 0), note: i.note.trim(), rule: i.rule.kind === 'pieces' && i.rule.model ? { ...i.rule, model: firstOf(i.rule.model) } : i.rule };
       if (ex) { Object.assign(ex, body); save(); return ex.id; }
       let n = S.supplies.length + 1; while (S.supplies.some((s) => s.id === `S${n}`)) n++;
       const id = `S${n}`; S.supplies.push({ id, archived: false, ...body });
@@ -879,7 +895,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
     },
     async saveRecipe({ ch, family, lines, againstTitle }) {
       guard();
-      const clean = lines.map((l) => ({ model: String(l.model).trim(), color: String(l.color).trim().toUpperCase(), qty: Math.floor(Number(l.qty)) }));
+      const clean = lines.map((l) => ({ model: firstOf(String(l.model).trim()), color: String(l.color).trim().toUpperCase(), qty: Math.floor(Number(l.qty)) }));
       if (!clean.length) fail('ضيف قطعة واحدة على الأقل.');
       if (clean.some((l) => !l.model || !l.color || !(l.qty >= 1 && l.qty <= 99))) fail('كل قطعة لازم يبقى ليها موديل ولون وعدد من 1 لـ 99.');
       const key = (l: { model: string; color: string }) => `${l.model}|${l.color}`;
@@ -1073,7 +1089,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       (o!.notes ??= []).push({ at: new Date().toISOString(), by: actor(), text: t }); save();
     },
     async setAutoClose(on) { guard(); S.autoClose = on; save(); },
-    async setModelCosts(model,cost,price) { guard();if(!baseModels.concat(S.cat.models).some((m)=>m.code===model))fail('موديل غير معروف');if(!Number.isFinite(cost)||!Number.isFinite(price)||cost<0||price<0)fail('سعر التوريد لازم يكون رقم مش سالب');S.costs??={};S.costs[model]={cost,price};save(); },
+    async setModelCosts(shown,cost,price) { const model=firstOf(shown);guard();if(!baseModels.concat(S.cat.models).some((m)=>m.code===model))fail('موديل غير معروف');if(!Number.isFinite(cost)||!Number.isFinite(price)||cost<0||price<0)fail('سعر التوريد لازم يكون رقم مش سالب');S.costs??={};S.costs[model]={cost,price};save(); },
     async resetDemo() { fail('استبدال البيانات التجريبية متوقف لحماية شغلك؛ استخدم النسخ الاحتياطي.'); },
   };
   // One action at a time. Actions await photo storage half way; if a second action ran meanwhile and failed, its rollback replaced

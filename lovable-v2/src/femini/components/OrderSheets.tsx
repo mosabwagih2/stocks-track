@@ -10,8 +10,8 @@ import type { Derived } from '@/femini/hooks/data';
 import { useAct } from '@/femini/hooks/data';
 import { repo } from '@/femini/data';
 import { findByCode, need, skuLabel } from '@/femini/domain/orders';
-import { matchScans, parseCsv, parseScan, type ScanMatch, type ScanRow } from '@/femini/domain/scan';
-import { parsePickupRows, resolveModel, type ParsedOrder } from '@/femini/domain/pickup';
+import { matchScans, fileDay, parseCsv, parseScan, scanTitle, type ScanMatch, type ScanRow } from '@/femini/domain/scan';
+import { parsePickupRows, renamedOf, resolveModel, type ParsedOrder } from '@/femini/domain/pickup';
 import { qty } from '@/femini/domain/ledger';
 import { CHANNELS, channelName, sortColors } from '@/femini/domain/constants';
 import { fmt } from '@/femini/cn';
@@ -108,13 +108,18 @@ type Mode = 'scan' | 'pickup';
 export function UploadSheet({ d, mode: m0, onClose, manualRefs, date, file, onDone }: { d: Derived; mode: Mode; onClose: () => void; manualRefs?: string[]; date?: string; file?: File; onDone?: (result: string) => void }) {
   const act = useAct();
   // the day the pickup was requested / the orders left: today, or a past day for a forgotten upload
-  const [day, setDay] = useState(() => (date && date <= d.today ? date : d.today));
+  const day0 = date && date <= d.today ? date : d.today; const [day, setDay] = useState(day0);
   const dayText = day === d.today ? 'تاريخ اليوم' : `بتاريخ ${dmy(day)}`;
   const account = useAccountName();
   const [mode, setMode] = useState<Mode>(manualRefs ? 'scan' : m0);
   const [fname, setFname] = useState(''); const [err, setErr] = useState(''); const [emp, setEmp] = useState(() => localStorage.getItem('femini-last-emp') ?? '');
   const [original, setOriginal] = useState<File | null>(null);
   const [rows, setRows] = useState<ScanRow[] | null>(null);
+  const [title, setTitle] = useState<ReturnType<typeof scanTitle> | null>(null);   // the typed scan sheet names its day and its number of orders
+  // the day a scan file says it is for: its name first, else what is written in the sheet. It is only suggested: a day the person
+  // picks wins, before the file or after it. Another file starts over, so it never goes on the last one's day.
+  const [said, setSaid] = useState<{ day: string; by: 'name' | 'sheet' } | null>(null); const manual = useRef(false);
+  const dropTitle = () => { if (fname && mode === 'scan') manual.current = false; if (!manual.current) setDay(day0); setSaid(null); setTitle(null); };
   const scan = useMemo<ScanMatch | null>(() => (manualRefs ? { scans: manualRefs.length, matched: manualRefs.filter((r) => !d.orderMap.get(r)?.unmapped.length), duplicates: [], already: [], unknown: [], unmapped: manualRefs.filter((r) => d.orderMap.get(r)?.unmapped.length) } : rows ? matchScans(rows, [...d.snap.orders, ...d.archivedOrders.values()]) : null), [manualRefs, rows, d]);   // orders of hidden (archived) pickups are found too, as a return finds them
   const setScan = (x: null) => setRows(x);
   const nav = useNavigate();
@@ -145,13 +150,15 @@ export function UploadSheet({ d, mode: m0, onClose, manualRefs, date, file, onDo
   }, [scan, d]);
 
   async function onFile(f: File) {
-    setErr(''); setFname(f.name); setOriginal(f); setScan(null); setPickupRows(null);
+    setErr(''); setFname(f.name); setOriginal(f); setScan(null); setPickupRows(null); dropTitle();
     try {
       if (mode === 'scan') {
         let rows: string[][];
         if (/\.csv$/i.test(f.name)) rows = parseCsv(await f.text());
         else { const X = await import('xlsx'); const wb = X.read(await f.arrayBuffer(), { type: 'array' }); rows = X.utils.sheet_to_json<string[]>(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' }); }
         const scans: ScanRow[] = parseScan(rows); const nm = scans.find((s) => s.name)?.name; if (nm && !emp) setEmp(nm);
+        const t = scanTitle(rows); setTitle(t); const named = fileDay(f.name); const at = named ?? t.day;
+        if (at) { setSaid({ day: at, by: named ? 'name' : 'sheet' }); if (at <= d.today && !manual.current) setDay(at); }
         setRows(scans);
       } else {
         const X = await import('xlsx'); const wb = X.read(await f.arrayBuffer(), { type: 'array' });
@@ -170,16 +177,16 @@ export function UploadSheet({ d, mode: m0, onClose, manualRefs, date, file, onDo
         <>
           <div className="inline-flex w-fit overflow-hidden rounded-xl border border-line2 bg-surface" role="group">
             {([['pickup', 'بيك أب (المطلوب)'], ['scan', 'سكان (الخارج فعلًا)']] as [Mode, string][]).map(([v, l], i) => (
-              <button key={v} type="button" aria-pressed={mode === v} onClick={() => { setMode(v); setScan(null); setPickupRows(null); setErr(''); setFname(''); }} className={`px-3.5 py-1.5 text-[13px] font-medium ${i ? 'border-s border-line2' : ''} ${mode === v ? 'bg-accent text-on-accent' : 'hover:bg-lav'}`}>{l}</button>
+              <button key={v} type="button" aria-pressed={mode === v} onClick={() => { setMode(v); setScan(null); setPickupRows(null); dropTitle(); setErr(''); setFname(''); }} className={`px-3.5 py-1.5 text-[13px] font-medium ${i ? 'border-s border-line2' : ''} ${mode === v ? 'bg-accent text-on-accent' : 'hover:bg-lav'}`}>{l}</button>
             ))}
           </div>
-          <FileDrop accept=".xlsx,.xls,.csv" onFile={onFile} fileName={fname} hint={mode === 'scan' ? 'تصدير QRbot (CSV) أو أي ملف فيه عمود البوليصة' : 'ملف Excel من فيندور (كود الاوردر العشوائي، المنتجات المطلوبة...)'} />
+          <FileDrop accept=".xlsx,.xls,.csv" onFile={onFile} fileName={fname} hint={mode === 'scan' ? 'تصدير QRbot (CSV)، أو «شيت سكان» (Excel فيه عمود الكود)' : 'ملف Excel من فيندور (كود الاوردر العشوائي، المنتجات المطلوبة...)'} />
           {mode === 'pickup' && <Field label="القناة"><select value={channel} onChange={(e) => setChannel(e.target.value)}>{CHANNELS.map((c) => <option key={c.id} value={c.id}>{c.name}{c.supported ? '' : ' (التنسيق غير متاح بعد)'}</option>)}</select></Field>}
         </>
       )}
       {manualRefs && <Alert>تسجيل يدوي لأوردرات محددة من القائمة، دون ملف.</Alert>}
       <Field label={mode === 'pickup' ? 'تاريخ البيك أب (اليوم اللي اتطلب فيه)' : 'تاريخ الشحن (اليوم اللي القطع خرجت فيه)'}>
-        <DateField value={day} max={d.today} onChange={setDay} className="w-48" />
+        <DateField value={day} max={d.today} onChange={(x) => { manual.current = true; setDay(x); }} className="w-48" />
       </Field>
       {day !== d.today && <p className="-mt-2 text-xs text-muted">هيتسجل على يوم {dmy(day)} زي ما يكون اتعمل فيه. ينفع أي يوم قديم طالما مش مقفول.</p>}
       {err && <Alert tone="crit">{err}</Alert>}
@@ -194,9 +201,18 @@ export function UploadSheet({ d, mode: m0, onClose, manualRefs, date, file, onDo
             <Kpi label="سكان في الملف" value={scan.scans} /><Kpi label="أوردر جديد" value={scan.matched.length} sub={`${fmt(pcs(scan.matched))} قطعة ستُخصم`} tone="good" />
             <Kpi label="سُجّل مسبقًا" value={scan.already.length} tone={scan.already.length ? 'warn' : undefined} /><Kpi label="كود غير معروف" value={scan.unknown.length} tone={scan.unknown.length ? 'crit' : undefined} />
           </div>
+          {said && (said.day > d.today
+            ? <Alert tone="warn">التاريخ المكتوب في {said.by === 'name' ? 'اسم الملف' : 'الشيت'} ({dmy(said.day)}) لسه ماجاش، فالتاريخ فضل زي ما هو. راجعه.</Alert>
+            : said.day === day
+              ? <Alert>التاريخ ({dmy(said.day)}) مقترح من {said.by === 'name' ? 'اسم الملف' : 'الشيت نفسه'}. تقدر تغيّره من فوق.</Alert>
+              : <Alert>{said.by === 'name' ? 'اسم الملف' : 'الشيت'} بتاريخ {dmy(said.day)}، وإنت اخترت {dmy(day)}. هيتسجل باللي اخترته. <Button size="sm" onClick={() => setDay(said.day)}>استخدم {dmy(said.day)}</Button></Alert>)}
+          {said?.by === 'name' && title?.day && title.day !== said.day && <Alert tone="warn">اسم الملف بتاريخ {dmy(said.day)}، والمكتوب جوه الشيت {dmy(title.day)}. اتأكد من التاريخ.</Alert>}
+          {title?.orders != null && title.orders !== scan.scans && <Alert tone="warn">الشيت مكتوب فيه {title.orders} أوردر، واللي اتقرا منه {scan.scans}. راجع الملف قبل التأكيد.</Alert>}
           {scan.duplicates.length > 0 && <Alert tone="warn">{scan.duplicates.length} سكان مكرر في الملف نفسه (تم تجاهله).</Alert>}
           {scan.already.length > 0 && <Alert tone="warn">{scan.already.length} أوردر سُجّل مسبقًا{scan.already[0].by ? ` (مثلًا بواسطة ${scan.already[0].by})` : ''} ولن يُخصم مرة أخرى.</Alert>}
           {scan.unknown.length > 0 && <Alert tone="crit">أكواد غير موجودة في أي بيك أب: <span className="font-mono">{scan.unknown.slice(0, 12).join('، ')}</span>{scan.unknown.length > 12 ? ' ...' : ''}<br />ارفع البيك أب الخاص بها أولًا.</Alert>}
+          {(rows ?? []).some((r) => r.note) && <Alert tone="warn"><b>ملاحظات مكتوبة في الشيت، راجعها قبل التأكيد:</b>
+            {(rows ?? []).filter((r) => r.note).map((r, i) => <span key={i} className="block"><bdi className="font-mono">{r.code}</bdi>: {r.note}</span>)}</Alert>}
           {scan.unmapped.length > 0 && <Alert tone="warn"><b>{scan.unmapped.length} أوردر فيه صنف مش مربوط بالكتالوج</b>، ومش هيتشحن غير لما يتربط. اربطه من هنا:
             <LinkLines d={d} lines={scan.unmapped.flatMap((r) => ordOf(r)?.unmapped ?? [])} /></Alert>}
           {neg.length > 0 && <Alert tone="crit"><b>الرصيد لا يسمح</b>. الشيت ده مش هيتسجل، لأن مفيش صنف ينفع رصيده يبقى بالسالب. {swapsFromScan() ? 'اعمل طلب «تبديل مقاس»، ولما الطرف التاني يوافق عليه ارفع الشيت تاني.' : 'دي القطع اللي موقفاه، بلّغ المدير يعدّل المقاسات وبعدين ارفع الشيت تاني.'}
@@ -245,7 +261,7 @@ function LinkLines({ d, lines }: { d: Derived; lines: unknown[] }) {
   type Link = { model: string; add: { color: string; size: string }[] } | { model: null; code: string; exact: boolean; colors: string[]; sizes: string[] };
   const [link, setLink] = useState<Link | null>(null);
   // the pickup writes the model as "BR2", "FC-BR2" or "Women A6": the catalog's own code, when it has one
-  const toLink = (u: unknown[]) => { const code = String(u[0]).trim(); const bare = normalizeModelCode(code.replace(/^(FC-|Women\s+)/i, '')); const model = resolveModel(d.modelMap.keys(), code); return { model, code: bare, size: String(u[1]).trim(), color: String(u[2]).trim() }; };
+  const toLink = (u: unknown[]) => { const code = String(u[0]).trim(); const bare = normalizeModelCode(code.replace(/^(FC-|Women\s+)/i, '')); const model = resolveModel(d.modelMap.keys(), code, {}, renamedOf(d.snap.skus)); return { model, code: bare, size: String(u[1]).trim(), color: String(u[2]).trim() }; };
   const by = new Map<string, { model: string | null; code: string; n: number; variants: Map<string, { color: string; size: string }> }>();
   const loose = new Map<string, number>();   // lines the parser could not even read
   for (const u of lines) {

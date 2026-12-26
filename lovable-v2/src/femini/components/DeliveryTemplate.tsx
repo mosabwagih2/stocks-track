@@ -36,7 +36,7 @@ export function DeliveryTemplate({ d, onClose }: { d: Derived; onClose: () => vo
     try {
       const X = await import('xlsx'); const wb = X.read(await f.arrayBuffer(), { type: 'array' });
       const aoa = X.utils.sheet_to_json<unknown[]>(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
-      const r = readTemplate(aoa, new Set(d.snap.skus.map((k) => k.id)));
+      const r = readTemplate(aoa, d.snap.skus);
       if (r.noHead) { setErr('الملف ده مش التمبليت: مفيهوش عمودين «كود الصنف» و«الكمية». نزّل التمبليت من هنا واملاه.'); return; }
       setRead(r);
     } catch (e) { setErr(`مقدرتش أقرا الملف: ${(e as Error).message}`); }

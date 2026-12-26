@@ -7,7 +7,7 @@ import { RateCell, RATE_HOW, READY_HOW, COVER_HOW, coverTip } from './RateTip';
 import { canPostMarket, MARKET_DAYS, MarketNotSet, useMarketData, useMarketView } from '@/femini/hooks/market';
 import { repo } from '@/femini/data';
 import { channelCounts, MK_NAME, MK_STATE_AR, RETURN_KIND_AR, piecesOf, propose, recipeId, stockFrom, titleIssues, titlePieces, type Channel, type MkLine, type ExpectedReturn, type MkPost, type Recipe, type RecipeLine, type Unconfirmed } from '@/femini/domain/market';
-import { skuLabel } from '@/femini/domain/orders';
+import { skuCode, skuLabel } from '@/femini/domain/orders';
 import { addDays, dayDiff, dmy, timeCairo } from '@/femini/domain/dates';
 import { MarketOrdersCard } from './MarketOrders';
 import { MarketShort } from './MarketShort';
@@ -19,15 +19,19 @@ import { ItemCard } from './DetailSheets';
 
 const chPill = (ch: Channel) => <Pill tone={ch === 'AMAZON' ? 'warn' : 'info'}>{MK_NAME[ch]}</Pill>;
 
+/** Recipes are kept by a model's first code (its items are coded by it); people see and pick the present one. */
+const firstCode = (d: Derived, m: string) => d.snap.skus.find((k) => k.was && k.model === m)?.was ?? m;
+const shownCode = (d: Derived, m: string) => d.snap.skus.find((k) => k.was === m)?.model ?? m;
+
 /** "PAN3 · أسود × 2" for a recipe line */
 function lineText(d: Derived, l: RecipeLine) {
   const ar = d.snap.colors.find((c) => c.code === l.color)?.ar ?? l.color;
-  return `${l.model} · ${ar}${l.qty > 1 ? ` × ${l.qty}` : ''}`;
+  return `${shownCode(d, l.model)} · ${ar}${l.qty > 1 ? ` × ${l.qty}` : ''}`;
 }
 
 /** The recipe lines that the catalog does not have in any size (a model or colour that does not exist) */
 function unknownLines(d: Derived, lines: RecipeLine[]) {
-  return lines.filter((l) => !d.snap.skus.some((k) => k.id.startsWith(`${l.model}-${l.color}-`)));
+  return lines.filter((l) => !d.snap.skus.some((k) => k.id.startsWith(`${firstCode(d, l.model)}-${l.color}-`)));
 }
 
 /** Confirm (or change) what one marketplace code is made of. Anyone who can write may do it; every change is kept with its name. */
@@ -36,10 +40,10 @@ export function RecipeSheet({ d, ch, family, title, example, sizes, start, notes
   start: RecipeLine[]; notes: string[]; current?: Recipe; onClose: () => void;
 }) {
   const act = useAct();
-  const [lines, setLines] = useState<RecipeLine[]>(start.length ? start.map((l) => ({ ...l })) : [{ model: '', color: '', qty: 1 }]);
+  const [lines, setLines] = useState<RecipeLine[]>(start.length ? start.map((l) => ({ ...l, model: shownCode(d, l.model) })) : [{ model: '', color: '', qty: 1 }]);
   const [against, setAgainst] = useState(false);
   const models = d.modelOrder.length ? d.modelOrder : d.snap.models.map((m) => m.code);
-  const colorsOf = (model: string) => d.snap.colors.filter((c) => d.snap.skus.some((k) => k.id.startsWith(`${model}-${c.code}-`)));
+  const colorsOf = (model: string) => d.snap.colors.filter((c) => d.snap.skus.some((k) => k.id.startsWith(`${firstCode(d, model)}-${c.code}-`)));
   const filled = lines.filter((l) => l.model && l.color);
   const issues = title ? titleIssues(title, filled) : [];
   const tp = titlePieces(title);
@@ -294,6 +298,7 @@ function ReceiveSheet({ d, r, onClose }: { d: Derived; r: ExpectedReturn; onClos
   const total = rows.reduce((a, x) => a + (x.qty || 0), 0); const expected = r.pieces.reduce((a, x) => a + x.qty, 0);
   const set = (i: number, p: Partial<(typeof rows)[0]>) => setRows((xs) => xs.map((x, j) => (j === i ? { ...x, ...p } : x)));
   const pieces = () => rows.filter((x) => x.qty > 0);
+  const typed = d.snap.skus.find((k) => [k.id, skuCode(k)].some((c) => c.toUpperCase() === add))?.id;
   const save = async () => {
     const ok = approver
       ? await act(() => repo.receiveMarketReturn({ id: r.id, pieces: pieces(), note: note.trim() }), (x) => `اتسجل ${x.doc}: ${x.pieces} قطعة رجعت`)
@@ -315,8 +320,8 @@ function ReceiveSheet({ d, r, onClose }: { d: Derived; r: ExpectedReturn; onClos
       </tr>)}
     </tbody></table></TableWrap>
     <div className="flex flex-wrap items-end gap-2">
-      <Field label="قطعة وصلت ومش في القايمة" className="min-w-56 flex-1"><input list="mk-skus" dir="ltr" value={add} onChange={(e) => setAdd(e.target.value.trim().toUpperCase())} placeholder="PAN3-BEG-M" /><datalist id="mk-skus">{d.snap.skus.map((k) => <option key={k.id} value={k.id}>{skuLabel(d.skuMap, k.id)}</option>)}</datalist></Field>
-      <Button size="sm" disabled={!d.skuMap.has(add)} onClick={() => { setRows((xs) => [...xs, { sku: add, qty: 1, to: def }]); setAdd(''); }}><Plus className="size-4" />ضيف</Button>
+      <Field label="قطعة وصلت ومش في القايمة" className="min-w-56 flex-1"><input list="mk-skus" dir="ltr" value={add} onChange={(e) => setAdd(e.target.value.trim().toUpperCase())} placeholder="PAN3-BEG-M" /><datalist id="mk-skus">{d.snap.skus.map((k) => <option key={k.id} value={skuCode(k)}>{skuLabel(d.skuMap, k.id)}</option>)}</datalist></Field>
+      <Button size="sm" disabled={!typed} onClick={() => { if (typed) setRows((xs) => [...xs, { sku: typed, qty: 1, to: def }]); setAdd(''); }}><Plus className="size-4" />ضيف</Button>
     </div>
     <Field label="ملاحظة (اختياري)"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="مثلًا: البانتي الأحمر ما رجعش" /></Field>
   </Sheet>;

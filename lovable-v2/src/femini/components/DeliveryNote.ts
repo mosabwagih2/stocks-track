@@ -1,4 +1,5 @@
 import type { Doc, Model, Sku } from '@/femini/domain/types';
+import { shownId } from '@/femini/domain/orders';
 import { FEMINI_LOGO } from './logo';
 
 /**
@@ -21,7 +22,7 @@ function rowsOf(d: Doc, skus: Map<string, Sku>, models?: Map<string, Model>): Ro
   for (const l of src) {
     const k = skus.get(l.sku); const key = `${l.sku}|${l.state}`; const cur = acc.get(key);
     if (cur) { cur.qty += l.qty; continue; }
-    acc.set(key, { model: k?.model ?? l.sku, desc: models?.get(k?.model ?? '')?.name ?? '', color: k?.color ?? '', size: k?.size ?? '', state: STATE_AR[l.state] ?? '', qty: l.qty });
+    acc.set(key, { model: k?.model ?? shownId(skus, l.sku), desc: models?.get(k?.model ?? '')?.name ?? '', color: k?.color ?? '', size: k?.size ?? '', state: STATE_AR[l.state] ?? '', qty: l.qty });
   }
   return [...acc.values()].filter((r) => r.qty > 0)
     .sort((a, b) => a.model.localeCompare(b.model, 'en', { numeric: true }) || a.color.localeCompare(b.color) || bySize(a.size, b.size) || a.state.localeCompare(b.state));

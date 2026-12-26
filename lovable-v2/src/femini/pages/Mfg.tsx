@@ -1,4 +1,5 @@
 import { colorCmp, sortColors } from '@/femini/domain/constants';
+import { modelOfItem, shownId } from '@/femini/domain/orders';
 import { useMemo, useState } from 'react';
 import { FileSpreadsheet, LayoutGrid, Play, Printer, RefreshCw, Send, Lock, RotateCcw, Table2 } from 'lucide-react';
 import { useAct, useDerived, type Derived } from '@/femini/hooks/data';
@@ -89,7 +90,7 @@ function byModel(d: Derived, orders: MfgOrder[], p: MfgProgress, leftOnly: boole
   for (const o of orders) for (const l of o.lines) {
     const got = Math.min(l.qty, p.got[o.id]?.[l.sku] ?? 0);
     if (leftOnly && (o.status === 'closed' || got >= l.qty)) continue;
-    const model = d.skuMap.get(l.sku)?.model ?? l.sku.split('-')[0];
+    const model = modelOfItem(d.skuMap, l.sku);
     const row = (m.get(model) ?? m.set(model, new Map()).get(model)!);
     const e = row.get(l.sku) ?? { sku: l.sku, asked: 0, got: 0, why: orders.length === 1 ? l : undefined };
     e.asked += leftOnly ? l.qty - got : l.qty; e.got += leftOnly ? 0 : got; row.set(l.sku, e);
@@ -98,7 +99,7 @@ function byModel(d: Derived, orders: MfgOrder[], p: MfgProgress, leftOnly: boole
 }
 
 /** One row of the production table: an item, what is in stock and on orders right now, what is asked, received and left. */
-interface Row { sku: string; model: string; color: string; size: string; stock: number; open: number; asked: number; got: number; left: number; why?: MfgLine }
+interface Row { sku: string; /** the item's code as people see it */ code: string; model: string; color: string; size: string; stock: number; open: number; asked: number; got: number; left: number; why?: MfgLine }
 
 /** The lines of `groups` (byModel) as table rows, in the order of the models, then colour, then size. */
 function rowsOf(d: Derived, groups: ReturnType<typeof byModel>, owedOnly: boolean): Row[] {
@@ -106,7 +107,7 @@ function rowsOf(d: Derived, groups: ReturnType<typeof byModel>, owedOnly: boolea
   const zi = (z: string) => { const i = d.snap.sizes.indexOf(z); return i < 0 ? 99 : i; };
   return groups.flatMap((g) => g.cells.map((c) => {
     const k = d.skuMap.get(c.sku); const got = owedOnly ? 0 : Math.min(c.asked, c.got);
-    return { sku: c.sku, model: g.model, color: colorAr(k?.color ?? '?'), size: k?.size ?? '?', stock: Math.max(0, d.snap.balances[c.sku]?.READY ?? 0), open: d.openAll[c.sku] ?? 0, asked: c.asked, got, left: c.asked - got, why: c.why };
+    return { sku: c.sku, code: shownId(d.skuMap, c.sku), model: g.model, color: colorAr(k?.color ?? '?'), size: k?.size ?? '?', stock: Math.max(0, d.snap.balances[c.sku]?.READY ?? 0), open: d.openAll[c.sku] ?? 0, asked: c.asked, got, left: c.asked - got, why: c.why };
   }).sort((a, b) => colorCmp(a.color, b.color) || a.color.localeCompare(b.color, 'ar') || zi(a.size) - zi(b.size)));
 }
 
@@ -149,7 +150,7 @@ function MfgTable({ rows, owedOnly, plan }: { rows: Row[]; owedOnly: boolean; pl
 async function mfgExcel(title: string, file: string, rows: Row[], owedOnly: boolean, byDemand: boolean) {
   const X = await import('xlsx');
   const head = ['الموديل', 'اللون', 'المقاس', 'الكود', 'في المخزن دلوقتي', 'على أوردرات', ...(byDemand ? ['السحب في اليوم'] : []), ...(owedOnly ? ['فاضل عند المصنع'] : ['يتصنع', 'اتسلّم', 'فاضل'])];
-  const body = rows.map((r) => [r.model, r.color, r.size, r.sku, r.stock, r.open, ...(byDemand ? [Math.round((r.why?.rate ?? 0) * 10) / 10] : []), ...(owedOnly ? [r.left] : [r.asked, r.got, r.left])]);
+  const body = rows.map((r) => [r.model, r.color, r.size, r.code, r.stock, r.open, ...(byDemand ? [Math.round((r.why?.rate ?? 0) * 10) / 10] : []), ...(owedOnly ? [r.left] : [r.asked, r.got, r.left])]);
   const sum = (f: (r: Row) => number) => rows.reduce((a, r) => a + f(r), 0);
   const aoa: (string | number)[][] = [[title.replace(/[\u2066-\u2069]/g, '')], [], head, ...body,
     ['الإجمالي', '', '', `${rows.length} صنف`, sum((r) => r.stock), sum((r) => r.open), ...(byDemand ? [Math.round(sum((r) => r.why?.rate ?? 0) * 10) / 10] : []), ...(owedOnly ? [sum((r) => r.left)] : [sum((r) => r.asked), sum((r) => r.got), sum((r) => r.left)])]];

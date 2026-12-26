@@ -366,6 +366,9 @@ final class Pages
             $u = max(0, $use[$i['id']] ?? 0) / 7;
             $min = (float)($i['min'] ?? 0);
             $r = (array)($i['auto'] ?? []);
+            if (!empty($r['model'])) {
+                $r['model'] = $this->s->shown((string)$r['model']);
+            }
             $out[] = ['id' => (string)$i['id'], 'name' => (string)($i['name'] ?? ''), 'unit' => (string)($i['unit'] ?? ''), 'balance' => $b, 'usePerDay' => $u, 'lastsDays' => $u > 0 ? $b / $u : null, 'minimum' => $min,
                 'status' => $b <= 0 ? 'crit' : (($min && $b < $min) || ($u > 0 && $b / $u < 7) ? 'warn' : 'good'), 'packSize' => (int)($i['pack'] ?? 1) ?: 1, 'packName' => (string)($i['packName'] ?? ''), 'removed' => !empty($i['arch']),
                 'usedAutomatically' => ($r['kind'] ?? 'none') === 'none' ? null : array_intersect_key($r, array_flip(['kind', 'qty', 'model', 'from', 'to']))];
@@ -726,7 +729,7 @@ final class Pages
         $note = $this->sheetNote !== '' ? ['sheet' => $this->sheetNote] : [];
         $pieces = fn(array $ps) => array_map(fn($x) => $this->item((string)$x['sku']) + ['pieces' => $x['qty']] + (isset($x['to']) ? ['to' => (string)$x['to']] : []), $ps);
         if ($section === 'recipes') {
-            return ['recipes' => self::list($s->raw['mkrec'] ?? [], $a, 100, static fn($r) => ['channel' => $r['ch'], 'code' => $r['family'], 'versions' => array_map(static fn($v) => ['from' => $v['from'], 'by' => (string)($v['by'] ?? ''), 'pieces' => array_map(static fn($l) => ['model' => $l['model'], 'color' => $l['color'], 'count' => $l['qty']], $v['lines'])], $r['versions'])])];
+            return ['recipes' => self::list($s->raw['mkrec'] ?? [], $a, 100, static fn($r) => ['channel' => $r['ch'], 'code' => $r['family'], 'versions' => array_map(static fn($v) => ['from' => $v['from'], 'by' => (string)($v['by'] ?? ''), 'pieces' => array_map(static fn($l) => ['model' => $s->shown((string)$l['model']), 'color' => $l['color'], 'count' => $l['qty']], $v['lines'])], $r['versions'])])];
         }
         if ($section === 'left_stock') {
             $rows = array_reverse(array_values($posts));

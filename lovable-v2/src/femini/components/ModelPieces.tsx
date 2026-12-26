@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { modelOfItem } from '@/femini/domain/orders';
 import { ChevronDown, Search } from 'lucide-react';
 import type { Derived } from '@/femini/hooks/data';
 import { colorCmp } from '@/femini/domain/constants';
@@ -19,7 +20,7 @@ export function piecesByModel(d: Pick<Derived, 'skuMap' | 'snap'>, rows: PieceRo
   const join = (a: string[], b: string[] = []) => [...new Set([...a, ...b])];
   for (const r of rows) {
     if (!cols.some((c) => r.v[c.key])) continue;
-    const k = d.skuMap.get(r.sku); const model = k?.model ?? r.sku.split('-')[0];
+    const k = d.skuMap.get(r.sku); const model = modelOfItem(d.skuMap, r.sku);
     const g = m.get(model) ?? m.set(model, { model, items: [], tot: {}, refs: [] }).get(model)!;
     const at = g.items.find((x) => x.sku === r.sku);
     if (at) { for (const c of cols) at.v[c.key] = (at.v[c.key] ?? 0) + (r.v[c.key] ?? 0); at.refs = join(at.refs, r.refs); }

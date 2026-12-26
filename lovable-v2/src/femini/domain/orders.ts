@@ -1,5 +1,6 @@
 import type { Balances, Order, Pickup, Sku } from './types';
 import { qty } from './ledger';
+import { skuPrefix } from './constants';
 
 export interface Missing { sku: string; short: number }
 
@@ -34,8 +35,18 @@ export function allocate(openOrders: Order[], pickups: Pickup[], balances: Balan
 
 export function skuLabel(skus: Map<string, Sku>, id: string, withModel = true): string {
   const k = skus.get(id);
-  return k ? (withModel ? `${k.model} · ` : '') + `${k.color} · ${k.size}` : id;
+  return k ? (withModel ? `${k.model} · ` : '') + `${k.color} · ${k.size}` : shownId(skus, id);
 }
+
+/** An item's code as it is shown: the model's present code in place of the first one (`Sku.was`), the rest as it is. */
+export const skuCode = (k: Pick<Sku, 'id' | 'model' | 'was'>): string => { const old = k.was ? `${skuPrefix(k.was)}-` : ''; return old && k.id.startsWith(old) ? `${skuPrefix(k.model)}-${k.id.slice(old.length)}` : k.id; };
+
+/** The renamed model an item out of the map (an archived one) belongs to, by its code. */
+const renamedBy = (skus: Map<string, Sku>, id: string): Sku | undefined => { for (const k of skus.values()) if (k.was && id.startsWith(`${skuPrefix(k.was)}-`)) return k; return undefined; };
+/** An item's code as it is shown, for one that may be archived (`skus` holds the live ones). */
+export function shownId(skus: Map<string, Sku>, id: string): string { const k = skus.get(id) ?? renamedBy(skus, id); return k ? skuCode({ id, model: k.model, was: k.was }) : id; }
+/** The model of an item, archived or not: from the catalog, else from its code. */
+export const modelOfItem = (skus: Map<string, Sku>, id: string): string => (skus.get(id) ?? renamedBy(skus, id))?.model ?? id.split('-')[0];
 
 /** match by order code (what the QR holds) or by the shipping number; ignores the # printed on labels */
 export function findByCode(orders: Order[], code: string): Order | undefined {

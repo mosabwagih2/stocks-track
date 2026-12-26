@@ -10,7 +10,7 @@ import { Spinner } from '@/femini/components/Spinner';
 import { VariantPicker } from '@/femini/components/VariantPicker';
 import { cn, fmt } from '@/femini/cn';
 import { cairoDay, dmy, timeCairo } from '@/femini/domain/dates';
-import { skuLabel } from '@/femini/domain/orders';
+import { modelOfItem, skuLabel } from '@/femini/domain/orders';
 import { DELIVERY_AR, DELIVERY_TONE, deliveryDiff, deliveryLabel, deliveryNumbers, deliveryPieceRows, deliveryStats, pcs, type DeliveryLine, type DeliveryStatus, type FactoryDelivery } from '@/femini/domain/delivery';
 import { actor } from '@/femini/data/repo';
 import { deliveriesExcel } from '@/femini/components/deliveriesExcel';
@@ -198,7 +198,7 @@ function ReceiveSheet({ d, x, no, kind, onKind, onClose }: { d: Derived; x: Fact
 /** one saved draft: what is in it, who saved it last and when; carry on or delete */
 function DraftRow({ d, x, onOpen }: { d: Derived; x: FactoryDelivery; onOpen: () => void }) {
   const act = useAct();
-  const models = [...new Set(x.lines.map((l) => d.skuMap.get(l.sku)?.model ?? l.sku.split('-')[0]))];
+  const models = [...new Set(x.lines.map((l) => modelOfItem(d.skuMap, l.sku)))];
   const del = () => { if (confirm(`تمسح المسودة دي (${fmt(pcs(x.lines))} قطعة)؟`)) void act(() => repo.deleteDelivery(x.id), 'اتمسحت المسودة'); };
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-line bg-lav/50 px-3 py-2.5">
