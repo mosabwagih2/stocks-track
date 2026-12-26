@@ -297,8 +297,14 @@ $sendMk = static fn(Client $c, array $d): array => $c->call('POST', '/api/sync/p
 ok('an early return without the picture is refused (422 photo_needed)', $s === 422 && $j['error'] === 'photo_needed', $j);
 [$s, $j] = $sendMk($sup, $early('dE1', 'NOON|T9-1', 'مشرف', ['photo' => 999999]));
 ok('so is a picture that is not on the server', $s === 422 && $j['error'] === 'photo_needed', $j);
-Database::run("INSERT INTO files (kind, owner_type, owner_id, orig_name, path, mime, size_bytes, sha256, uploaded_by, uploaded_at) VALUES ('ret_photo', 'mkret', 'T9', 'a.jpg', 'x/a.jpg', 'image/jpeg', 1, REPEAT('a', 64), 'x', UTC_TIMESTAMP())");
-$phMk = (int)Database::pdo()->lastInsertId();
+$rpFile = sys_get_temp_dir() . '/femini-ret-' . bin2hex(random_bytes(4)) . '.png';
+file_put_contents($rpFile, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='));
+$rpUp = static fn(Client $c): array => $c->call('POST', '/api/files', null, ['file' => new CURLFile($rpFile, 'image/png', 'order.png'), 'kind' => 'ret_photo', 'owner_type' => 'mkret', 'owner_id' => 'T9']);
+[$s, $j] = $rpUp($sup);
+$phMk = (int)($j['file']['id'] ?? 0);
+ok('the warehouse uploads the picture of the order that came back', $s === 201 && $phMk > 0, $j);
+[$s, , $raw] = $admin->call('GET', "/api/files/$phMk");
+ok('and who approves the return opens it', $s === 200 && $raw === file_get_contents($rpFile), $s);
 $other = $early('dE1', 'NOON|T9-1', 'مشرف', ['photo' => $phMk]);
 $other['hdr']['mk']['NOON|T9-1']['order'] = 'T8';
 [$s, $j] = $sendMk($sup, $other);
@@ -1259,6 +1265,13 @@ foreach ([$admin, $sup] as $c) {
 $bk = ['app' => 'femini-stock', 'v' => 3, 'at' => 1797282263964, 'source' => 'test', 'rev' => 1,
     'state' => Femini\Sync\Snapshot::build(['id' => $adminId, 'name' => 'المدير', 'perms' => ['*']])['state'], 'photos' => (object)[], 'files' => [],
     'pad' => str_repeat('x', 3 * 1048576)];   // over PHP's default 2 MB upload limit
+// the picture of a return is named by its number: a restore keeps the number
+[$s, $j] = $rpUp($admin);
+$rpId = (int)($j['file']['id'] ?? 0);
+Database::run('UPDATE files SET uploaded_at = UTC_TIMESTAMP() + INTERVAL 1 DAY WHERE id = ?', [$rpId]);
+$bk['at'] = time() * 1000;
+$bk['photos'] = ['rp' => 'data:image/png;base64,' . base64_encode((string)file_get_contents($rpFile))];
+$bk['files'] = [['kind' => 'ret_photo', 'ownerType' => 'mkret', 'ownerId' => 'T9', 'name' => 'order.png', 'data' => 'rp']];
 // deliveries in every state come back as they were (a received one is not a «new» delivery)
 $bk['state']['fdel'][] = ['id' => 'FD-RST-1', 'no' => 901, 'day' => date('Y-m-d'), 'at' => gmdate('c'), 'by' => 'المصنع', 'lines' => [['sku' => 'BR2-BLK-L', 'q' => 2]], 'note' => '', 'status' => 'full', 'notes' => [],
     'recv' => ['at' => gmdate('c'), 'by' => 'مشرف', 'doc' => 'RCV-X', 'lines' => [['sku' => 'BR2-BLK-L', 'q' => 2]]]];
@@ -1284,6 +1297,7 @@ ok('a missing part is said out loud (422)', $s === 422 && ($j['error'] ?? '') ==
 ok('the parts are checked as one backup', $s === 200 && ($j['summary']['moves'] ?? -1) === $movesBefore, $j['summary'] ?? $j);
 [$s, $j] = $admin->call('POST', '/api/admin/restore', null, ['upload' => $tok, 'n' => (string)$nParts, 'name' => 'big.json', 'mode' => 'run', 'confirm' => 'استرجاع']);
 ok('and restored from the same upload', $s === 200 && str_starts_with((string)($j['safety'] ?? ''), 'before-') && (int)Database::value('SELECT COUNT(*) FROM moves') === $movesBefore, $j);
+ok('the picture of a return keeps the number the return names it by', $rpId > 0 && (int)Database::value("SELECT id FROM files WHERE kind = 'ret_photo' AND owner_id = 'T9'") === $rpId, $rpId);
 $fdStatus = static fn(string $k) => json_decode((string)Database::value("SELECT payload FROM coll_rows WHERE coll = 'fdel' AND k = ? AND gone = 0", [$k]), true)['status'] ?? null;
 ok('a received delivery and a draft come back as they were', $fdStatus('FD-RST-1') === 'full' && $fdStatus('FD-RST-2') === 'draft', [$fdStatus('FD-RST-1'), $fdStatus('FD-RST-2')]);
 $facN = static fn(string $c) => (int)Database::value('SELECT COUNT(*) FROM coll_rows WHERE coll = ? AND gone = 0', [$c]);

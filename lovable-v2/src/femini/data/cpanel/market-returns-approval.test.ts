@@ -8,7 +8,8 @@ import { createServerBackend } from './backend';
 import { createFakeServer, type FakeUser } from './fake-server';
 import type { Boot } from './v3';
 import { addDays, cairoToday } from '@/femini/domain/dates';
-import { earlyReturn, expectedReturns, notInSheetYet, postsByCode } from '@/femini/domain/market';
+import { earlyReturn, expand, expectedReturns, marketDayFlow, marketDemand, marketShippers, marketWindow, notInSheetYet, postsByCode, recordedPieces } from '@/femini/domain/market';
+import { plannerHistory } from '@/femini/domain/planner';
 import type { Snapshot } from '@/femini/domain/types';
 import type { OpHdr, OpLine } from '@/femini/domain/ops';
 import type { Repo } from '../repo';
@@ -165,5 +166,19 @@ describe('an Amazon / noon return is a customer return', () => {
     const a = await shipped(); const { mkposts } = await a.r.snapshot();
     expect(['402-1', '4021', ' 402 1 '].map((c) => postsByCode(mkposts, c).length)).toEqual([1, 1, 1]); expect(postsByCode(mkposts, '999')).toEqual([]); expect(postsByCode(mkposts, '')).toEqual([]);
     expect(earlyReturn(mkposts[0]).pieces).toEqual([{ sku, qty: 2 }]);
+  });
+
+  it('every number is the same whether the sheet still says it left, or caught up: a return by hand counts once', async () => {
+    const a = await shipped(); await a.r.postOp({ type: 'RTN', ...early(7) }); const s = await a.r.snapshot();
+    const recipes = new Map([['AMAZON|FC-X', { id: 'AMAZON|FC-X', ch: 'AMAZON', family: 'FC-X', versions: [{ from: '', lines: [{ model: sku.split('-')[0], color: sku.split('-')[1], qty: 2 }] }] }]]) as never;
+    const numbers = (state: string) => {
+      const ls = [{ ...(line(state) as object), family: 'FC-X', size: sku.split('-')[2] }] as never[]; const { pieces } = expand(ls, recipes, () => true);
+      return { pieces: pieces.map((p) => [p.sku, p.qty]), more: recordedPieces(s.mkposts, ls), demand: marketDemand(pieces, T, 14), flow: marketDayFlow(ls, recipes, T), who: marketShippers(ls, recipes, T, T, new Map(), 'x'), window: marketWindow(ls, T, T),
+        events: plannerHistory(s, pieces), back: expectedReturns(ls, [], new Map(s.mkposts.map((p) => [p.id, p]))) };
+    };
+    const out = numbers('out'); expect(out.pieces).toEqual([[sku, 2]]); expect(out.more).toEqual([]); expect(out.back).toEqual([]);
+    expect(numbers('back')).toEqual(out); expect(numbers('done')).toEqual(out);
+    // no sheet at all: the line is counted once, from what the stock recorded
+    expect(recordedPieces(s.mkposts, []).map((p) => [p.sku, p.qty])).toEqual([[sku, 2]]);
   });
 });
