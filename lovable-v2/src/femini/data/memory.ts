@@ -7,7 +7,7 @@ import { consumption } from '@/femini/domain/supplies';
 import { findByCode, skuLabel } from '@/femini/domain/orders';
 import { itemMapper } from '@/femini/domain/pickup';
 import { LOC_AR, skuPrefix } from '@/femini/domain/constants';
-import { buildOp, keptWhole, KEPT_WHOLE, mkOrder, returnCode, returnLines, returnOrder, type OpHdr, type OpLine, type ReturnExtras, type ReturnMarks } from '@/femini/domain/ops';
+import { buildOp, keptWhole, KEPT_WHOLE, mkOrder, returnCode, returnLines, splitReturn, returnOrder, type OpHdr, type OpLine, type ReturnExtras, type ReturnMarks } from '@/femini/domain/ops';
 import { buildHoldOut, buildHoldSettle, HOLD_REASON_AR, outstanding, type Hold } from '@/femini/domain/holds';
 import { rowKey, supplyOnly, type Settlement } from '@/femini/domain/settle';
 import { marketDrafts, MK_NAME, recipeId, stockFrom, sumPieces, type Channel, type MkPost, type PieceQty, type Recipe, withDraftCounts } from '@/femini/domain/market';
@@ -153,6 +153,8 @@ export function createMemoryRepo(backend?: Backend): Repo {
     p.ret = { how: 'received', doc: no, at, by: actor(), pieces: rows, note }; delete p.count;
     save(); return { doc: no, pieces: total };
   };
+  /** the lines of a return, made again from its orders and their marks */
+  const returnPart = (h: OpHdr): OpLine[] => returnLines((h.refs ?? []).map((ref) => returnOrder(h, ref, (r) => S.orders.find((o) => o.ref === r) ?? (S.archivedPickups ?? []).flatMap((a) => a.orders).find((o) => o.ref === r)) ?? fail(`الأوردر ${ref} مش موجود`)).map((o) => ({ ref: o.ref, lines: o.lines })), h.marks, h.extras);
   /** a return recorded the way it was before 26-12-2026 (one line, no marks): the pieces it held, each marked where it went */
   const oldMarketReturn = (d: Doc, moves: Move[]): OpHdr => {
     const ref = String(d.hdr.line ?? ''); const marks: Record<string, { d?: number; x?: number }> = {}; const lines: string[] = [];
@@ -496,6 +498,10 @@ export function createMemoryRepo(backend?: Backend): Repo {
       S.docs.push({ no, type: 'MOV', date: cairoToday(), by: actor(), status: 'done', hdr: { from, to, reason }, lines }); save(); return { doc: no, pieces: pcs };
     },
     async postOp({ type, date, hdr, lines, photo, sheets }) {
+      if (type === 'RTN') {   // orders of the shop and of Amazon / noon together: a document for each kind, both or neither (one action is saved whole)
+        const parts = splitReturn(hdr); hdr = parts[0];
+        if (parts.length > 1) { const done: { doc: string; pieces: number }[] = []; for (const h of parts) done.push(await api.postOp({ type, date, hdr: h, lines: returnPart(h), photo, sheets })); return { doc: done.map((x) => x.doc).join(' + '), pieces: done.reduce((a, x) => a + x.pieces, 0) }; }
+      }
       unlocked(date);
       const today = cairoToday(); const skuMap = new Map(allSkus().map((k) => [k.id, k]));
       const h = { ...hdr, hasPhoto: !!photo };
@@ -639,6 +645,8 @@ export function createMemoryRepo(backend?: Backend): Repo {
      * approver gets a complete return. Sent again after a rejection, it waits again.
      */
     async submitReturn({ id, date, hdr, lines, sheets, note }) {
+      const parts = splitReturn(hdr); hdr = parts[0];   // both kinds together: two requests, saved whole; the shop's keeps the draft
+      if (parts.length > 1) { const key = id ?? `D${Date.now().toString(36)}`; for (const h of parts) await api.submitReturn({ id: h.mk ? `${key}m` : key, date, hdr: h, lines: returnPart(h), sheets, note }); return key; }
       unlocked(date);
       const skuMap = new Map(allSkus().map((k) => [k.id, k]));
       for (const ref of hdr.mk ? [] : hdr.refs ?? []) {

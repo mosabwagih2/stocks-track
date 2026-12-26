@@ -621,7 +621,7 @@ export function marketDrafts(drafts: { id: string; type: string; hdr: Record<str
   for (const x of drafts) {
     if (x.type !== 'RTN' || !x.hdr.mk) continue;
     const r = x.hdr.review as { state: 'pending' | 'rejected'; by: string; notes: { kind: string; text: string }[] } | undefined;
-    for (const ref of (x.hdr.refs as string[] | undefined) ?? []) out.set(ref, { id: x.id, state: r?.state ?? 'draft', by: r?.by ?? '', why: r?.state === 'rejected' ? [...r.notes].reverse().find((n) => n.kind === 'reject')?.text ?? '' : '' });
+    for (const ref of ((x.hdr.refs as string[] | undefined) ?? []).filter((y) => Object.hasOwn(x.hdr.mk as object, y))) out.set(ref, { id: x.id, state: r?.state ?? 'draft', by: r?.by ?? '', why: r?.state === 'rejected' ? [...r.notes].reverse().find((n) => n.kind === 'reject')?.text ?? '' : '' });
   }
   return out;
 }

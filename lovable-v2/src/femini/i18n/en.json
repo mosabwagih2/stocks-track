@@ -4604,5 +4604,18 @@
 "يوم الطلب {0}": "Ordered {0}",
 "سجّل الباقي مرتجع": "Record the rest as returned",
 "وصل؟ سجّله مرتجع": "Arrived? Record as returned",
-"ضيفه للمرتجع": "Add to the return"
+"ضيفه للمرتجع": "Add to the return",
+"فيندور وأمازون ونون، بالبوليصة أو رقم الأوردر: سليم، نضافة، هالك، والناقص مفقود": "Vendoor, Amazon and Noon, by waybill or order number: good, cleaning, damaged, and the missing as lost",
+"{0}: مش لاقيه في فيندور ولا أمازون ولا نون": "{0}: not found in Vendoor, Amazon or Noon",
+"{0}: سجّله في مرتجع جديد. المرتجع المفتوح ده {1} بس": "{0}: record it in a new return. This open return is {1} only",
+"لأمازون ونون": "for Amazon & Noon",
+"لفيندور": "for Vendoor",
+"البوليصة أو رقم الأوردر: فيندور أو أمازون أو نون (تقدر تلصق أكتر من واحد)": "Waybill or order number: Vendoor, Amazon or Noon (you can paste more than one)",
+"امسح أو اكتب البوليصة أو رقم الأوردر": "Scan or type the waybill or order number",
+"أمازون ونون: متوقع يرجع {0}. ولو الأوردر وصل والشيت لسه ما سجّلوش، اكتب رقمه برضه وارفع صورته.": "Amazon & Noon: {0} expected back. If an order arrived and the sheet has not recorded it yet, type its number anyway and upload its photo.",
+"أوردر · {0} قطعة:": "orders · {0} {0#pc|pcs}:",
+"مفيش أوردر أو منتج بالاسم ده في المرتجع.": "No order or product with this name in the return.",
+"اتبعت لمدير المخزن يوافق: مرتجع لفيندور ومرتجع لأمازون ونون": "Sent to the warehouse manager to approve: one return for Vendoor and one for Amazon & Noon",
+"المرتجعات بالبوليصة أو رقم الأوردر": "Returns by waybill or order number",
+"هيتسجلوا مستندين: واحد لأوردرات فيندور وواحد لأمازون ونون.": "Two documents will be recorded: one for the Vendoor orders and one for Amazon & Noon."
 }

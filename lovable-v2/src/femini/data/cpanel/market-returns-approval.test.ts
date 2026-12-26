@@ -11,7 +11,7 @@ import { addDays, cairoToday } from '@/femini/domain/dates';
 import { didItComeBack, earlyReturn, expand, expectedReturns, marketDrafts, marketDayFlow, marketDemand, marketShippers, marketWindow, notInSheetYet, postsByCode, recordedPieces } from '@/femini/domain/market';
 import { plannerHistory } from '@/femini/domain/planner';
 import type { Snapshot } from '@/femini/domain/types';
-import type { OpHdr, OpLine } from '@/femini/domain/ops';
+import { returnKind, splitReturn, type OpHdr, type OpLine } from '@/femini/domain/ops';
 import type { Repo } from '../repo';
 import { waitingItems } from '@/femini/domain/waiting';
 import { lostOrders } from '@/femini/domain/lost';
@@ -193,5 +193,39 @@ describe('an Amazon / noon return is a customer return', () => {
     const m = as(w.srv.bootNow(), ADMIN); await m.r.reviewReturn({ id, ok: true }); s = await m.r.snapshot(); expect(say('out')).toMatchObject({ state: 'back', open: [] }); expect(say('back')?.state).toBe('back');
     // two lines, one of them back
     const other = { ...s.mkposts[0], id: 'AMAZON|2', item: '2', ret: null }; s = { ...s, mkposts: [...s.mkposts, other] }; expect(say('out')).toMatchObject({ state: 'part', open: ['AMAZON|2'] });
+  });
+
+  // one form for the three channels: a shop order and an Amazon order written together
+  const both = async () => {
+    const a = await shipped();
+    await a.r.importPickup({ label: 'ب', date: T, channel: 'VENDOOR', source: 'x', orders: [{ ref: 'A1', waybill: 'w1', type: 'new', gov: '', total: 0, lines: [sku], unmapped: [] }] } as never); await a.r.shipOrders({ refs: ['A1'], employee: ADMIN.name, source: 'scan' });
+    const h = early(7, { [ID]: { [sku]: { d: 1 } }, A1: { [sku]: { x: 1 } } }); h.hdr = { ...h.hdr, refs: ['A1', ID], tickets: { A1: 'T-1', [ID]: 'T-2' } }; return { a, h };
+  };
+  it('a shop order and an Amazon one in one return: a document each, with its own orders, marks and tickets, and the stock once', async () => {
+    const { a, h } = await both(); expect((await at(a.r)).q).toEqual([17, 0, 0, 0]); const res = await a.r.postOp({ type: 'RTN', ...h });
+    expect(res).toMatchObject({ doc: 'RTN-0001 + MKR-0001', pieces: 3 }); const { s, q } = await at(a.r); expect(q).toEqual([18, 1, 1, 0]);
+    const doc = (no: string) => s.docs.find((x) => x.no === no)!.hdr as OpHdr;
+    expect(doc('RTN-0001')).toMatchObject({ refs: ['A1'], marks: { A1: { [sku]: { x: 1 } } }, tickets: { A1: 'T-1' } }); expect(doc('RTN-0001').mk).toBeUndefined(); expect(Object.keys(doc('RTN-0001').marks!)).toEqual(['A1']);
+    expect(Object.keys(doc('MKR-0001').mk!)).toEqual([ID]); expect(doc('MKR-0001')).toMatchObject({ refs: [ID], tickets: { [ID]: 'T-2' } }); expect(Object.keys(doc('MKR-0001').marks!)).toEqual([ID]);
+    expect(s.orders.find((o) => o.ref === 'A1')?.returned?.doc).toBe('RTN-0001'); expect(s.mkposts[0].ret?.doc).toBe('MKR-0001');
+    await expect(a.r.postOp({ type: 'RTN', ...h })).rejects.toThrow(/قبل كده/);
+  });
+
+  it('sent by the warehouse it is two requests, answered apart; when one of them is refused neither is recorded', async () => {
+    const { a, h } = await both(); const w = as(a.srv.bootNow(), WORKER);
+    const bare = structuredClone(h); delete bare.hdr.mk![ID].photo; await expect(w.r.submitReturn({ ...bare, note: '' })).rejects.toThrow(/صورته/); expect((await w.r.snapshot()).drafts ?? []).toEqual([]);
+    const id = await w.r.submitReturn({ ...h, note: '' }); let s = await w.r.snapshot();
+    expect(waitingItems(s.drafts ?? [], s.mkposts, { approvesReturns: true, swaps: false, side: 'mgr', name: 'Mosab' }).todo.map((x) => [x.title, x.size])).toEqual([['مرتجع عملاء', '1 أوردر'], ['مرتجع أمازون ونون', '1 أوردر']]);
+    const m = as(w.srv.bootNow(), ADMIN); expect(await m.r.reviewReturn({ id, ok: true })).toMatchObject({ doc: 'RTN-0001', pieces: 1 }); s = await m.r.snapshot(); expect(s.mkposts[0].ret ?? null).toBeNull();
+    expect(await m.r.reviewReturn({ id: `${id}m`, ok: true })).toMatchObject({ doc: 'MKR-0001', pieces: 2 }); expect((await at(m.r)).q).toEqual([18, 1, 1, 0]); expect((await m.r.snapshot()).drafts ?? []).toEqual([]);
+    // confirmed at once: an Amazon line already back stops the shop's order too
+    const c = await both(); await c.a.r.postOp({ type: 'RTN', ...early(7) }); await expect(c.a.r.postOp({ type: 'RTN', ...c.h })).rejects.toThrow(/قبل كده/);
+    s = await c.a.r.snapshot(); expect(s.docs.filter((x) => x.type === 'RTN')).toEqual([]); expect(s.orders.find((o) => o.ref === 'A1')?.returned ?? null).toBeNull();
+  });
+
+  it('kept as a draft with both, it is one draft; only its Amazon line shows as being in a return', async () => {
+    const { a, h } = await both(); await a.r.saveDraft({ type: 'RTN', date: T, hdr: h.hdr as never, lines: [] }); const s = await a.r.snapshot();
+    expect(s.drafts).toHaveLength(1); expect([...marketDrafts(s.drafts ?? []).keys()]).toEqual([ID]);
+    expect(splitReturn({ refs: ['A1'], mk: {} })).toEqual([{ refs: ['A1'] }]); expect(returnKind(h.hdr)).toBe('both');
   });
 });
