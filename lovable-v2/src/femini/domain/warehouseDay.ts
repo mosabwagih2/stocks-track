@@ -2,6 +2,7 @@ import type { Order, Snapshot } from './types';
 import { cairoDay, dayDiff } from './dates';
 import type { Settlement } from './settle';
 import { costOf } from './shop';
+import { keptOf, returnMarksOf } from './ops';
 
 /**
  * «تقفيل يوم المخزن»: every order counted on the day it LEFT the warehouse (the scan day), whatever day its money
@@ -11,6 +12,8 @@ import { costOf } from './shop';
  *  - collected: it has a collect row (delivered and paid). Money: only التوريد (Fémini's share, «supply»).
  *  - returned: a return / partial row and no collect row, or a customer-return document (RTN) in the warehouse.
  *  - pending: neither yet.
+ * A partial delivery (the customer kept some pieces, `p` in the return's marks) is still one order in its state, but its pieces
+ * are split: what came back is «returned», what the customer kept is «collected». The money is not split: it stays with the order.
  *
  * A day CLOSES when none of its orders is pending; it closed on the last day anything on it was collected or came back
  * (`closedOn`). A day still open after LATE_WARN days is late, after LATE_CRIT days very late (`lateLevel`).
@@ -20,7 +23,7 @@ export const LATE_CRIT = 10;
 /** 0 fine, 1 late (7+ days open), 2 very late (10+) */
 export const lateLevel = (age: number): 0 | 1 | 2 => (age >= LATE_CRIT ? 2 : age >= LATE_WARN ? 1 : 0);
 export type WhState = 'collected' | 'returned' | 'pending';
-export interface WhOrder { ref: string; /** the day it left the warehouse */ day: string; waybill: string; pieces: number; /** money: the order's total on the pickup sheet; while pending, its pieces × سعر التوريد */ value: number; state: WhState; /** التوريد */ due: number; stl: string[]; on: string; /** the day it closed (collected / came back), '' while pending */ closedOn: string }
+export interface WhOrder { ref: string; /** the day it left the warehouse */ day: string; waybill: string; pieces: number; /** a partial delivery: how many of the pieces came back (the rest stayed with the customer) */ cameBack?: number; /** money: the order's total on the pickup sheet; while pending, its pieces × سعر التوريد */ value: number; state: WhState; /** التوريد */ due: number; stl: string[]; on: string; /** the day it closed (collected / came back), '' while pending */ closedOn: string }
 export interface WhDay {
   day: string; orders: number; pieces: number;
   collected: number; returned: number; pending: number;
@@ -51,10 +54,11 @@ function orderMoney(settles: Settlement[]) {
   return by;
 }
 
-export function warehouseDays(s: Pick<Snapshot, 'orders' | 'settles'> & Partial<Pick<Snapshot, 'skus' | 'archivedSkus' | 'costs'>>, from: string, to: string): WhDay[] {
+export function warehouseDays(s: Pick<Snapshot, 'orders' | 'settles'> & Partial<Pick<Snapshot, 'skus' | 'archivedSkus' | 'costs' | 'docs'>>, from: string, to: string): WhDay[] {
   const money = orderMoney(s.settles ?? []);
   // pieces still out are worth their سعر التوريد (not the order's selling total)
   const price = s.skus ? costOf({ skus: s.skus, archivedSkus: s.archivedSkus ?? [], costs: s.costs ?? {} }) : () => 0;
+  const marks = returnMarksOf(s.docs ?? []);
   const days = new Map<string, WhDay>();
   for (const o of s.orders as Order[]) {
     if (!o.shippedAt || (o.status !== 'shipped' && !o.returned)) continue;   // left the warehouse (a later cancel keeps it out)
@@ -64,9 +68,12 @@ export function warehouseDays(s: Pick<Snapshot, 'orders' | 'settles'> & Partial<
     const state: WhState = m?.collect ? 'collected' : m?.ret || o.returned ? 'returned' : 'pending';
     const closedOn = state === 'collected' ? m!.on : state === 'returned' ? (m?.retOn || (o.returned?.at ? cairoDay(o.returned.at) : '')) : '';
     const w: WhOrder = { ref: o.ref, day, closedOn, waybill: o.waybill, pieces: o.lines.length, value: state === 'pending' ? o.lines.reduce((a, sku) => a + price(sku), 0) : Number(o.total) || 0, state, due: m?.due ?? 0, stl: m ? [...m.stl] : [], on: m?.on ?? '' };
+    const kept = o.returned ? Object.values(keptOf(o.lines, marks.get(o.ref))).reduce((a, n) => a + n, 0) : 0;
+    if (kept) w.cameBack = w.pieces - kept;
     const d = days.get(day) ?? { day, orders: 0, pieces: 0, collected: 0, returned: 0, pending: 0, collectedPieces: 0, returnedPieces: 0, pendingPieces: 0, value: 0, collectedValue: 0, returnedValue: 0, pendingValue: 0, closedOn: '', due: 0, paidOn: [], list: [] };
     d.orders++; d.pieces += w.pieces; d.value += w.value; d[state]++;
-    if (state === 'pending') { d.pendingPieces += w.pieces; d.pendingValue += w.value; } else if (state === 'returned') { d.returnedPieces += w.pieces; d.returnedValue += w.value; } else { d.collectedPieces += w.pieces; d.collectedValue += w.value; }
+    d[`${state}Value`] += w.value;
+    if (kept) { d.collectedPieces += kept; d.returnedPieces += w.cameBack!; } else d[`${state}Pieces`] += w.pieces;
     d.due += w.due; d.list.push(w);
     days.set(day, d);
   }

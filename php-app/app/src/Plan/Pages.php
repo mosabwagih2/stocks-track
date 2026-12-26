@@ -1356,6 +1356,7 @@ final class Pages
             }
         }
         $days = [];
+        $marks = $this->s->returnMarks();
         foreach ($this->s->orders as $o) {
             $day = $o['shippedDay'];
             if ($day === null || $o['status'] === 'cancelled' || ($o['status'] !== 'shipped' && !$o['returned']) || $day < $from || $day > $to) {
@@ -1366,10 +1367,18 @@ final class Pages
             $on = $st === 'collected' ? $m['on'] : ($st === 'returned' ? (($m['retOn'] ?? '') ?: ($o['returned']['day'] ?? '')) : '');
             $w = ['order' => $o['ref'], 'waybill' => $o['waybill'], 'pieces' => count($o['lines']), 'state' => $st, 'value' => $st === 'pending' ? array_sum(array_map(fn($x) => $this->s->cost($this->model($x)), $o['lines'])) : $o['total'], 'supplyMoney' => $m['due'] ?? 0, 'closedOn' => $on];
             $days[$day] ??= ['day' => $day, 'orders' => 0, 'pieces' => 0, 'collected' => 0, 'returned' => 0, 'pending' => 0, 'collectedPieces' => 0, 'returnedPieces' => 0, 'pendingPieces' => 0, 'collectedValue' => 0, 'returnedValue' => 0, 'pendingValue' => 0, 'supplyMoney' => 0, 'list' => []];
+            $kept = $o['returned'] ? array_sum(State::kept($o['lines'], $marks[$o['ref']] ?? [])) : 0;
             $days[$day]['orders']++;
             $days[$day]['pieces'] += $w['pieces'];
             $days[$day][$st]++;
-            $days[$day][$st . 'Pieces'] += $w['pieces'];
+            // a partial delivery: what came back is returned, what the customer kept is collected
+            if ($kept) {
+                $w['cameBack'] = $w['pieces'] - $kept;
+                $days[$day]['collectedPieces'] += $kept;
+                $days[$day]['returnedPieces'] += $w['cameBack'];
+            } else {
+                $days[$day][$st . 'Pieces'] += $w['pieces'];
+            }
             $days[$day][$st . 'Value'] += $w['value'];
             $days[$day]['supplyMoney'] += $w['supplyMoney'];
             $days[$day]['list'][] = $w;
@@ -1389,7 +1398,7 @@ final class Pages
             $d = $this->warehouseDays($from, $to);
             $sum = static fn(string $k) => array_sum(array_column($d, $k));
             return ['from' => $from, 'to' => $to, 'totals' => array_combine($k = ['orders', 'pieces', 'collected', 'returned', 'pending', 'collectedPieces', 'returnedPieces', 'pendingPieces', 'pendingValue', 'supplyMoney'], array_map($sum, $k)), 'openDays' => count(array_filter($d, static fn($x) => $x['pending'] > 0)),
-                'days' => self::list($d, $a, 60, static fn($x) => array_diff_key($x, ['list' => 1])), 'note' => 'كل أوردر على يوم خروجه. supplyMoney هو التوريد المتحصّل، وpendingValue قطع لسه برا بسعر التوريد.'];
+                'days' => self::list($d, $a, 60, static fn($x) => array_diff_key($x, ['list' => 1])), 'note' => 'كل أوردر على يوم خروجه. supplyMoney هو التوريد المتحصّل، وpendingValue قطع لسه برا بسعر التوريد. أوردر التسليم الجزئي قطعه بتتقسم: اللي رجع في returnedPieces واللي العميل أخده في collectedPieces.'];
         }
         if ($section === 'day') {
             $day = $this->day($a, 'day', '');

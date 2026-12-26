@@ -177,6 +177,38 @@ final class State
         ];
     }
 
+    /** domain/ops.ts returnMarksOf: the marks of every order that came back, by its code, from the returns that stand */
+    public function returnMarks(): array
+    {
+        $out = [];
+        foreach ($this->docs as $d) {
+            if (($d['type'] ?? '') === 'RTN' && ($d['status'] ?? '') !== 'reversed' && is_array($d['hdr']['refs'] ?? null)) {
+                foreach ($d['hdr']['refs'] as $ref) {
+                    $out[(string)$ref] ??= (array)($d['hdr']['marks'][$ref] ?? []);
+                }
+            }
+        }
+        return $out;
+    }
+
+    /** domain/ops.ts keptOf: the pieces of an order the customer kept (a partial delivery), per item @return array<string,int> */
+    public static function kept(array $lines, array $marks): array
+    {
+        $out = [];
+        foreach ($marks ? array_count_values($lines) : [] as $sku => $n) {
+            $m = (array)($marks[$sku] ?? []);
+            $of = static fn(string $k): int => max(0, (int)floor((float)($m[$k] ?? 0)));
+            $d = min($n, $of('d'));
+            $x = min($n - $d, $of('x'));
+            $as = (string)($m['as'] ?? '');
+            $l = $as !== '' && $as !== (string)$sku ? 0 : min($n - $d - $x, $of('l'));
+            if (($p = min($n - $d - $x - $l, $of('p'))) > 0) {
+                $out[(string)$sku] = $p;
+            }
+        }
+        return $out;
+    }
+
     public static function isDay(mixed $d): bool
     {
         return is_string($d) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) === 1;
