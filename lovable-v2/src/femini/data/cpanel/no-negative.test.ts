@@ -71,7 +71,7 @@ describe('Amazon / noon: a line the shelf does not hold waits open for the emplo
     expect(s.mkposts.find((p) => p.item === '1')).toMatchObject({ doc: '', wait: { at: expect.any(String) } });
     // the order is not expected back: it never left the stock; and no return can be taken on it
     expect(expectedReturns([{ ch: 'AMAZON', order: 'O1', item: '1', sku: 'FC-X-L', qty: 1, state: 'back', status: 'RTO', date: T } as never], [], new Map(s.mkposts.map((p) => [p.id, p])))).toEqual([]);
-    await expect(a.r.receiveMarketReturn({ id: 'AMAZON|1', pieces: [{ sku: skus[2], qty: 1, to: 'READY' }], note: '' })).rejects.toThrow(/مستني/);
+    await expect(a.r.postOp({ type: 'RTN', date: T, hdr: { refs: ['AMAZON|1'], counted: true, mk: { 'AMAZON|1': { ch: 'AMAZON', order: 'O1', code: 'FC-X-L', lines: [skus[2]] } } }, lines: [] })).rejects.toThrow(/مستني/);
     await expect(a.r.confirmMarketWaiting({ id: 'AMAZON|1' })).rejects.toThrow('الرصيد لا يسمح');
     // the pieces arrive (a count here): the line still waits, the sheet does not post it again
     await a.r.postOp({ type: 'CNT', date: T, hdr: { state: 'READY', cnt: { [skus[2]]: 30 }, snap: { [skus[2]]: 20 }, reveal: true }, lines: [] });

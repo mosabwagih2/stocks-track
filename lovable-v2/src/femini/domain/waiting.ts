@@ -17,7 +17,7 @@ export function waitingItems(drafts: OpDraft[], posts: MkPost[], who: { approves
     const back = r.state === 'rejected';
     if (x.type === 'RTN') {
       const n = ((x.hdr.refs as string[] | undefined) ?? []).length;
-      const it: Waiting = { key: x.id, kind: 'RTN', title: 'مرتجع عملاء', by: r.by, at: r.at, size: `${n} أوردر`, link: `/operations?op=RTN&draft=${encodeURIComponent(x.id)}`, back };
+      const it: Waiting = { key: x.id, kind: 'RTN', title: x.hdr.mk ? 'مرتجع أمازون ونون' : 'مرتجع عملاء', by: r.by, at: r.at, size: `${n} أوردر`, link: `/operations?op=RTN&draft=${encodeURIComponent(x.id)}`, back };
       if (!back && who.approvesReturns) todo.push(it); else if (r.by === who.name) mine.push(it);
     } else if (x.type === 'SWP' && who.swaps && r.side) {
       const n = (x.lines as { q?: number }[]).reduce((a, l) => a + (Number(l.q) || 0), 0);
@@ -31,8 +31,8 @@ export function waitingItems(drafts: OpDraft[], posts: MkPost[], who: { approves
     const it: Waiting = { key: x.id, kind: 'FDF', title: 'اعتراض على توريد المصنع', by: f.by, at: f.at, size: `${deliveryDiff(x.recv.lines, f.lines).length} صنف`, link: '/deliveries', back };
     if (!back && who.sendsDeliveries && f.by !== who.name) todo.push(it); else if (who.receives && f.by === who.name) mine.push(it);
   }
-  for (const p of posts) {
-    if (p.ret || p.count?.state !== 'pending') continue;
+  for (const p of posts) {   // counted one by one, the way it was before 26-12-2026: answered as they were sent
+    if (p.ret || p.count?.state !== 'pending' || p.count.draft) continue;
     const n = p.count.pieces.reduce((a, x) => a + x.qty, 0);
     const it: Waiting = { key: p.id, kind: 'MKR', title: `مرتجع ${MK_NAME[p.ch]} ${p.order}`, by: p.count.by, at: p.count.at, size: `${n} قطعة`, link: '/market' };
     if (who.approvesReturns) todo.push(it); else if (p.count.by === who.name) mine.push(it);

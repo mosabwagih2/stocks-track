@@ -7,10 +7,10 @@ import { consumption } from '@/femini/domain/supplies';
 import { findByCode, skuLabel } from '@/femini/domain/orders';
 import { itemMapper } from '@/femini/domain/pickup';
 import { LOC_AR, skuPrefix } from '@/femini/domain/constants';
-import { buildOp, keptWhole, KEPT_WHOLE, returnLines, type OpHdr, type OpLine, type ReturnExtras, type ReturnMarks } from '@/femini/domain/ops';
+import { buildOp, keptWhole, KEPT_WHOLE, mkOrder, returnCode, returnLines, returnOrder, type OpHdr, type OpLine, type ReturnExtras, type ReturnMarks } from '@/femini/domain/ops';
 import { buildHoldOut, buildHoldSettle, HOLD_REASON_AR, outstanding, type Hold } from '@/femini/domain/holds';
 import { rowKey, supplyOnly, type Settlement } from '@/femini/domain/settle';
-import { MK_NAME, recipeId, stockFrom, sumPieces, type Channel, type MkPost, type PieceQty, type Recipe } from '@/femini/domain/market';
+import { marketDrafts, MK_NAME, recipeId, stockFrom, sumPieces, type Channel, type MkPost, type PieceQty, type Recipe, withDraftCounts } from '@/femini/domain/market';
 import { addDays, cairoDay, cairoToday } from '@/femini/domain/dates';
 import { clearPhotos, getPhoto, putPhoto, shrinkImage } from './photos';
 import { blobToDataUrl, squareImage } from './image';
@@ -153,6 +153,12 @@ export function createMemoryRepo(backend?: Backend): Repo {
     p.ret = { how: 'received', doc: no, at, by: actor(), pieces: rows, note }; delete p.count;
     save(); return { doc: no, pieces: total };
   };
+  /** a return recorded the way it was before 26-12-2026 (one line, no marks): the pieces it held, each marked where it went */
+  const oldMarketReturn = (d: Doc, moves: Move[]): OpHdr => {
+    const ref = String(d.hdr.line ?? ''); const marks: Record<string, { d?: number; x?: number }> = {}; const lines: string[] = [];
+    for (const m of moves) { for (let i = 0; i < m.qty; i++) lines.push(m.sku); const k = m.to === 'DIRTY' ? 'd' : m.to === 'SCRAP' ? 'x' : null; if (k) (marks[m.sku] ??= {})[k] = (marks[m.sku]?.[k] ?? 0) + m.qty; }
+    return { refs: [ref], mk: { [ref]: { ch: d.hdr.ch as MkPost['ch'], order: String(d.hdr.order ?? ''), code: String(d.hdr.code ?? ''), lines } }, marks: { [ref]: marks } };
+  };
   const supPush = (item: string, q: number, kind: SupplyEntry['kind'], why: string, doc: string | null = null, date = cairoToday()): SupplyEntry => {
     const e: SupplyEntry = { id: S.sid++, date, item, qty: q, kind, why, doc, by: actor(), reversed: false }; S.log.push(e); return e;
   };
@@ -164,11 +170,21 @@ export function createMemoryRepo(backend?: Backend): Repo {
     return Object.entries(t).map(([sku, qty]) => ({ sku, qty }));
   };
   /** an order whose every piece stayed with the customer is a delivered order: it cannot be in a return */
-  const notKeptWhole = (h: { refs?: string[]; marks?: ReturnMarks; extras?: ReturnExtras }) => {
+  const notKeptWhole = (h: OpHdr) => {
     if (!Object.values(h.marks ?? {}).some((m) => Object.values(m ?? {}).some((x) => (x.p ?? 0) > 0))) return;
     const known = new Map([...(S.archivedPickups ?? []).flatMap((a) => a.orders), ...S.orders].map((o) => [o.ref, o]));
-    const all = (h.refs ?? []).filter((r) => { const o = known.get(r); return !!o && keptWhole(o.lines, h.marks?.[r], h.extras?.[r]); });
-    if (all.length) fail(KEPT_WHOLE(all));
+    const all = (h.refs ?? []).filter((r) => { const o = returnOrder(h, r, (x) => known.get(x)); return !!o && keptWhole(o.lines, h.marks?.[r], h.extras?.[r]); });
+    if (all.length) fail(KEPT_WHOLE(all.map((r) => returnCode(h, r))));
+  };
+  /** the Amazon / noon lines of a return: each one left, is not back yet, and is what the return says it is. Its lines are made again from the marks. */
+  const marketLines = (h: OpHdr): OpLine[] => {
+    const skus = new Set(allSkus().map((k) => k.id));
+    const orders = (h.refs ?? []).map((ref) => {
+      const p = openMarketReturn(ref); const l = h.mk?.[ref]; if (!l || l.order !== p.order || !l.lines.length) return fail(`المرتجع ${p.order} ناقص بياناته. افتحه تاني من صفحة أمازون ونون.`);
+      const bad = [...l.lines, ...(h.extras?.[ref] ?? []).map((e) => e.sku), ...Object.values(h.marks?.[ref] ?? {}).map((m) => m.as ?? '')].find((s) => s && !skus.has(s)); if (bad) fail(`الصنف ${bad} مش في الكتالوج`);
+      return { ref, lines: l.lines };
+    });
+    return returnLines(orders, h.marks, h.extras);
   };
   const agg = (lines: string[]) => { const a: Record<string, number> = {}; for (const s of lines) a[s] = (a[s] ?? 0) + 1; return a; };
   const shownOf = (m: string): string => (S.cat.ren && Object.hasOwn(S.cat.ren, m) ? S.cat.ren[m] : m);
@@ -258,7 +274,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       // copies, so React Query's structural sharing can see in-place edits of the demo state
       const c = structuredClone({ drafts: S.drafts ?? [], shops: S.shops ?? [], pickups: S.pickups, orders: S.orders, supplies: S.supplies, supplyLog: S.log, docs: S.docs, moves: S.moves.slice().reverse() });
       for (const s of c.supplies) if (s.rule.kind === 'pieces' && s.rule.model) s.rule.model = shownOf(s.rule.model);
-      const snap: Snapshot = { today: cairoToday(), hex: { ...(S.cat.hex ?? {}) }, models, archivedModels, skus, archivedSkus, archivedSkuBy, balances: bal(), ...c, colors, sizes, files: structuredClone(S.files ?? []), archivedPickups: structuredClone(S.archivedPickups ?? []), archivedDrafts: structuredClone(S.archivedDrafts ?? []), holds: structuredClone(S.holds ?? []), settles: (S.settles ?? []).map((x) => supplyOnly(structuredClone(x))), recipes: structuredClone(S.recipes ?? []), mkposts: structuredClone(S.mkposts ?? []), mfg: structuredClone(S.mfg ?? []), deliveries: structuredClone((S.fdel ?? []).filter((x) => x.status !== 'draft')), deliveryDrafts: structuredClone((S.fdel ?? []).filter((x) => x.status === 'draft')).sort((a, b) => b.at.localeCompare(a.at)), plan: { cover: S.plan?.cover ?? COVER_DEFAULT, target: S.plan?.target ?? TARGET_DEFAULT, lv: { ...(S.levels ?? LEVELS_DEFAULT) } }, closes: structuredClone(S.closes ?? []), autoClose: S.autoClose ?? true, lastBackup: S.lastBackup ?? null, costs: Object.fromEntries(Object.entries(structuredClone(S.costs??{})).map(([m, v]) => [shownOf(m), v])), fac: facOf(structuredClone(S.fac ?? emptyFac())), ...(backend ? { lock: S.lock ?? '' } : {}) };
+      const snap: Snapshot = { today: cairoToday(), hex: { ...(S.cat.hex ?? {}) }, models, archivedModels, skus, archivedSkus, archivedSkuBy, balances: bal(), ...c, colors, sizes, files: structuredClone(S.files ?? []), archivedPickups: structuredClone(S.archivedPickups ?? []), archivedDrafts: structuredClone(S.archivedDrafts ?? []), holds: structuredClone(S.holds ?? []), settles: (S.settles ?? []).map((x) => supplyOnly(structuredClone(x))), recipes: structuredClone(S.recipes ?? []), mkposts: withDraftCounts(structuredClone(S.mkposts ?? []), S.drafts ?? []), mfg: structuredClone(S.mfg ?? []), deliveries: structuredClone((S.fdel ?? []).filter((x) => x.status !== 'draft')), deliveryDrafts: structuredClone((S.fdel ?? []).filter((x) => x.status === 'draft')).sort((a, b) => b.at.localeCompare(a.at)), plan: { cover: S.plan?.cover ?? COVER_DEFAULT, target: S.plan?.target ?? TARGET_DEFAULT, lv: { ...(S.levels ?? LEVELS_DEFAULT) } }, closes: structuredClone(S.closes ?? []), autoClose: S.autoClose ?? true, lastBackup: S.lastBackup ?? null, costs: Object.fromEntries(Object.entries(structuredClone(S.costs??{})).map(([m, v]) => [shownOf(m), v])), fac: facOf(structuredClone(S.fac ?? emptyFac())), ...(backend ? { lock: S.lock ?? '' } : {}) };
       cached = { stamp: at, today: snap.today, snap }; return snap;
     },
     async importPickup(i) {
@@ -483,8 +499,10 @@ export function createMemoryRepo(backend?: Backend): Repo {
       unlocked(date);
       const today = cairoToday(); const skuMap = new Map(allSkus().map((k) => [k.id, k]));
       const h = { ...hdr, hasPhoto: !!photo };
+      const mk = type === 'RTN' && !!h.mk;   // Amazon / noon: the same return, on their lines; its document is an MKR
+      if (mk) lines = marketLines(h);
       if (type === 'RTN') {
-        for (const ref of h.refs ?? []) {
+        for (const ref of mk ? [] : h.refs ?? []) {
           const o = S.orders.find((x) => x.ref === ref);
           if (!o) {
             // an order of an archived pickup: a reference only (its pieces, nothing else changes). It can come back once: the return documents are the record
@@ -499,15 +517,23 @@ export function createMemoryRepo(backend?: Backend): Repo {
       }
       const r = buildOp(type, h, lines, bal(), date, today, (s) => skuLabel(skuMap, s));
       if (!r.ok) fail(r.err[0] ?? r.checks.find((c) => !c.ok)?.t ?? 'العملية ناقصة');
-      const no = docNo(type); let attachment: string | null = null;
+      const as = mk ? 'MKR' : type; const no = docNo(as); let attachment: string | null = null;
       if (photo) { attachment = `documents/${no}.jpg`; await keepShrunk(attachment, photo); await original(no, 'photo', photo); }
-      post(r.moves.map((m) => ({ date, sku: m.sku, qty: m.qty, from: m.from, to: m.to, type, doc: no, by: actor(), note: m.note })));
+      post(r.moves.map((m) => ({ date, sku: m.sku, qty: m.qty, from: m.from, to: m.to, type: as, doc: no, by: actor(), note: m.note })));
       const pieces = movesPieces(type, r.moves);
       const { hasPhoto: _p, snap: _s, ...keep } = h as typeof h & { snap?: unknown };
       if (type === 'SHP') { const shop = (h.shop ?? '').trim(); keep.shop = shop; S.shops = S.shops ?? []; if (shop && !S.shops.includes(shop)) S.shops.push(shop); (keep as Record<string, unknown>).delivered = false; (keep as Record<string, unknown>).at = new Date().toISOString(); }
       if (type === 'SRT') { const shop = (h.shop ?? '').trim(); keep.shop = shop; S.shops = S.shops ?? []; if (shop && !S.shops.includes(shop)) S.shops.push(shop); (keep as Record<string, unknown>).at = new Date().toISOString(); }
-      if (type === 'RTN') for (const ref of h.refs ?? []) { const o = S.orders.find((x) => x.ref === ref); if (o) o.returned = { doc: no, at: new Date().toISOString() }; }
-      S.docs.push({ no, type, date, by: actor(), status: 'done', hdr: { ...keep, pieces, moves: r.moves.map((m) => ({ sku: m.sku, qty: m.qty, from: m.from, to: m.to })) }, lines: r.moves.map((m) => ({ sku: m.sku, qty: m.qty })), attachment });
+      if (type === 'RTN' && !mk) for (const ref of h.refs ?? []) { const o = S.orders.find((x) => x.ref === ref); if (o) o.returned = { doc: no, at: new Date().toISOString() }; }
+      if (mk) {
+        const chs = [...new Set((h.refs ?? []).map((r) => h.mk![r].ch))]; if (chs.length === 1) (keep as Record<string, unknown>).ch = chs[0];
+        const at = new Date().toISOString(); const last = (h.reviewNotes ?? []).filter((x) => x.text).at(-1)?.text ?? '';
+        for (const ref of h.refs ?? []) {
+          const p = openMarketReturn(ref); const own = buildOp('RTN', { refs: [ref], counted: true }, returnLines([{ ref, lines: h.mk![ref].lines }], h.marks, h.extras), bal(), date, today, (s) => s);
+          p.ret = { how: 'received', doc: no, at, by: actor(), pieces: own.moves.map((m) => ({ sku: m.sku, qty: m.qty, to: m.to })), note: last }; delete p.count;
+        }
+      }
+      S.docs.push({ no, type: as, date, by: actor(), status: 'done', hdr: { ...keep, pieces, moves: r.moves.map((m) => ({ sku: m.sku, qty: m.qty, from: m.from, to: m.to })) }, lines: r.moves.map((m) => ({ sku: m.sku, qty: m.qty })), attachment });
       for (const f of type === 'RTN' ? sheets ?? [] : []) await original(no, 'sheet', f);
       save(); return { doc: no, pieces };
     },
@@ -518,7 +544,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
      * pieces still where the return put them (a piece already moved on cannot be taken back).
      */
     async reopenReturn(doc) {
-      const d = S.docs.find((x) => x.no === doc); if (!d || d.type !== 'RTN') fail('مستند مرتجع غير معروف');
+      const d = S.docs.find((x) => x.no === doc); if (!d || (d.type !== 'RTN' && d.type !== 'MKR')) fail('مستند مرتجع غير معروف');
       if (d!.status !== 'done') fail('المرتجع ده اتعكس قبل كده');
       unlocked(d!.date);
       const rev = `${doc} (عكس)`; if (S.moves.some((m) => m.doc === rev)) fail('تم عكس العملية مسبقًا');
@@ -531,14 +557,15 @@ export function createMemoryRepo(backend?: Backend): Repo {
         const [sku, loc] = k.split('|'); const have = qty(b, sku, loc as Loc); const floor = Math.min(0, qty(was, sku, loc as Loc));
         if (have - q < floor) fail(`مقدرش أفتح المرتجع: ${skuLabel(new Map(allSkus().map((x) => [x.id, x])), sku)} موجود ${have} بس في ${LOC_AR[loc as Loc] ?? loc} والمطلوب ${q} (القطع اتحركت بعد المرتجع)`);
       }
-      post(orig.map((m) => ({ date: d!.date, sku: m.sku, qty: m.qty, from: m.to, to: m.from, type: 'RTN', doc: rev, by: actor(), note: `عكس ${doc}` })));
+      post(orig.map((m) => ({ date: d!.date, sku: m.sku, qty: m.qty, from: m.to, to: m.from, type: d!.type, doc: rev, by: actor(), note: `عكس ${doc}` })));
       for (const o of S.orders) if (o.returned?.doc === doc) o.returned = null;
       d!.status = 'reversed';
-      const h = d!.hdr as { refs?: string[]; marks?: ReturnMarks; extras?: ReturnExtras; sheets?: string[] };
+      for (const p of S.mkposts ?? []) if (p.ret?.doc === doc) p.ret = null;
+      const h = d!.type === 'MKR' && !d!.hdr.mk ? oldMarketReturn(d!, orig) : (d!.hdr as OpHdr);
       const refs = h.refs ?? []; const known = new Map([...S.orders, ...(S.archivedPickups ?? []).flatMap((a) => a.orders)].map((o) => [o.ref, o]));
-      const lines = returnLines(refs.map((r) => known.get(r)).filter((o): o is Order => !!o), h.marks ?? {}, h.extras ?? {});
+      const lines = returnLines(refs.map((r) => returnOrder(h, r, (x) => known.get(x))).filter((o): o is Order => !!o), h.marks ?? {}, h.extras ?? {});
       S.drafts = S.drafts ?? []; const id = `D${Date.now().toString(36)}`;
-      S.drafts.push({ id, type: 'RTN', date: d!.date, hdr: { refs, marks: h.marks ?? {}, extras: h.extras ?? {}, sheets: h.sheets ?? [], counted: false, editOf: doc } as Record<string, unknown>, lines: lines as unknown as Record<string, unknown>[], updatedAt: new Date().toISOString() });
+      S.drafts.push({ id, type: 'RTN', date: d!.date, hdr: { refs, ...(h.mk ? { mk: h.mk } : {}), marks: h.marks ?? {}, extras: h.extras ?? {}, sheets: h.sheets ?? [], counted: false, editOf: doc } as Record<string, unknown>, lines: lines as unknown as Record<string, unknown>[], updatedAt: new Date().toISOString() });
       save(); return { draft: id };
     },
     async holdOut({ who, note, reason, reasonText, lines, photo }) {
@@ -614,10 +641,17 @@ export function createMemoryRepo(backend?: Backend): Repo {
     async submitReturn({ id, date, hdr, lines, sheets, note }) {
       unlocked(date);
       const skuMap = new Map(allSkus().map((k) => [k.id, k]));
-      for (const ref of hdr.refs ?? []) {
+      for (const ref of hdr.mk ? [] : hdr.refs ?? []) {
         const o = S.orders.find((x) => x.ref === ref);
         if (!o) { if (!(S.archivedPickups ?? []).some((a) => a.orders.some((x) => x.ref === ref))) fail(`الأوردر ${ref} مش موجود`); continue; }
         if (o.status !== 'shipped') fail(`الأوردر ${ref} مش متشحن`); if (o.returned) fail(`الأوردر ${ref} اتسجل له مرتجع قبل كده (${o.returned.doc})`);
+      }
+      if (hdr.mk) {
+        lines = marketLines(hdr); const other = marketDrafts((S.drafts ?? []).filter((y) => y.id !== id));
+        for (const ref of hdr.refs ?? []) {
+          const p = openMarketReturn(ref); const w = other.get(ref);
+          if (p.count?.state === 'pending' || w?.state === 'pending') fail(`المرتجع ${p.order} جرده ${p.count?.by ?? w?.by ?? ''} ومستني موافقة المدير`);
+        }
       }
       notKeptWhole(hdr);
       const r = buildOp('RTN', { ...hdr, hasPhoto: false }, lines, bal(), date, cairoToday(), (s) => skuLabel(skuMap, s));
@@ -630,6 +664,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const from = was?.hdr.sheetsFrom;   // orders split off another return keep pointing at its sheets
       const rec: OpDraft = { id: key, type: 'RTN', date, hdr: { ...(from ? { sheetsFrom: from } : {}), ...(keep as Record<string, unknown>), review }, lines: lines as unknown as Record<string, unknown>[], updatedAt: at };
       const k = S.drafts.findIndex((x) => x.id === key); if (k >= 0) S.drafts[k] = rec; else S.drafts.push(rec);
+      if (hdr.mk) for (const m of S.mkposts ?? []) if (hdr.refs?.includes(m.id)) delete m.count;   // an earlier count that was sent back
       for (const f of sheets ?? []) await original(key, 'sheet', f);   // the returns sheets, kept under the draft until it is confirmed
       save(); return key;
     },
@@ -698,12 +733,13 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const text = (note ?? '').trim(); if (!ok && !text) fail('اكتب سبب الرجوع عشان المخزن يعرف يعدّل إيه.');
       if (pick.length === all.length) return api.reviewReturn({ id, ok, note });
       // the orders' lines are rebuilt from their marks, the same way the return screen builds them
-      const orderOf = (ref: string) => S.orders.find((o) => o.ref === ref) ?? (S.archivedPickups ?? []).flatMap((a) => a.orders).find((o) => o.ref === ref);
+      const mk = (x!.hdr as OpHdr).mk;
+      const orderOf = (ref: string) => returnOrder({ mk }, ref, (r) => S.orders.find((o) => o.ref === r) ?? (S.archivedPickups ?? []).flatMap((a) => a.orders).find((o) => o.ref === r));
       const part = (keep: string[]) => {
         const only = <T,>(m: Record<string, T> | undefined) => Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => keep.includes(k)));
         const marks = only(x!.hdr.marks as ReturnMarks | undefined) as ReturnMarks; const extras = only(x!.hdr.extras as ReturnExtras | undefined) as ReturnExtras;
         const orders = keep.map(orderOf).filter((o): o is NonNullable<typeof o> => !!o).map((o) => ({ ref: o.ref, lines: o.lines }));
-        return { hdr: { ...x!.hdr, refs: keep, marks, extras, tickets: only(x!.hdr.tickets as Record<string, string> | undefined) }, lines: returnLines(orders, marks, extras) as unknown as Record<string, unknown>[] };
+        return { hdr: { ...x!.hdr, refs: keep, ...(mk ? { mk: only(mk) } : {}), marks, extras, tickets: only(x!.hdr.tickets as Record<string, string> | undefined) }, lines: returnLines(orders, marks, extras) as unknown as Record<string, unknown>[] };
       };
       const rest = all.filter((r) => !pick.includes(r));
       const at = new Date().toISOString(); const n = pick.length;
@@ -719,7 +755,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
         S.drafts!.push(back);
       }
       // what stays keeps waiting, with a line saying what happened to the others
-      const few = `${pick.slice(0, 5).join('، ')}${n > 5 ? ` و${n - 5} كمان` : ''}`;
+      const few = `${pick.slice(0, 5).map((r) => returnCode({ mk }, r)).join('، ')}${n > 5 ? ` و${n - 5} كمان` : ''}`;
       const said = ok ? `اتوافق على ${n} أوردر${res ? ` (${res.doc})` : ''}: ${few}` : `رجع ${n} أوردر للمخزن يعدّلهم في مرتجع لوحده: ${few}`;
       x!.hdr = { ...left.hdr, review: { ...review, notes: [...review.notes, { at, by: actor(), kind: 'note', text: said }] } }; x!.lines = left.lines; x!.updatedAt = at;
       save(); return res;
@@ -1004,21 +1040,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       p.doc = no; p.at = new Date().toISOString(); p.waited = p.wait!.at; delete p.wait;
       save(); return { doc: no, pieces: total };
     },
-    async receiveMarketReturn({ id, pieces: got, note }) {
-      // the approver records what came back: it moves the stock now (MKR needs «retok» on the server)
-      const today = cairoToday(); unlocked(today);
-      const p = openMarketReturn(id); const rows = marketReturnRows(got);
-      return postMarketReturn(p, rows, note, today, p.count?.state === 'pending' ? { countedBy: p.count.by, countedAt: p.count.at } : {});
-    },
-    async countMarketReturn({ id, pieces: got, note }) {
-      // the warehouse counted a return that came back: it waits for someone who approves returns; nothing moves yet
-      guard();
-      const p = openMarketReturn(id); const rows = marketReturnRows(got);
-      if (p.count?.state === 'pending') fail(`المرتجع ده جرده ${p.count.by} ومستني موافقة المدير`);
-      const at = new Date().toISOString(); const text = note.trim();
-      p.count = { state: 'pending', by: actor(), at, pieces: rows, note: text, notes: [...(p.count?.notes ?? []), { at, by: actor(), kind: 'send', text }] };
-      save(); return { pieces: rows.reduce((a, x) => a + x.qty, 0) };
-    },
+    /** the answer on a return counted one by one, the way it was before 26-12-2026 (now: submitReturn / reviewReturn, like a customer return) */
     async reviewMarketReturn({ id, ok, note }) {
       const p = openMarketReturn(id); const c = p.count;
       if (c?.state !== 'pending') fail('المرتجع ده مش مستني موافقة');
@@ -1036,6 +1058,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const p = (S.mkposts ?? []).find((x) => x.id === id); if (!p) fail('السطر ده مش متسجل خروجه');
       if (p!.wait) fail('السطر ده لسه مستني (الرصيد لا يسمح) وما اتخصمش؛ أكّد خروجه الأول.');
       if (p!.ret) fail('المرتجع ده اتقفل قبل كده');
+      if (marketDrafts(S.drafts ?? []).get(id)) fail(`المرتجع ${p!.order} متسجل في مرتجع لسه ما اتأكدش؛ خلّصه أو أرشف المسودة الأول.`);
       if (!note.trim()) fail('اكتب السبب');
       p!.ret = { how: 'none', doc: null, at: new Date().toISOString(), by: actor(), pieces: [], note: note.trim() }; delete p!.count;
       save();

@@ -13,7 +13,8 @@ const SECTIONS = { return: 'مرتجع عملاء', delivery: 'توريد الم
 const sectionOf = (t: Json) => { const title = String(t.title ?? ''); const refs = (t.refs ?? []) as string[];
   return title.startsWith('فرق في توريد المحل') ? 'shop' : title.startsWith('فرق في التوريد') ? 'delivery' : refs.some((r) => /^(\d{3}-\d{7}-\d{7}|N[A-Z]{2,5}\d{8,}[A-Z0-9-]*)$/.test(r)) ? 'market' : t.type === 'return' ? 'return' : refs.length ? 'order' : 'other'; };
 const FOLLOW = { courier: 'شركة الشحن', warehouse: 'المخزن', factory: 'المصنع', cs: 'خدمة العملاء', shop: 'المحل', other: 'مكان تاني' };
-const OUTCOMES = { solved: 'اتحلّت', replaced: 'اتبدّلت القطعة', back_stock: 'القطعة رجعت المخزن', compensated: 'اتعوّضنا', lost: 'اتأكد إنها ضاعت', cancelled: 'اتلغت', none: 'من غير إجراء' };
+const OUTCOMES = { solved: 'اتحلّت', replaced: 'اتبدّلت القطعة', back_stock: 'القطعة رجعت المخزن', compensated: 'اتعوّضنا', lost: 'اتأكد إنها ضاعت', cancelled: 'اتلغت', none: 'من غير إجراء', with_customer: 'طلعت مع العميل (تسليم جزئي)' };
+const NEW_TYPES = ['lost', 'wrong', 'damaged', 'shipping', 'other']; const CLOSE_WITH = ['back_stock', 'with_customer', 'compensated', 'lost', 'solved'];
 
 export function createFakeOps(user: U, people: { id: string; name: string }[], seed: Json[] = []) {
   const admin = user.role === 'admin' || user.perms.includes('*');
@@ -36,7 +37,7 @@ export function createFakeOps(user: U, people: { id: string; name: string }[], s
     return { tracked: !settings.people.length || settings.people.includes(user.id), plan: settings.per[user.id] ?? settings.def, bio: false, hasDevice: false, today, open: !!today?.in && !today?.out };
   };
   const ticketsData = () => ({
-    list: tickets.filter((t) => can('tickets') || t.openedBy === user.id || t.owner === user.id).map((t): Json => ({ ...t, section: t.section ?? sectionOf(t) })), types: TYPES, follow: FOLLOW, outcomes: OUTCOMES, sections: SECTIONS,
+    list: tickets.filter((t) => can('tickets') || t.openedBy === user.id || t.owner === user.id).map((t): Json => ({ ...t, section: t.section ?? sectionOf(t) })), types: TYPES, follow: FOLLOW, outcomes: OUTCOMES, sections: SECTIONS, newTypes: NEW_TYPES, closeWith: CLOSE_WITH,
     manager: can('tickets'), canOpen: true, people,
   });
 
@@ -75,7 +76,7 @@ export function createFakeOps(user: U, people: { id: string; name: string }[], s
       if (body.action === 'update') e.text = body.text;
       if (body.action === 'follow') { t.follow = body.follow; e.text = `بقت متابعة مع: ${(FOLLOW as Json)[body.follow]}`; }
       if (body.action === 'owner') { t.owner = body.owner; t.ownerName = name(body.owner); e.text = `بقى بيتابعها: ${t.ownerName}`; }
-      if (body.action === 'close') { if (!(body.outcome in OUTCOMES)) return err(422, 'bad_outcome', 'اختار النتيجة.'); t.status = 'closed'; t.outcome = body.outcome; t.closedAt = now(); e.text = (OUTCOMES as Json)[body.outcome]; }
+      if (body.action === 'close') { if (!(body.outcome in OUTCOMES)) return err(422, 'bad_outcome', 'اختار النتيجة.'); t.status = 'closed'; t.outcome = body.outcome; t.closedAt = now(); e.text = (OUTCOMES as Json)[body.outcome] + (body.note ? ` · ${body.note}` : ''); }
       if (body.action === 'reopen') { if (!body.reason) return err(422, 'reason', 'اكتب سبب إعادة الفتح.'); t.status = 'open'; t.outcome = null; t.closedAt = null; e.text = `اتفتحت تاني: ${body.reason}`; }
       t.timeline.push(e); t.updatedAt = now(); return ok({ ticket: t });
     }

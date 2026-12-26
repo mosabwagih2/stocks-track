@@ -5,7 +5,7 @@ import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-
 import { addMonths, canStepForward, describeRange, monthGrid, presets, sameRange, shiftRange, type Range } from '@/femini/domain/range';
 import { cn } from '@/femini/cn';
 
-const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2026, i, 1)).toLocaleDateString(uiLocale(), { month: 'long', timeZone: 'UTC' }));
+const months = () => Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2026, i, 1)).toLocaleDateString(uiLocale(), { month: 'long', timeZone: 'UTC' }));
 const WEEK = ['س', 'ح', 'ن', 'ث', 'ر', 'خ', 'ج'];   // Saturday first, like the Egyptian work week
 
 /**
@@ -96,7 +96,7 @@ function Panel({ value, today, first, onPick, onAll, all }: { value: Range; toda
           <button type="button" className="grid size-8 place-items-center rounded-lg text-muted hover:bg-lav hover:text-ink" aria-label="الشهر اللي قبله" onClick={() => setMonth(addMonths(month, -1))}><ChevronRight className="size-4" /></button>
           <span className="flex items-center gap-1.5">
             <select aria-label="الشهر" className={sel} value={month.slice(5, 7)} onChange={(e) => setYM(month.slice(0, 4), e.target.value)}>
-              {MONTHS.map((n, i) => { const mm = String(i + 1).padStart(2, '0'); return <option key={mm} value={mm} disabled={`${month.slice(0, 4)}-${mm}` > today.slice(0, 7)}>{n}</option>; })}
+              {months().map((n, i) => { const mm = String(i + 1).padStart(2, '0'); return <option key={mm} value={mm} disabled={`${month.slice(0, 4)}-${mm}` > today.slice(0, 7)}>{n}</option>; })}
             </select>
             <select aria-label="السنة" className={sel} value={month.slice(0, 4)} onChange={(e) => setYM(e.target.value, month.slice(5, 7))}>{years.map((y) => <option key={y} value={y}>{y}</option>)}</select>
           </span>

@@ -135,7 +135,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   if (d) {
     badge['/orders'] = d.blocked.size;
     // returns waiting for approval, and the other side's size-swap requests
-    if (serverEdition) badge['/operations'] = (d.snap.drafts ?? []).filter((x) => { const r = x.hdr.review as { state?: string; side?: string } | undefined; return r?.state === 'pending' && (x.type === 'RTN' ? approvesReturns() : x.type === 'SWP' && canSwap() && !!r.side && r.side !== swapSide()); }).length;
+    if (serverEdition) badge['/operations'] = (d.snap.drafts ?? []).filter((x) => { const r = x.hdr.review as { state?: string; side?: string } | undefined; return r?.state === 'pending' && (x.type === 'RTN' ? approvesReturns() && !x.hdr.mk : x.type === 'SWP' && canSwap() && !!r.side && r.side !== swapSide()); }).length;
     if (serverEdition && approvesReturns()) badge['/market'] = (d.snap.mkposts ?? []).filter((p) => !p.ret && p.count?.state === 'pending').length;   // Amazon / noon returns counted, waiting for approval
     badge['/late'] = d.late.length;
     if (serverEdition) badge['/tickets'] = openTickets;

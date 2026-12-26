@@ -13,11 +13,14 @@ import { cn } from '@/femini/cn';
 
 /** the month figures that can carry a target */
 const TARGETS: { key: 'ordersMonth' | 'shippedMonth' | 'shipRate' | 'cancelPct'; label: string; unit: string; lowerIsBetter?: boolean }[] = [
-  { key: 'ordersMonth', label: 'أوردرات الشهر', unit: say('أوردر', 'orders') },
-  { key: 'shippedMonth', label: 'اتشحن الشهر', unit: say('أوردر', 'orders') },
+  { key: 'ordersMonth', label: 'أوردرات الشهر', unit: 'أوردر' },
+  { key: 'shippedMonth', label: 'اتشحن الشهر', unit: 'أوردر' },
   { key: 'shipRate', label: 'نسبة الشحن من المطلوب', unit: '%' },
   { key: 'cancelPct', label: 'نسبة الإلغاء', unit: '%', lowerIsBetter: true },
 ];
+
+/** the unit as it is shown: asked for while drawing, so it follows the language */
+const unitOf = (t: { unit: string }) => (t.unit === '%' ? '%' : say('أوردر', 'orders'));
 
 function Delta({ cur, prev, lowerIsBetter }: { cur: number; prev: number; lowerIsBetter?: boolean }) {
   const c = change(cur, prev);
@@ -69,7 +72,7 @@ export function OpsSummary() {
                 {target ? (
                   <div className="mt-2">
                     <div className="h-1.5 overflow-hidden rounded-full bg-lav"><i className={cn('block h-full rounded-full', t.lowerIsBetter ? (cur <= target ? 'bg-good' : 'bg-crit') : (progress! >= 100 ? 'bg-good' : 'bg-accent'))} style={{ width: `${t.lowerIsBetter ? 100 : progress}%` }} /></div>
-                    <span className="mt-1 block text-[11px] text-muted">الهدف {target}{t.unit === '%' ? '%' : ` ${t.unit}`}{!t.lowerIsBetter && t.unit !== '%' ? ` · ${progress}%` : ''}</span>
+                    <span className="mt-1 block text-[11px] text-muted">الهدف {target}{t.unit === '%' ? '%' : ` ${unitOf(t)}`}{!t.lowerIsBetter && t.unit !== '%' ? ` · ${progress}%` : ''}</span>
                   </div>
                 ) : null}
               </Kpi>
@@ -93,7 +96,7 @@ function TargetsSheet({ targets, onClose, onSaved }: { targets: Record<string, n
   return (
     <Sheet title="أهداف الشهر" onClose={onClose} footer={<Button variant="primary" onClick={save}><Save className="size-4" /> احفظ</Button>}>
       <div className="grid gap-3">{TARGETS.map((t) => (
-        <Field key={t.key} label={`${t.label} (${t.unit})${t.lowerIsBetter ? ' · الحد الأقصى' : ''}`}>
+        <Field key={t.key} label={`${t.label} (${unitOf(t)})${t.lowerIsBetter ? ' · الحد الأقصى' : ''}`}>
           <input type="number" min={0} value={v[t.key]} onChange={(e) => setV({ ...v, [t.key]: e.target.value })} placeholder="من غير هدف" />
         </Field>))}
         <p className="text-xs text-muted">الهدف للشهر كله. فاضي = من غير هدف.</p>

@@ -48,7 +48,7 @@ describe('Amazon / noon after a fresh start', () => {
     await a.r.postMarketShip({ ch: 'AMAZON', items: [it('1', addDays(T, -1)), it('2', T)] });   // the old one is not taken twice
     s = await a.r.snapshot();
     expect(s.balances[skus[2]]?.READY).toBe(18);
-    await a.r.receiveMarketReturn({ id: 'AMAZON|1', pieces: [{ sku: skus[2], qty: 2, to: 'READY' }], note: '' });   // its return still comes in
+    { const p = (await a.r.snapshot()).mkposts.find((x) => x.id === 'AMAZON|1')!; await a.r.postOp({ type: 'RTN', date: T, hdr: { refs: [p.id], counted: true, mk: { [p.id]: { ch: 'AMAZON', order: p.order, code: p.code, lines: [skus[2], skus[2]] } } }, lines: [] }); }   // its return still comes in
     s = await a.r.snapshot();
     expect(s.balances[skus[2]]?.READY).toBe(20);
   });

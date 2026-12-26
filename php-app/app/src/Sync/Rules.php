@@ -103,9 +103,9 @@ final class Rules
             // back from the shop: sound, to clean, or scrap
             'SRT' => $outsideAndInside('EXT_SHOP', ['READY', 'DIRTY', 'SCRAP']),
             'SCN', 'CXL' => $pair('READY', 'EXT_CH'),
-            // Amazon / noon: out to the channel from the sales sheet, and back by hand (sound, to clean, or scrap)
+            // Amazon / noon: out to the channel from the sales sheet, and back by hand, like a customer return (sound, to clean, scrap, or missing)
             'MKS' => $pair('READY', 'EXT_CH'),
-            'MKR' => $outsideAndInside('EXT_CH', ['READY', 'DIRTY', 'SCRAP']),
+            'MKR' => $outsideAndInside('EXT_CH', ['READY', 'DIRTY', 'SCRAP', 'LOST']),
             'FSD' => $pair('DIRTY', 'FACTORY') || $pair('SCRAP', 'EXT_FACTORY'),
             'FRC' => $pair('FACTORY', 'READY') || $pair('FACTORY', 'SCRAP'),
             // a lost piece: found, settled (paid for), or lost for good

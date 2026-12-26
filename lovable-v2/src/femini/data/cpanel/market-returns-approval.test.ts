@@ -9,6 +9,11 @@ import { createFakeServer, type FakeUser } from './fake-server';
 import type { Boot } from './v3';
 import { addDays, cairoToday } from '@/femini/domain/dates';
 import { expectedReturns } from '@/femini/domain/market';
+import type { OpHdr, OpLine } from '@/femini/domain/ops';
+import type { Repo } from '../repo';
+import { waitingItems } from '@/femini/domain/waiting';
+import { lostOrders } from '@/femini/domain/lost';
+import { refsOf } from '@/femini/domain/docRefs';
 
 const T = cairoToday();
 const ADMIN: FakeUser = { id: 'u1', name: 'Mosab', role: 'admin', perms: [] };
@@ -21,8 +26,7 @@ const boot = (): Boot => ({
 const as = (b: Boot, u: FakeUser) => { const srv = createFakeServer(b, u); setActor(u.name); return { srv, r: createMemoryRepo(createServerBackend(srv.bootNow(), srv.transport)) }; };
 afterEach(() => setActor(null));
 const ID = 'AMAZON|1';
-const back = [{ sku, qty: 2, to: 'READY' }];
-
+const X = seed.skus[1].id;
 /** the admin's page: two pieces left for an Amazon order */
 async function shipped() {
   const a = as(boot(), ADMIN); await a.r.snapshot();
@@ -30,70 +34,83 @@ async function shipped() {
   return a;
 }
 
-describe('Amazon / noon returns wait for the manager', () => {
-  it('the warehouse counts it: nothing moves, it waits with the counter’s name, and stays expected', async () => {
-    const a = await shipped();
-    const w = as(a.srv.bootNow(), WORKER);
-    expect(await w.r.countMarketReturn({ id: ID, pieces: back, note: 'كيس مفتوح' })).toEqual({ pieces: 2 });
-    const s = await w.r.snapshot();
-    expect(s.balances[sku]?.READY).toBe(18);
-    expect(s.mkposts[0].count).toMatchObject({ state: 'pending', by: 'عبدالله', note: 'كيس مفتوح', pieces: back });
-    expect(s.mkposts[0].ret ?? null).toBeNull();
-    const exp = expectedReturns([{ ch: 'AMAZON', order: '402-1', item: '1', sku: 'FC-X-L', qty: 1, state: 'back', status: 'RTO', date: T } as never], [], new Map(s.mkposts.map((p) => [p.id, p])));
-    expect(exp[0].count).toMatchObject({ state: 'pending', by: 'عبدالله' });
-    await expect(w.r.countMarketReturn({ id: ID, pieces: back, note: '' })).rejects.toThrow(/مستني موافقة/);
+type Marks = import('@/femini/domain/ops').ReturnMarks;
+/** the return the form makes: the lines of the order, and what was marked on them */
+const ret = (marks: Marks = {}, ids = [ID], more: Partial<OpHdr> = {}) => {
+  const mk = Object.fromEntries(ids.map((id) => [id, { ch: 'AMAZON' as const, order: `402-${id.split('|')[1]}`, code: 'FC-X-L', lines: [sku, sku] }]));
+  return { date: T, hdr: { refs: ids, counted: true, mk, marks, ...more } as OpHdr, lines: [] as OpLine[] };   // the lines are always made from the marks
+};
+const at = async (r: Repo) => { const s = await r.snapshot(); const b = s.balances[sku] ?? {}; return { s, q: [b.READY ?? 0, b.DIRTY ?? 0, b.SCRAP ?? 0, b.LOST ?? 0] }; };
+
+describe('an Amazon / noon return is a customer return', () => {
+  it('nothing marked is sound (never to clean), and it waits for the manager: nothing moves before', async () => {
+    const a = await shipped(); const w = as(a.srv.bootNow(), WORKER);
+    const id = await w.r.submitReturn({ ...ret(), note: 'كيس مفتوح' });
+    let { s, q } = await at(w.r); expect(q).toEqual([18, 0, 0, 0]);
+    expect((s.drafts ?? []).find((x) => x.id === id)).toMatchObject({ type: 'RTN', hdr: { review: { state: 'pending', by: 'عبدالله', notes: [{ kind: 'send', text: 'كيس مفتوح' }] } }, lines: [{ sku, exp: 2, r: 2, d: 0, x: 0 }] });
+    expect(s.mkposts[0].count).toMatchObject({ state: 'pending', by: 'عبدالله', draft: id }); expect(s.mkposts[0].ret ?? null).toBeNull();
+    expect(waitingItems(s.drafts ?? [], s.mkposts, { approvesReturns: true, swaps: false, side: 'mgr', name: 'Mosab' }).todo.map((x) => [x.kind, x.title, x.size])).toEqual([['RTN', 'مرتجع أمازون ونون', '1 أوردر']]);   // once, not twice
+    await expect(as(w.srv.bootNow(), WORKER).r.submitReturn({ ...ret(), note: '' })).rejects.toThrow(/402-1 جرده عبدالله ومستني/);
+    await expect(as(w.srv.bootNow(), WORKER).r.postOp({ type: 'RTN', ...ret() })).rejects.toThrow();   // the server refuses MKR without «retok»
+    await expect(as(w.srv.bootNow(), ADMIN).r.closeMarketReturn({ id: ID, note: 'x' })).rejects.toThrow(/لسه ما اتأكدش/);
+
+    const m = as(w.srv.bootNow(), ADMIN); const res = await m.r.reviewReturn({ id, ok: true, note: 'تمام' });
+    ({ s, q } = await at(m.r)); expect(q).toEqual([20, 0, 0, 0]);
+    expect(res).toMatchObject({ doc: 'MKR-0001', pieces: 2 });
+    expect(s.docs.find((x) => x.no === 'MKR-0001')).toMatchObject({ type: 'MKR', status: 'done', hdr: { ch: 'AMAZON', sortedBy: 'عبدالله', approvedBy: 'Mosab', refs: [ID] } });
+    expect(s.mkposts[0]).toMatchObject({ ret: { how: 'received', doc: 'MKR-0001', note: 'تمام', pieces: [{ sku, qty: 2, to: 'READY' }] } }); expect(s.mkposts[0].count).toBeUndefined();
+    expect(s.drafts ?? []).toEqual([]); expect(expectedReturns([{ ch: 'AMAZON', order: '402-1', item: '1', sku: 'FC-X-L', qty: 1, state: 'back', status: 'RTO', date: T } as never], [], new Map(s.mkposts.map((p) => [p.id, p])))).toEqual([]);
+    expect(refsOf(s, 'MKR-0001')).toMatchObject([{ code: '402-1', ch: 'AMAZON', items: ['FC-X-L'], marks: { plain: true } }]);
+    await expect(m.r.postOp({ type: 'RTN', ...ret() })).rejects.toThrow(/قبل كده/);
   });
 
-  it('the warehouse cannot move the stock itself (the server refuses MKR without «retok»)', async () => {
-    const a = await shipped();
-    const w = as(a.srv.bootNow(), WORKER);
-    await expect(w.r.receiveMarketReturn({ id: ID, pieces: back, note: '' })).rejects.toThrow();
-    const w2 = as(a.srv.bootNow(), WORKER);
-    await w2.r.countMarketReturn({ id: ID, pieces: back, note: '' });
-    await expect(w2.r.reviewMarketReturn({ id: ID, ok: true })).rejects.toThrow();   // counted, but approving is not theirs
-    const s = await as(w2.srv.bootNow(), ADMIN).r.snapshot();
-    expect(s.balances[sku]?.READY).toBe(18);
-    expect(s.mkposts[0].count?.state).toBe('pending');
+  it('every box of the customer return: to clean, scrap, missing (lost, with its order), kept by the customer, another item, an extra piece', async () => {
+    const run = async (marks: Marks, more: Partial<OpHdr> = {}) => { const a = await shipped(); await a.r.postOp({ type: 'RTN', ...ret(marks, [ID], more) }); return at(a.r); };
+    expect((await run({ [ID]: { [sku]: { d: 1, x: 1 } } })).q).toEqual([18, 1, 1, 0]);
+    const lost = await run({ [ID]: { [sku]: { l: 1 } } }); expect(lost.q).toEqual([19, 0, 0, 1]);
+    expect(lostOrders(lost.s.docs, lost.s.orders, lost.s.moves)).toMatchObject([{ ref: '402-1', doc: 'MKR-0001', items: [{ sku, missing: true }, { sku, missing: false }] }]);
+    expect((await run({ [ID]: { [sku]: { p: 1 } } })).q).toEqual([19, 0, 0, 0]);
+    expect((await run({ [ID]: { [sku]: { as: X } } })).s.balances[X]?.READY).toBe(2);
+    expect((await run({}, { extras: { [ID]: [{ sku: X, n: 1, d: 1 }] } })).s.balances[X]?.DIRTY).toBe(1);
+    await expect(run({ [ID]: { [sku]: { p: 2 } } })).rejects.toThrow(/402-1.*متسلّم/);
   });
 
-  it('approved: the pieces go in today, and the document keeps who counted and who approved', async () => {
-    const a = await shipped();
-    const w = as(a.srv.bootNow(), WORKER);
-    await w.r.countMarketReturn({ id: ID, pieces: back, note: '' });
-    const m = as(w.srv.bootNow(), ADMIN);
-    expect(await m.r.reviewMarketReturn({ id: ID, ok: true })).toMatchObject({ pieces: 2 });
-    const s = await m.r.snapshot();
-    expect(s.balances[sku]?.READY).toBe(20);
-    expect(s.mkposts[0].ret).toMatchObject({ how: 'received' }); expect(s.mkposts[0].count).toBeUndefined();
-    expect(s.docs.find((x) => x.type === 'MKR')?.hdr).toMatchObject({ countedBy: 'عبدالله', approvedBy: 'Mosab', order: '402-1' });
+  it('several orders in one return: some approved, the rest sent back and sent again', async () => {
+    const a = await shipped(); await a.r.postMarketShip({ ch: 'AMAZON', items: [{ id: 'AMAZON|2', order: '402-2', item: '2', code: 'FC-X-L', date: T, qty: 1, pieces: [{ sku, qty: 2 }] }] });
+    const w = as(a.srv.bootNow(), WORKER); const two = ret({ 'AMAZON|2': { [sku]: { d: 1 } } }, [ID, 'AMAZON|2']);
+    const id = await w.r.submitReturn({ ...two, note: '' });
+    const m = as(w.srv.bootNow(), ADMIN); await m.r.reviewReturnPart({ id, refs: [ID], ok: true });
+    let { s, q } = await at(m.r); expect(q).toEqual([18, 0, 0, 0]);
+    const left = (s.drafts ?? [])[0]; expect(Object.keys(left.hdr.mk as object)).toEqual(['AMAZON|2']); expect(JSON.stringify(left.hdr.review)).toContain('402-1');   // people see the order's number, not the line's id
+    expect(s.mkposts.map((p) => [p.id, p.ret?.doc ?? null, p.count?.state ?? null])).toEqual([[ID, 'MKR-0001', null], ['AMAZON|2', null, 'pending']]);
+    await m.r.reviewReturn({ id, ok: false, note: 'اعدهم تاني' });
+    const w2 = as(m.srv.bootNow(), WORKER); expect((await w2.r.snapshot()).mkposts[1].count).toMatchObject({ state: 'rejected' });
+    await w2.r.submitReturn({ id, ...ret({}, ['AMAZON|2']), note: 'سليمين' });
+    const m2 = as(w2.srv.bootNow(), ADMIN); await m2.r.reviewReturn({ id, ok: true }); ({ s, q } = await at(m2.r)); expect(q).toEqual([20, 0, 0, 0]);
   });
 
-  it('sent back: a reason is required, nothing moves, and the warehouse counts it again', async () => {
-    const a = await shipped();
-    const w = as(a.srv.bootNow(), WORKER);
-    await w.r.countMarketReturn({ id: ID, pieces: back, note: '' });
-    const m = as(w.srv.bootNow(), ADMIN);
+  it('a confirmed one is opened again to correct it, and so is one recorded the old way (all of it to clean)', async () => {
+    const a = await shipped(); await a.r.postOp({ type: 'RTN', ...ret({ [ID]: { [sku]: { d: 2 } } }) });
+    const open = async (r: Repo) => { const { draft } = await r.reopenReturn('MKR-0001'); const { s, q } = await at(r); expect(q).toEqual([18, 0, 0, 0]); expect(s.mkposts[0].ret).toBeNull(); expect(s.docs.find((x) => x.no === 'MKR-0001')?.status).toBe('reversed'); return (s.drafts ?? []).find((x) => x.id === draft)!; };
+    const d1 = await open(a.r); expect(d1.hdr).toMatchObject({ editOf: 'MKR-0001', refs: [ID], marks: { [ID]: { [sku]: { d: 2 } } } });
+    await a.r.postOp({ type: 'RTN', date: T, hdr: { ...(d1.hdr as object), counted: true, marks: {} }, lines: [] }); expect((await at(a.r)).q).toEqual([20, 0, 0, 0]);
+
+    const b = await shipped(); await b.r.postOp({ type: 'RTN', ...ret({ [ID]: { [sku]: { d: 2 } } }) });
+    const old = structuredClone(b.srv.bootNow()) as unknown as { state: { docs: { no: string; hdr: Record<string, unknown> }[] } } & Boot;   // as it was stored before
+    const doc = old.state.docs.find((x) => x.no === 'MKR-0001')!; doc.hdr = { ch: 'AMAZON', order: '402-1', code: 'FC-X-L', line: ID, note: '', pieces: 2 };
+    const o = as(old, ADMIN); const d2 = await open(o.r);
+    expect(d2).toMatchObject({ type: 'RTN', hdr: { refs: [ID], mk: { [ID]: { order: '402-1', code: 'FC-X-L', lines: [sku, sku] } }, marks: { [ID]: { [sku]: { d: 2 } } } } });
+    await o.r.postOp({ type: 'RTN', date: T, hdr: { ...(d2.hdr as object), counted: true, marks: {} }, lines: [] }); expect((await at(o.r)).q).toEqual([20, 0, 0, 0]);
+  });
+
+  it('one counted the old way and still waiting is answered as it was sent', async () => {
+    const a = await shipped(); const b = structuredClone(a.srv.bootNow()) as unknown as { state: { mkpost: Record<string, unknown>[] } } & Boot;
+    b.state.mkpost[0].count = { state: 'pending', by: 'عبدالله', at: new Date().toISOString(), pieces: [{ sku, qty: 2, to: 'DIRTY' }], note: '', notes: [{ at: '', by: 'عبدالله', kind: 'send', text: '' }] };
+    const w = as(b, WORKER); await expect(w.r.submitReturn({ ...ret(), note: '' })).rejects.toThrow(/مستني/);
+    const m = as(b, ADMIN); expect(waitingItems([], (await m.r.snapshot()).mkposts, { approvesReturns: true, swaps: false, side: 'mgr', name: 'Mosab' }).todo.map((x) => x.kind)).toEqual(['MKR']);
     await expect(m.r.reviewMarketReturn({ id: ID, ok: false })).rejects.toThrow(/سبب/);
-    expect(await m.r.reviewMarketReturn({ id: ID, ok: false, note: 'اعدهم تاني' })).toBeNull();
-    const w2 = as(m.srv.bootNow(), WORKER);
-    let s = await w2.r.snapshot();
-    expect(s.balances[sku]?.READY).toBe(18);
-    expect(s.mkposts[0].count).toMatchObject({ state: 'rejected', notes: [{ kind: 'send' }, { kind: 'reject', by: 'Mosab', text: 'اعدهم تاني' }] });
-    await w2.r.countMarketReturn({ id: ID, pieces: [{ sku, qty: 1, to: 'DIRTY' }], note: 'واحدة بس' });
-    s = await w2.r.snapshot();
-    expect(s.mkposts[0].count).toMatchObject({ state: 'pending', pieces: [{ sku, qty: 1, to: 'DIRTY' }] });
-  });
-
-  it('the approver may still record a return straight away; closing one drops its count', async () => {
-    const a = await shipped();
-    expect(await a.r.receiveMarketReturn({ id: ID, pieces: back, note: '' })).toMatchObject({ pieces: 2 });
-    expect((await a.r.snapshot()).balances[sku]?.READY).toBe(20);
-    const b = await shipped();
-    const w = as(b.srv.bootNow(), WORKER);
-    await w.r.countMarketReturn({ id: ID, pieces: back, note: '' });
-    const m = as(w.srv.bootNow(), ADMIN);
-    await m.r.closeMarketReturn({ id: ID, note: 'استرداد فلوس بس' });
-    const s = await m.r.snapshot();
-    expect(s.mkposts[0].ret).toMatchObject({ how: 'none' }); expect(s.mkposts[0].count).toBeUndefined();
+    await m.r.reviewMarketReturn({ id: ID, ok: false, note: 'دول سليمين' });
+    const w2 = as(m.srv.bootNow(), WORKER); await w2.r.submitReturn({ ...ret(), note: '' });   // now in the one form
+    expect((await w2.r.snapshot()).mkposts[0].count).toMatchObject({ state: 'pending', draft: expect.any(String) });
   });
 });

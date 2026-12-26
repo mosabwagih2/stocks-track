@@ -871,6 +871,7 @@ final class Pages
             }
             $x = ['kind' => self::TYPES[$d['type']] ?? $d['type'], 'document' => (string)$d['id'], 'by' => (string)($r['by'] ?? ''), 'at' => self::time($r['at'] ?? null), 'sentBackToFix' => $r['state'] === 'rejected'];
             if ($d['type'] === 'RTN') {
+                $x['kind'] = !empty($d['hdr']['mk']) ? self::TYPES['MKR'] : $x['kind'];
                 $x['orders'] = count($d['hdr']['refs'] ?? []);
                 if ($r['state'] === 'pending' && $this->may['retok']) {
                     $todo[] = $x;
@@ -887,7 +888,7 @@ final class Pages
             }
         }
         foreach ($this->s->raw['mkpost'] ?? [] as $p) {
-            if (!empty($p['ret']) || ($p['count']['state'] ?? '') !== 'pending') {
+            if (!empty($p['ret']) || ($p['count']['state'] ?? '') !== 'pending' || !empty($p['count']['draft'])) {
                 continue;
             }
             $x = ['kind' => self::TYPES['MKR'], 'channel' => $p['ch'], 'order' => $p['order'], 'by' => (string)$p['count']['by'], 'at' => self::time($p['count']['at'] ?? null), 'pieces' => array_sum(array_column($p['count']['pieces'], 'qty'))];
@@ -945,7 +946,7 @@ final class Pages
             // less what an objection to a receipt took back out (domain/reports.ts)
             $m['received'] += $x['type'] === 'RCV' ? ($x['to'] === 'READY' ? $x['q'] : (str_ends_with((string)$x['doc'], ' (تعديل)') ? -$x['q'] : 0)) : 0;
             $m['amazonNoonShipped'] += $x['type'] === 'MKS' && $x['to'] === 'EXT_CH' ? $x['q'] : 0;
-            $m['amazonNoonReturned'] += $x['type'] === 'MKR' && $x['from'] === 'EXT_CH' ? $x['q'] : 0;
+            $m['amazonNoonReturned'] += $x['type'] === 'MKR' && $x['from'] === 'EXT_CH' && $x['to'] !== 'LOST' ? $x['q'] : 0;
         }
         $ok = $s->derived()['days'] >= 3;
         $byModel = $neg = $low = [];
@@ -1158,7 +1159,7 @@ final class Pages
             }
         }
         foreach ($this->s->raw['docs'] ?? [] as $d) {
-            if ($d['type'] !== 'RTN' || $d['status'] !== 'done') {
+            if (!in_array($d['type'], ['RTN', 'MKR'], true) || $d['status'] !== 'done') {
                 continue;
             }
             $base = ['document' => $d['no'], 'day' => $d['date'], 'by' => (string)($d['by'] ?? '')];
@@ -1182,8 +1183,9 @@ final class Pages
             }
             $pool = $lost[$d['no']];
             foreach ($marked as $key => $m) {
-                $ref = $clean($key);
-                $items = array_map(static fn($s) => ['sku' => $s, 'missing' => false], $byRef[$ref]['lines'] ?? []);
+                $mk = $d['hdr']['mk'][$key] ?? null;   // Amazon / noon: the order is in the return itself
+                $ref = $mk ? (string)$mk['order'] : $clean($key);
+                $items = array_map(static fn($s) => ['sku' => $s, 'missing' => false], $mk ? $mk['lines'] : ($byRef[$ref]['lines'] ?? []));
                 $n = 0;
                 foreach ($m as $sku => $x) {
                     $sku = (string)$sku;
@@ -1205,7 +1207,7 @@ final class Pages
                     }
                 }
                 if ($n) {
-                    $out[] = ['order' => $ref, 'waybill' => $byRef[$ref]['waybill'] ?? ''] + $base + ['items' => $items];
+                    $out[] = ['order' => $ref, 'waybill' => $mk ? $ref : ($byRef[$ref]['waybill'] ?? '')] + $base + ['items' => $items];
                     $covered[$d['no']] = ($covered[$d['no']] ?? 0) + $n;
                 }
             }

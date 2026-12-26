@@ -6,7 +6,8 @@ import { mkTaken, useAct } from '@/femini/hooks/data';
 import { RateCell, RATE_HOW, READY_HOW, COVER_HOW, coverTip } from './RateTip';
 import { canPostMarket, MARKET_DAYS, MarketNotSet, useMarketData, useMarketView } from '@/femini/hooks/market';
 import { repo } from '@/femini/data';
-import { channelCounts, MK_NAME, MK_STATE_AR, RETURN_KIND_AR, piecesOf, propose, recipeId, stockFrom, titleIssues, titlePieces, type Channel, type MkLine, type ExpectedReturn, type MkPost, type Recipe, type RecipeLine, type Unconfirmed } from '@/femini/domain/market';
+import { useNavigate } from '@/femini/router';
+import { channelCounts, marketDrafts, MK_NAME, orderKey, MK_STATE_AR, RETURN_KIND_AR, piecesOf, propose, recipeId, stockFrom, titleIssues, titlePieces, type Channel, type MkLine, type ExpectedReturn, type MkPost, type Recipe, type RecipeLine, type Unconfirmed } from '@/femini/domain/market';
 import { skuCode, skuLabel } from '@/femini/domain/orders';
 import { addDays, dayDiff, dmy, timeCairo } from '@/femini/domain/dates';
 import { MarketOrdersCard } from './MarketOrders';
@@ -232,52 +233,59 @@ function MovesCard({ d, posts, waiting, waitingOld, ready, missing, stale }: { d
 }
 
 /** «‹name› جرد المرتجع · مستني موافقة المدير», or sent back with the reason */
-function CountPill({ r }: { r: ExpectedReturn }) {
-  const c = r.count; if (!c) return null;
-  if (c.state === 'pending') return <Pill tone="info">{c.by} جرد المرتجع · مستني موافقة المدير</Pill>;
-  const why = [...c.notes].reverse().find((n) => n.kind === 'reject');
-  return <Pill tone="crit" title={why?.text}>رجع للتعديل{why ? `: ${why.text}` : ''}</Pill>;
+/** where the return a line is in stands */
+function StandPill({ w }: { w: { state: 'draft' | 'pending' | 'rejected'; by: string; why: string } }) {
+  if (w.state === 'draft') return <Pill tone="warn">مسودة</Pill>;
+  if (w.state === 'pending') return <Pill tone="info">{w.by} جرد المرتجع · مستني موافقة المدير</Pill>;
+  return <Pill tone="crit" title={w.why}>رجع للتعديل{w.why ? `: ${w.why}` : ''}</Pill>;
 }
 
-/** an order number to compare: its digits and letters only (dashes and spaces ignored) */
-const orderKey = (x: string) => x.replace(/[^0-9a-z]/gi, '').toLowerCase();
-
 /**
- * Returns to wait for. The warehouse counts each one when it arrives and it waits for someone who approves returns
- * («retok», the manager); only the approval moves the stock (MKR). The approver may also record one straight away.
+ * Returns to wait for. One that arrived is recorded in the customer returns' own form (pages/Operations.tsx, OpHdr.mk): every
+ * piece sound until marked, sent for approval, and only the approval moves the stock (MKR). Several can go in one return.
  */
 function ReturnsCard({ d, returns }: { d: Derived; returns: ExpectedReturn[] }) {
-  const [open, setOpen] = useState<ExpectedReturn | null>(null);
-  const [review, setReview] = useState<ExpectedReturn | null>(null);
+  const nav = useNavigate(); const [review, setReview] = useState<ExpectedReturn | null>(null);
   const [close, setClose] = useState<ExpectedReturn | null>(null);
-  const [ch, setCh] = useState<Channel | 'ALL'>('ALL');
+  const [ch, setCh] = useState<Channel | 'ALL'>('ALL'); const [on, setOn] = useState<Set<string>>(new Set());
   const [q, setQ] = useState('');
   const approver = approvesReturns();
+  const inDraft = useMemo(() => marketDrafts(d.snap.drafts ?? []), [d.snap.drafts]);
+  /** counted one by one before the two returns became one: it has no draft, and is answered in its own sheet */
+  const older = (r: ExpectedReturn) => (r.count && !r.count.draft ? r.count : null);
+  const stand = (r: ExpectedReturn) => inDraft.get(r.id) ?? (older(r) ? { id: '', state: older(r)!.state, by: older(r)!.by, why: [...older(r)!.notes].reverse().find((n) => n.kind === 'reject')?.text ?? '' } : null);
+  const waits = (r: ExpectedReturn) => stand(r)?.state === 'pending';
+  const free = (r: ExpectedReturn) => { const w = stand(r); return !w || (!w.id && w.state !== 'pending'); };   // can go in a new return
   const key = orderKey(q);
   const list = returns.filter((r) => (ch === 'ALL' || r.ch === ch) && (!key || orderKey(r.order).includes(key)))
-    .sort((a, b) => Number(b.count?.state === 'pending') - Number(a.count?.state === 'pending'));   // the counted ones first, then the newest day first (expectedReturns)
-  const pending = returns.filter((r) => r.count?.state === 'pending').length;
-  return <Card title={`مرتجعات متوقعة (${fmt(returns.length)})`} hint={`المخزن بيجرد المرتجع لما يوصل، والقطع بتدخل المخزن بعد موافقة المدير${pending ? ` · ${fmt(pending)} مستني موافقة` : ''}`}
+    .sort((a, b) => Number(waits(b)) - Number(waits(a)));   // the counted ones first, then the newest day first (expectedReturns)
+  const pending = returns.filter(waits).length; const chosen = returns.filter((r) => on.has(r.id) && free(r));
+  const record = (rs: ExpectedReturn[]) => nav(`/operations?op=RTN&mk=${encodeURIComponent(rs.map((r) => r.id).join(','))}`);
+  const go = (r: ExpectedReturn) => { const w = stand(r); if (w?.id) { if (!waits(r) || approver) nav(`/operations?op=RTN&draft=${encodeURIComponent(w.id)}`); } else if (waits(r)) { if (approver) setReview(r); } else record([r]); };
+  const toggle = (r: ExpectedReturn) => setOn((x) => { const n = new Set(x); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n; });
+  return <Card title={`مرتجعات متوقعة (${fmt(returns.length)})`} hint={`بتتسجل زي مرتجع الشيت بالظبط: كله سليم وانت تعلّم اللي غير كده، والقطع بتدخل المخزن بعد موافقة المدير${pending ? ` · ${fmt(pending)} مستني موافقة` : ''}`}
     action={<div className="flex gap-1">{(['ALL', 'AMAZON', 'NOON'] as const).map((x) => <Button key={x} size="sm" variant={ch === x ? 'primary' : 'ghost'} onClick={() => setCh(x)}>{x === 'ALL' ? 'الكل' : MK_NAME[x]}</Button>)}</div>}>
-    <label className="mb-3 flex items-center gap-2 rounded-xl border border-line px-3 py-2">
-      <Search className="size-4 text-muted" />
-      <input type="search" dir="ltr" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث برقم الأوردر" aria-label="ابحث برقم الأوردر" className="w-full border-0 bg-transparent p-0 text-start outline-none focus:ring-0" />
-    </label>
-    {list.length ? <TableWrap maxHeight="24rem"><table className="text-sm"><thead><tr>{['القناة', 'الأوردر', 'الكود', 'النوع', 'راجع', 'الحالة', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>
-      {list.map((r) => { const waits = r.count?.state === 'pending'; const go = () => (waits ? (approver ? setReview(r) : undefined) : setOpen(r)); return <tr key={r.id} className={waits && !approver ? '' : 'cursor-pointer hover:bg-lav'} onClick={go}>
+    <div className="mb-3 flex flex-wrap items-center gap-2">
+      <label className="flex min-w-52 flex-1 items-center gap-2 rounded-xl border border-line px-3 py-2">
+        <Search className="size-4 text-muted" />
+        <input type="search" dir="ltr" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث برقم الأوردر" aria-label="ابحث برقم الأوردر" className="w-full border-0 bg-transparent p-0 text-start outline-none focus:ring-0" />
+      </label>
+      {chosen.length > 0 && <><Button variant="primary" onClick={() => record(chosen)}><PackageCheck className="size-4" />سجّل المختارين في مرتجع واحد ({fmt(chosen.length)})</Button><Button variant="ghost" onClick={() => setOn(new Set())}>شيل الاختيار ({fmt(chosen.length)})</Button></>}
+    </div>
+    {list.length ? <TableWrap maxHeight="24rem"><table className="text-sm"><thead><tr>{['', 'القناة', 'الأوردر', 'الكود', 'النوع', 'راجع', 'الحالة', ' '].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>
+      {list.map((r) => { const w = stand(r); const mine = waits(r) && !approver; return <tr key={r.id} className={mine ? '' : 'cursor-pointer hover:bg-lav'} onClick={() => go(r)}>
+        <td className={td} onClick={(e) => e.stopPropagation()}>{free(r) && <input type="checkbox" className="size-4" aria-label={`اختار ${r.order}`} checked={on.has(r.id)} onChange={() => toggle(r)} />}</td>
         <td className={td}>{chPill(r.ch)}</td>
         <td className={td}><bdi dir="ltr" className="whitespace-nowrap font-mono text-xs">{r.order}</bdi></td>
         <td className={td}><bdi dir="ltr" className="whitespace-nowrap font-mono text-xs">{r.code}</bdi></td>
         <td className={td}><Pill tone={r.kind === 'rto' ? 'info' : 'warn'}>{RETURN_KIND_AR[r.kind]}</Pill></td>
         <td className={td + ' whitespace-nowrap'}>{r.qty < r.of ? <Pill tone="warn">{r.qty} من {r.of}</Pill> : <span className="font-mono">{r.qty}</span>} · {fmt(r.pieces.reduce((a, x) => a + x.qty, 0))} قطعة</td>
-        <td className={td + ' text-xs text-muted'}>{r.count ? <div className="mb-1"><CountPill r={r} /></div> : null}<bdi dir="ltr">{r.status}</bdi>{r.date ? ` · ${dmy(r.date)}` : ''}</td>
+        <td className={td + ' text-xs text-muted'}>{w ? <div className="mb-1"><StandPill w={w} /></div> : null}<bdi dir="ltr">{r.status}</bdi>{r.date ? ` · ${dmy(r.date)}` : ''}</td>
         <td className={td}><div className="flex gap-1">
-          {waits ? (approver ? <Button size="sm" variant="primary" onClick={(e) => { e.stopPropagation(); setReview(r); }}><ShieldCheck className="size-4" />راجع ووافق</Button> : <span className="whitespace-nowrap text-xs text-muted">مستني الموافقة</span>)
-            : <Button size="sm" variant="primary" onClick={(e) => { e.stopPropagation(); setOpen(r); }}><PackageCheck className="size-4" />{r.count ? 'جرد تاني' : 'وصل'}</Button>}
-          {(approver || !waits) && <Button size="sm" variant="ghost" title="مش هيرجع" onClick={(e) => { e.stopPropagation(); setClose(r); }}><X className="size-4" /></Button>}</div></td>
+          {mine ? <span className="whitespace-nowrap text-xs text-muted">مستني الموافقة</span> : <Button size="sm" variant="primary" onClick={(e) => { e.stopPropagation(); go(r); }}>{waits(r) ? <><ShieldCheck className="size-4" />راجع ووافق</> : <><PackageCheck className="size-4" />{w?.id ? 'كمّل المرتجع' : 'وصل'}</>}</Button>}
+          {!w?.id && (approver || !mine) && <Button size="sm" variant="ghost" title="مش هيرجع" onClick={(e) => { e.stopPropagation(); setClose(r); }}><X className="size-4" /></Button>}</div></td>
       </tr>; })}
     </tbody></table></TableWrap> : <Empty>{key ? 'مفيش مرتجع مستني بالرقم ده.' : 'مفيش مرتجعات مستنية.'}</Empty>}
-    {open && <ReceiveSheet d={d} r={open} onClose={() => setOpen(null)} />}
     {review && <ReviewReturnSheet d={d} r={review} onClose={() => setReview(null)} />}
     {close && <CloseReturnSheet r={close} onClose={() => setClose(null)} />}
   </Card>;
@@ -285,48 +293,6 @@ function ReturnsCard({ d, returns }: { d: Derived; returns: ExpectedReturn[] }) 
 
 const RET_TO: [string, string][] = [['READY', 'جاهز'], ['DIRTY', 'محتاج نضافة'], ['SCRAP', 'هالك']];
 const retTo = (to: string) => RET_TO.find(([k]) => k === to)?.[1] ?? to;
-/**
- * A return that arrived: the pieces as they came (what left by default, or the last count if it was sent back), each to
- * ready, to clean or scrap. The warehouse's count waits for approval; the approver's goes into the stock now.
- */
-function ReceiveSheet({ d, r, onClose }: { d: Derived; r: ExpectedReturn; onClose: () => void }) {
-  const act = useAct();
-  const approver = approvesReturns();
-  const def = r.kind === 'rto' ? 'READY' : 'DIRTY';
-  const [rows, setRows] = useState(r.count ? r.count.pieces.map((p) => ({ ...p })) : r.pieces.map((p) => ({ sku: p.sku, qty: p.qty, to: def })));
-  const [note, setNote] = useState(r.count?.note ?? ''); const [add, setAdd] = useState('');
-  const total = rows.reduce((a, x) => a + (x.qty || 0), 0); const expected = r.pieces.reduce((a, x) => a + x.qty, 0);
-  const set = (i: number, p: Partial<(typeof rows)[0]>) => setRows((xs) => xs.map((x, j) => (j === i ? { ...x, ...p } : x)));
-  const pieces = () => rows.filter((x) => x.qty > 0);
-  const typed = d.snap.skus.find((k) => [k.id, skuCode(k)].some((c) => c.toUpperCase() === add))?.id;
-  const save = async () => {
-    const ok = approver
-      ? await act(() => repo.receiveMarketReturn({ id: r.id, pieces: pieces(), note: note.trim() }), (x) => `اتسجل ${x.doc}: ${x.pieces} قطعة رجعت`)
-      : await act(() => repo.countMarketReturn({ id: r.id, pieces: pieces(), note: note.trim() }), (x) => `اتسجل جرد ${x.pieces} قطعة؛ مستني موافقة المدير`);
-    if (ok) onClose();
-  };
-  const back = r.count?.state === 'rejected' ? [...r.count.notes].reverse().find((n) => n.kind === 'reject') : undefined;
-  return <Sheet title={approver ? 'استلام مرتجع' : 'جرد مرتجع'} onClose={onClose} wide footer={<Button variant="primary" disabled={!total} onClick={save}><Check className="size-4" />{approver ? `تسجيل اللي وصل (${total} قطعة)` : `ابعت الجرد للمدير (${total} قطعة)`}</Button>}>
-    <div className="flex flex-wrap items-center gap-2">{chPill(r.ch)}<bdi dir="ltr" className="font-mono">{r.order}</bdi><Pill tone={r.kind === 'rto' ? 'info' : 'warn'}>{RETURN_KIND_AR[r.kind]}</Pill></div>
-    <div className="text-sm text-muted"><bdi dir="ltr" className="font-mono">{r.code}</bdi> · {r.qty < r.of ? `مرتجع جزئي: ${r.qty} من ${r.of}` : `${r.qty}`}{r.reason ? ` · ${r.reason}` : ''}</div>
-    {back && <Alert tone="crit">المدير رجّع الجرد ({back.by}): {back.text}</Alert>}
-    <Alert>المتوقع {expected} قطعة (اللي خرج للأوردر ده). عدّل حسب اللي وصل فعلًا: لو وصلت قطعة غير اللي اتبعتت، شيل دي وضيف اللي وصلت.{approver ? '' : ' القطع مش هتدخل المخزن غير لما المدير يوافق.'}</Alert>
-    <TableWrap><table className="text-sm"><thead><tr>{['الصنف', 'العدد', 'يروح فين', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>
-      {rows.map((x, i) => <tr key={x.sku + i}>
-        <td className={td}>{skuLabel(d.skuMap, x.sku)}</td>
-        <td className={td}><input type="number" min={0} max={999} value={x.qty} className="w-20 text-center" onChange={(e) => set(i, { qty: Math.max(0, Math.floor(+e.target.value || 0)) })} /></td>
-        <td className={td}><select value={x.to} onChange={(e) => set(i, { to: e.target.value })}>{RET_TO.map(([k, a]) => <option key={k} value={k}>{a}</option>)}</select></td>
-        <td className={td}><Button size="sm" variant="ghost" aria-label="شيل" onClick={() => setRows((xs) => xs.filter((_, j) => j !== i))}><Minus className="size-4" /></Button></td>
-      </tr>)}
-    </tbody></table></TableWrap>
-    <div className="flex flex-wrap items-end gap-2">
-      <Field label="قطعة وصلت ومش في القايمة" className="min-w-56 flex-1"><input list="mk-skus" dir="ltr" value={add} onChange={(e) => setAdd(e.target.value.trim().toUpperCase())} placeholder="PAN3-BEG-M" /><datalist id="mk-skus">{d.snap.skus.map((k) => <option key={k.id} value={skuCode(k)}>{skuLabel(d.skuMap, k.id)}</option>)}</datalist></Field>
-      <Button size="sm" disabled={!typed} onClick={() => { if (typed) setRows((xs) => [...xs, { sku: typed, qty: 1, to: def }]); setAdd(''); }}><Plus className="size-4" />ضيف</Button>
-    </div>
-    <Field label="ملاحظة (اختياري)"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="مثلًا: البانتي الأحمر ما رجعش" /></Field>
-  </Sheet>;
-}
-
 /** a count to answer: the kind, and the pieces expected, are only known while its line is in the channel's sheet */
 export type CountedReturn = Omit<ExpectedReturn, 'kind'> & { kind?: ExpectedReturn['kind'] };
 /** the approver: the warehouse's count as it was sent; approve (the pieces go in now) or send it back with a reason. On the home page: a card, with `top` above it. */

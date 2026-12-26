@@ -1,5 +1,5 @@
 import type { Channel } from './market';
-import { orderMarks, type ReturnExtras, type ReturnMarks } from './ops';
+import { orderMarks, type OpHdr, type ReturnExtras, type ReturnMarks } from './ops';
 import type { Order, Snapshot } from './types';
 
 /** One order an operation is about: a Vendoor order (its code and waybill), or an Amazon / noon order (its number and the codes of its lines). */
@@ -12,6 +12,9 @@ export interface DocRef {
 }
 
 type Snap = Pick<Snapshot, 'docs' | 'orders' | 'archivedPickups' | 'mkposts'>;
+
+type Marks = ReturnType<typeof orderMarks>;
+const addMarks = (a: Marks, b: Marks): Marks => ({ cnt: { ...a.cnt, ...b.cnt }, md: a.md + b.md, mx: a.mx + b.mx, ml: a.ml + b.ml, mp: a.mp + b.mp, swaps: a.swaps + b.swaps, nEx: a.nEx + b.nEx, plain: a.plain && b.plain });
 
 /** «MKR-0007 (عكس)» → «MKR-0007»: a reversal is about the same orders */
 export const baseDoc = (no: string) => no.replace(/ \([^)]*\)$/, '');
@@ -26,7 +29,9 @@ export function docRefs(s: Snap): Map<string, DocRef[]> {
   const put = (no: string | null | undefined, r: DocRef) => {
     if (!no || !(r.code || r.waybill)) return;
     const m = out.get(no) ?? out.set(no, new Map()).get(no)!; const k = `${r.ch ?? ''}|${r.code || r.waybill}`; const was = m.get(k);
-    if (!was) m.set(k, r); else if (r.items) was.items = [...new Set([...(was.items ?? []), ...r.items])];
+    if (!was) { m.set(k, r); return; }
+    if (r.items) was.items = [...new Set([...(was.items ?? []), ...r.items])];
+    if (r.marks) was.marks = was.marks ? addMarks(was.marks, r.marks) : r.marks;   // two lines of one Amazon / noon order
   };
   const known = new Map<string, { o: Order; live: boolean }>();
   for (const a of s.archivedPickups ?? []) for (const o of a.orders) known.set(o.ref, { o, live: false });
@@ -41,6 +46,9 @@ export function docRefs(s: Snap): Map<string, DocRef[]> {
         const ref = raw.replace(/^man:/, ''); const o = known.get(ref)?.o;   // «man:»: a waybill typed by hand, for an order the system doesn't know
         put(d.no, { ...of(ref), ...(o && h.marks ? { marks: orderMarks(o.lines, h.marks[ref], h.extras?.[ref]) } : {}) });
       }
+    } else if (d.type === 'MKR' && d.hdr.mk) {
+      const h = d.hdr as OpHdr;
+      for (const [ref, l] of Object.entries(h.mk!)) put(d.no, { code: l.order, waybill: '', ch: l.ch, items: l.code ? [l.code] : [], marks: orderMarks(l.lines, h.marks?.[ref], h.extras?.[ref]) });
     } else if (d.type === 'MKR' && d.hdr.order) put(d.no, { code: String(d.hdr.order), waybill: '', ch: d.hdr.ch as Channel, items: d.hdr.code ? [String(d.hdr.code)] : [] });
   }
   for (const { o } of known.values()) { put(o.shipDoc, of(o.ref)); put(o.cancel?.doc, of(o.ref)); }
