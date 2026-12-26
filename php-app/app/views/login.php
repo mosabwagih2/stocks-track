@@ -27,7 +27,7 @@ $t = static fn (string $ar, string $enText): string => htmlspecialchars($en ? $e
   .keep input{width:18px;height:18px;margin:0;padding:0;flex:none;accent-color:var(--accent)}
   button{margin-top:20px;width:100%;padding:14px;border:0;border-radius:12px;background:var(--accent);color:#fff;font-size:16px;font-weight:600;cursor:pointer}
   button:disabled{opacity:.6}
-  .lang{display:flex;gap:4px;margin:26px auto 0;padding:4px;width:max-content;border:1px solid var(--line);border-radius:12px}
+  .lang{direction:rtl;display:flex;gap:4px;margin:26px auto 0;padding:4px;width:max-content;border:1px solid var(--line);border-radius:12px}
   .lang button{margin:0;width:auto;padding:7px 16px;border-radius:8px;font-size:13px;background:transparent;color:inherit;opacity:.7}
   .lang button[aria-pressed=true]{background:var(--accent);color:#fff;opacity:1}
   @view-transition{navigation:auto}

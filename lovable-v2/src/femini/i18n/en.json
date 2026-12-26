@@ -4358,5 +4358,7 @@
 "حركة العكس لازم تكون عكس حركة من المستند الأصلي ومش أكتر منها": "A reversal must reverse a movement of the original document, and no more than it",
 "بيانات المصنع مبتتمسحش، بتتأرشف.": "Factory data is never deleted; it is archived.",
 "اللغة": "Language",
-"Fémini Stock · نظام المخزن": "Fémini Stock · Warehouse system"
+"Fémini Stock · نظام المخزن": "Fémini Stock · Warehouse system",
+"الصفحة ما كمّلتش تحميل. اتأكد من النت وجرّب تاني.": "The page did not finish loading. Check your internet and try again.",
+"حمّل الصفحة تاني": "Reload"
 }
