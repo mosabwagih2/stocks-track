@@ -27,7 +27,7 @@ function placesFit(type: string, a: string, b: string): boolean {
     case 'SHP': return pair('READY', 'EXT_SHOP');
     case 'SRT': return outIn('EXT_SHOP', ['READY', 'DIRTY', 'SCRAP']);
     case 'SCN': case 'CXL': case 'MKS': return pair('READY', 'EXT_CH');
-    case 'MKR': return outIn('EXT_CH', ['READY', 'DIRTY', 'SCRAP']);
+    case 'MKR': return outIn('EXT_CH', ['READY', 'DIRTY', 'SCRAP', 'LOST']);
     case 'FSD': return pair('DIRTY', 'FACTORY') || pair('SCRAP', 'EXT_FACTORY');
     case 'FRC': return pair('FACTORY', 'READY') || pair('FACTORY', 'SCRAP');
     case 'LOS': return pair('LOST', 'READY') || pair('LOST', 'EXT_COMP') || pair('LOST', 'EXT_OFF');

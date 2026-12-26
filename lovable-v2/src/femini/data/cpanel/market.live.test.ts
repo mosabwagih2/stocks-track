@@ -10,6 +10,7 @@ import { createFakeServer, type FakeUser } from './fake-server';
 import { mirrorFromBoot, toLovable, type Boot } from './v3';
 import { balancesFromMoves, qty } from '@/femini/domain/ledger';
 import { propose } from '@/femini/domain/market';
+import { cairoToday } from '@/femini/domain/dates';
 
 const bootPath = process.env.FEMINI_LIVE_BOOT;
 const boot = bootPath && fs.existsSync(bootPath) ? (JSON.parse(fs.readFileSync(bootPath, 'utf8')) as Boot) : null;
@@ -49,19 +50,20 @@ describe.skipIf(!boot)('Amazon / noon stock moves on the live data', () => {
     expect(toLovable(mirrorFromBoot(packSrv.bootNow())).docs.filter((d) => d.type === 'MKS')).toHaveLength(1);
     // the return of the 2-unit line: 1 unit came back, black sound, gray to clean, red missing. The packer counts it (nothing
     // moves, and the packer cannot move it), the admin approves it
-    await expect(pr.receiveMarketReturn({ id: 'AMAZON|i2', pieces: [{ sku: 'SH1-BLK-L', qty: 1, to: 'READY' }], note: '' })).rejects.toThrow();
+    const back = { date: cairoToday(), hdr: { refs: ['AMAZON|i2'], counted: true, mk: { 'AMAZON|i2': { ch: 'AMAZON' as const, order: 'A2', code: 'FC-BND3-SH1-BGR-L', lines: pieces.map((x) => x.sku) } }, marks: { 'AMAZON|i2': { 'SH1-GRY-L': { d: 1 }, 'SH1-RED-L': { l: 1 } } } }, lines: [] };
+    await expect(pr.postOp({ type: 'RTN', ...back })).rejects.toThrow();
     const pr2 = createMemoryRepo(createServerBackend(packSrv.bootNow(), packSrv.transport));
-    expect(await pr2.countMarketReturn({ id: 'AMAZON|i2', pieces: [{ sku: 'SH1-BLK-L', qty: 1, to: 'READY' }, { sku: 'SH1-GRY-L', qty: 1, to: 'DIRTY' }], note: 'الأحمر ما رجعش' })).toEqual({ pieces: 2 });
+    const draft = await pr2.submitReturn({ ...back, note: 'الأحمر ما رجعش' });
     expect(qty(balancesFromMoves(toLovable(mirrorFromBoot(packSrv.bootNow())).moves as never), 'SH1-BLK-L', 'READY')).toBe(before.blk - 3);
     const adSrv = createFakeServer(packSrv.bootNow(), ADMIN); setActor(ADMIN.name);
     const ar = createMemoryRepo(createServerBackend(adSrv.bootNow(), adSrv.transport));
-    const rr = await ar.reviewMarketReturn({ id: 'AMAZON|i2', ok: true });
-    expect(rr).toEqual({ doc: 'MKR-0001', pieces: 2 });
+    const rr = await ar.reviewReturn({ id: draft, ok: true });
+    expect(rr).toEqual({ doc: 'MKR-0001', pieces: 3 });
     const s2 = toLovable(mirrorFromBoot(adSrv.bootNow())); const b2 = balancesFromMoves(s2.moves as never);
     expect(qty(b2, 'SH1-BLK-L', 'READY')).toBe(before.blk - 2);
     expect(qty(b2, 'SH1-GRY-L', 'DIRTY')).toBe(qty(b1, 'SH1-GRY-L', 'DIRTY') + 1);
-    expect(s2.docs.find((d) => d.no === 'MKR-0001')?.hdr).toMatchObject({ countedBy: PACK.name, approvedBy: ADMIN.name });
-    await expect(ar.receiveMarketReturn({ id: 'AMAZON|i2', pieces: [{ sku: 'SH1-BLK-L', qty: 1, to: 'READY' }], note: '' })).rejects.toThrow(/قبل كده/);
+    expect(s2.docs.find((d) => d.no === 'MKR-0001')?.hdr).toMatchObject({ sortedBy: PACK.name, approvedBy: ADMIN.name });
+    await expect(ar.postOp({ type: 'RTN', ...back })).rejects.toThrow(/قبل كده/);
     // the other one will not come back: closed with a reason, no stock moves
     const n = s2.moves.length;
     await ar.closeMarketReturn({ id: 'AMAZON|i1', note: 'استرداد فلوس بس' });

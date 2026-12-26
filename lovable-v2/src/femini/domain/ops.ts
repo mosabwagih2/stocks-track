@@ -1,4 +1,5 @@
-import type { AnyLoc, Balances, Loc } from './types';
+import type { AnyLoc, Balances, Loc, Order } from './types';
+import { MK_NAME, type Channel } from './market';
 import { LOCS } from './constants';
 import { qty } from './ledger';
 import { addDays } from './dates';
@@ -23,7 +24,12 @@ export const GROUP_AR: Record<OpGroup, string> = { in: 'دخول', out: 'خرو�
 
 /** one input line. Fields used depend on the type: q (qty), rej (FRC rejected), r/d/x/exp (RTN), res (LOS) */
 export interface OpLine { sku: string; q: number; rej?: number; r?: number; d?: number; x?: number; exp?: number; res?: 'FOUND' | 'COMP' | 'OFF'; to?: string }
+/** one Amazon / noon line in a return: its order, its code and the pieces expected back with it */
+export interface MkLineRef { ch: Channel; order: string; code: string; lines: string[] }
 export interface OpHdr {
+  /** a return of Amazon / noon orders, made in the same form as a customer return: `refs` are the lines that left (mkpost ids), and what each one is
+   *  is kept here, so the return does not need the sheet again. Confirmed, it is an MKR document. */
+  mk?: Record<string, MkLineRef>;
   ref?: string; declared?: number | null; hasPhoto?: boolean; // RCV
   shop?: string; note?: string; // SHP, SRT
   from?: Loc; to?: Loc; reason?: string; // CLN
@@ -131,6 +137,12 @@ export function effects(moves: OpMove[], b: Balances): { sku: string; ch: { loc:
 }
 
 /** expected return lines for shipped orders: pieces per SKU */
+/** an Amazon / noon line as an order of a return */
+export const mkOrder = (ref: string, m: MkLineRef): Order => ({ ref, waybill: m.order, type: 'new', gov: MK_NAME[m.ch], total: 0, lines: m.lines, unmapped: [], pickupId: '', status: 'shipped' });
+/** an order of a return: an Amazon / noon line of its own, or one of the shop's */
+export const returnOrder = (h: Pick<OpHdr, 'mk'>, ref: string, get: (ref: string) => Order | undefined): Order | undefined => (h.mk ? (Object.hasOwn(h.mk, ref) ? mkOrder(ref, h.mk[ref]) : undefined) : get(ref));
+/** the number people know an order of a return by */
+export const returnCode = (h: Pick<OpHdr, 'mk'>, ref: string): string => h.mk?.[ref]?.order ?? ref;
 /**
  * RTN marks: per order, per variant, how many of its pieces came back for cleaning (d), scrap (x) or are missing (l).
  * `p`: a partial delivery (تسليم جزئي): the customer kept these pieces and paid for them. They never came back and are not

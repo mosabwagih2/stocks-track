@@ -396,6 +396,7 @@ export interface MkPost {
 export interface MkCount {
   state: 'pending' | 'rejected'; by: string; at: string; pieces: (PieceQty & { to: string })[]; note: string;
   notes: { at: string; by: string; kind: 'send' | 'reject'; text: string }[];
+  /** the return (draft) the line is in: it is answered there */ draft?: string;
 }
 export const postId = (ch: Channel, item: string) => `${ch}|${item}`;
 
@@ -602,4 +603,24 @@ export function marketWindow(lines: MkLine[], from: string, to: string): { order
     orders++; if (LEFT.includes(o.state)) shipped++;
   }
   return { orders, shipped, cancelled };
+}
+
+/** an order number to compare: its digits and letters only (dashes and spaces ignored) */
+export const orderKey = (x: string) => x.replace(/[^0-9a-z]/gi, '').toLowerCase();
+/** where an expected return stands: nothing yet, a draft being filled, waiting for approval, or sent back */
+export interface ReturnDraftOf { id: string; state: 'draft' | 'pending' | 'rejected'; by: string; why: string }
+/** the lines with the state of the return they are in, for the order's story and the lists (nothing of it is stored on the line) */
+export function withDraftCounts(posts: MkPost[], drafts: Parameters<typeof marketDrafts>[0]): MkPost[] {
+  const at = new Map(drafts.map((x) => [x.id, String((x.hdr.review as { at?: string } | undefined)?.at ?? '')])); const of = marketDrafts(drafts); if (!of.size) return posts;
+  return posts.map((p) => { const w = of.get(p.id); return !w || w.state === 'draft' || p.ret ? p : { ...p, count: { state: w.state, by: w.by, at: at.get(w.id) ?? '', pieces: [], note: '', notes: [], draft: w.id } }; });
+}
+/** the Amazon / noon lines that are in a return not confirmed yet, by their id */
+export function marketDrafts(drafts: { id: string; type: string; hdr: Record<string, unknown> }[]): Map<string, ReturnDraftOf> {
+  const out = new Map<string, ReturnDraftOf>();
+  for (const x of drafts) {
+    if (x.type !== 'RTN' || !x.hdr.mk) continue;
+    const r = x.hdr.review as { state: 'pending' | 'rejected'; by: string; notes: { kind: string; text: string }[] } | undefined;
+    for (const ref of (x.hdr.refs as string[] | undefined) ?? []) out.set(ref, { id: x.id, state: r?.state ?? 'draft', by: r?.by ?? '', why: r?.state === 'rejected' ? [...r.notes].reverse().find((n) => n.kind === 'reject')?.text ?? '' : '' });
+  }
+  return out;
 }

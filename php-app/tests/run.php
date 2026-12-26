@@ -285,6 +285,18 @@ ok('the approver can split orders off a return into a draft of their own', $s ==
 [$s, $j] = $admin->call('POST', '/api/sync/push', ['since' => (int)Database::value('SELECT rev FROM sync_state'), 'coll' => ['docs' => ['up' => [array_merge($rtnBack, ['id' => 'dRB2', 'by' => 'مشرف'])]]]]);
 ok('but not under somebody else\'s name (403)', $s === 403, $j);
 
+// an Amazon / noon return is the same operation: drafted by the warehouse, its document (MKR) and moves are the approver's, a missing piece goes to lost
+$mkr = ['id' => 'dMK', 'type' => 'RTN', 'status' => 'draft', 'no' => null, 'date' => date('Y-m-d'), 'by' => 'المدير', 'hdr' => ['refs' => ['NOON|T1-1'], 'mk' => ['NOON|T1-1' => ['ch' => 'NOON', 'order' => 'T1', 'code' => 'X', 'lines' => ['BR2-BLK-L']]], 'marks' => ['NOON|T1-1' => ['BR2-BLK-L' => ['l' => 1]]]], 'lines' => [], 'log' => []];
+$revMk = static fn(): int => (int)Database::value('SELECT rev FROM sync_state');
+[$s, $j] = $admin->call('POST', '/api/sync/push', ['since' => $revMk(), 'coll' => ['docs' => ['up' => [$mkr]]]]);
+ok('an Amazon / noon return waits as a return draft', $s === 200, $j);
+$midMk = (int)Database::value('SELECT COALESCE(MAX(id), 0) FROM moves') + 1;
+$mvMk = static fn(string $to): array => array_merge(mv($midMk, 'MKR', 'BR2-BLK-L', 1, 'EXT_CH', $to), ['doc' => 'MKR-T1']);
+[$s, $j] = $packer->call('POST', '/api/sync/push', ['since' => $revMk(), 'moves' => [$mvMk('LOST')], 'meta' => ['mid' => $midMk + 1]]);
+ok('the warehouse cannot move it by itself (403)', $s === 403, $j);
+[$s, $j] = $admin->call('POST', '/api/sync/push', ['since' => $revMk(), 'moves' => [$mvMk('EXT_OFF')], 'meta' => ['mid' => $midMk + 1]]);
+ok('nor can it go anywhere a return does not go', $s === 422, $j);
+
 // ================= day close
 $today = date('Y-m-d');
 $yesterday = date('Y-m-d', strtotime('-1 day'));

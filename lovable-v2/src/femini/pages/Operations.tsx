@@ -14,7 +14,9 @@ import { LOCS, LOC_AR, TYPE_AR, sortColors } from '@/femini/domain/constants';
 import { docPieces, qty } from '@/femini/domain/ledger';
 import { findByCode, skuLabel } from '@/femini/domain/orders';
 import { addDays, dmy } from '@/femini/domain/dates';
-import { buildOp, effects, GROUP_AR, KEPT_WHOLE, keptWhole, markOf, MAY_GO_NEGATIVE, OPS, orderMarks, returnLines, type OpGroup, type OpHdr, type OpLine, type OpType, type ReturnExtra, type ReturnExtras, type ReturnMark, type ReturnMarks } from '@/femini/domain/ops';
+import { buildOp, effects, GROUP_AR, KEPT_WHOLE, keptWhole, markOf, mkOrder, returnCode, returnOrder, MAY_GO_NEGATIVE, OPS, orderMarks, returnLines, type OpGroup, type OpHdr, type OpLine, type OpType, type ReturnExtra, type ReturnExtras, type ReturnMark, type ReturnMarks, type MkLineRef } from '@/femini/domain/ops';
+import { marketDrafts, MK_NAME, orderKey, type ExpectedReturn } from '@/femini/domain/market';
+import { useMarketData, useMarketView } from '@/femini/hooks/market';
 import { LostOrders } from '@/femini/components/LostOrders';
 import { returnCodesFromSheet } from '@/femini/domain/returnsSheet';
 import { labelMatches, queryWords } from '@/femini/domain/productSearch';
@@ -66,7 +68,7 @@ function Launcher({ d, onPick, onDraft, onHold }: { d: Derived; onPick: (t: OpTy
             return (
               <div key={x.id} className="flex items-center gap-3 rounded-xl border border-warn/40 bg-warn/5 p-3">
                 <I className="size-5 text-warn" />
-                <button className="min-w-0 flex-1 text-start" onClick={() => onDraft(x)}><b className="flex flex-wrap items-center gap-1.5">{TYPE_AR[x.type]}{(x.hdr.review as ReturnReview | undefined)?.state === 'pending' ? <Pill tone="warn">مستني موافقة</Pill> : (x.hdr.review as ReturnReview | undefined)?.state === 'rejected' ? <Pill tone="crit">رجع للتعديل</Pill> : null}</b><span className="text-xs text-muted">{x.lines.length} صنف · {x.updatedAt.slice(0, 16).replace('T', ' ')}{(x.hdr.review as ReturnReview | undefined)?.by ? ` · ${x.type === 'SWP' ? 'طلبه' : 'فرزه'} ${(x.hdr.review as ReturnReview).by}` : ''}</span></button>
+                <button className="min-w-0 flex-1 text-start" onClick={() => onDraft(x)}><b className="flex flex-wrap items-center gap-1.5">{x.hdr.mk ? 'مرتجع أمازون ونون' : TYPE_AR[x.type]}{(x.hdr.review as ReturnReview | undefined)?.state === 'pending' ? <Pill tone="warn">مستني موافقة</Pill> : (x.hdr.review as ReturnReview | undefined)?.state === 'rejected' ? <Pill tone="crit">رجع للتعديل</Pill> : null}</b><span className="text-xs text-muted">{x.lines.length} صنف · {x.updatedAt.slice(0, 16).replace('T', ' ')}{(x.hdr.review as ReturnReview | undefined)?.by ? ` · ${x.type === 'SWP' ? 'طلبه' : 'فرزه'} ${(x.hdr.review as ReturnReview).by}` : ''}</span></button>
                 <Button size="sm" variant="ghost" aria-label="أرشفة المسودة" onClick={() => act(() => repo.deleteDraft(x.id), 'تمت أرشفة المسودة؛ يمكن استرجاعها من السجل')}><Trash2 className="size-4" /></Button>
               </div>);
           })}</div>
@@ -226,28 +228,43 @@ function SwapLines({ d, lines, set }: { d: Derived; lines: OpLine[]; set: SetLin
 /** the approver's choice of orders on a return waiting for approval (to approve, send back or open tickets on some of them) */
 interface OrderPick { on: Set<string>; set: (s: Set<string>) => void }
 
-function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, brief }: { /** in the approval card: the orders to answer, without the tools that add more */ brief?: boolean; d: Derived; hdr: OpHdr; setHdr: (h: OpHdr) => void; lines: OpLine[]; set: SetLines; /** a returns sheet that gave orders: its file is kept with the return when it is confirmed */ onSheet: (f: File) => void; pick?: OrderPick; /** a returns sheet sent in the WhatsApp group: read once, as if it was dropped here */ inbox?: InboxItem }) {
+/** an expected Amazon / noon return as an order of the return: its pieces one by one, all sound until marked */
+const mkLine = (r: ExpectedReturn): MkLineRef => ({ ch: r.ch, order: r.order, code: r.code, lines: r.pieces.flatMap((p) => Array.from({ length: p.qty }, () => p.sku)) });
+
+function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, brief, take, draftId }: { /** in the approval card: the orders to answer, without the tools that add more */ brief?: boolean; d: Derived; hdr: OpHdr; setHdr: (h: OpHdr) => void; lines: OpLine[]; set: SetLines; /** a returns sheet that gave orders: its file is kept with the return when it is confirmed */ onSheet: (f: File) => void; pick?: OrderPick; /** a returns sheet sent in the WhatsApp group: read once, as if it was dropped here */ inbox?: InboxItem; /** Amazon / noon lines chosen on their page: added once */ take?: string[]; draftId?: string }) {
   const [code, setCode] = useState(''); const [msg, setMsg] = useState<{ tone: 'crit' | 'good'; t: string } | null>(null); const [q, setQ] = useState('');
   /** the variant picker, open on one order: to change what a line came back as (sku), or to add a piece the order never had */
   const [pick, setPick] = useState<{ ref: string; sku?: string } | null>(null);
   const refs = hdr.refs ?? []; const marks = hdr.marks ?? {}; const extras = hdr.extras ?? {}; const sheets = hdr.sheets ?? []; const tickets = hdr.tickets ?? {};
   const [only, setOnly] = useState<'all' | 'bad' | 'ok'>('all');
   // the order of a code: the live orders first, then the orders of archived pickups (a reference for returns only)
-  const ordOf = (ref: string) => d.orderMap.get(ref) ?? d.archivedOrders.get(ref);
+  const ordOf = (ref: string) => returnOrder(hdr, ref, (r) => d.orderMap.get(r) ?? d.archivedOrders.get(r));
+  const codeOf = (ref: string) => returnCode(hdr, ref);
+  // a return of Amazon / noon orders: the same form, its orders are the returns their sheet says are coming
+  const mk = hdr.mk; const market = useMarketData(); const expected = useMarketView(d, market.data)?.returns;
   const archivedDone = (ref: string) => d.snap.docs.find((x) => x.type === 'RTN' && x.status === 'done' && ((x.hdr.refs as string[] | undefined) ?? []).includes(ref))?.no;
   const label = (sku: string) => skuLabel(d.skuMap, sku);
   // every change goes through here: the lines of the operation are rebuilt from the orders, their marks, exchanges and extra pieces
-  const rebuild = (newRefs: string[], newMarks: ReturnMarks, newExtras: ReturnExtras, newSheets: string[] = sheets) => {
-    const orders = newRefs.map(ordOf).filter((o): o is NonNullable<typeof o> => !!o);
+  const rebuild = (newRefs: string[], newMarks: ReturnMarks, newExtras: ReturnExtras, newSheets: string[] = sheets, newMk = mk) => {
+    const orders = newRefs.map((r) => (newMk ? returnOrder({ mk: newMk }, r, () => undefined) : ordOf(r))).filter((o): o is NonNullable<typeof o> => !!o);
     set(() => returnLines(orders, newMarks, newExtras));
-    setHdr({ ...hdr, refs: newRefs, marks: newMarks, extras: newExtras, sheets: newSheets, counted: false });
+    setHdr({ ...hdr, ...(newMk ? { mk: newMk } : {}), refs: newRefs, marks: newMarks, extras: newExtras, sheets: newSheets, counted: false });
   };
   const lookup = () => addCodes(code.split(/[\s,،]+/).filter(Boolean));
   // codes typed / pasted, or the orders found in an uploaded returns sheet: each one checked the same way
   const addCodes = (codes: string[], from?: string, info?: string, problem?: string, sheet?: File) => {
     const added: string[] = []; const bad: string[] = [];
-    const newRefs = [...refs];
-    for (const c of codes) {
+    const newRefs = [...refs]; const newMk = mk && { ...mk }; const busy = mk ? marketDrafts((d.snap.drafts ?? []).filter((x) => x.id !== draftId)) : null;
+    for (const c of newMk ? codes : []) {
+      const hits = (expected ?? []).filter((r) => r.id === c || orderKey(r.order) === orderKey(c));
+      if (!hits.length) { const p = (d.snap.mkposts ?? []).find((x) => x.ret && orderKey(x.order) === orderKey(c)); bad.push(p ? `${p.order}: اتسجل له مرتجع${p.ret!.doc ? ` (${p.ret!.doc})` : ''}` : `${c}: مش في المرتجعات المتوقعة`); continue; }
+      for (const r of hits) {
+        if (newRefs.includes(r.id)) continue;
+        if (busy!.has(r.id) || (r.count?.state === 'pending' && !r.count.draft)) { bad.push(`${r.order}: في مرتجع تاني لسه ما اتأكدش`); continue; }
+        newMk![r.id] = mkLine(r); newRefs.push(r.id); added.push(r.id);
+      }
+    }
+    for (const c of newMk ? [] : codes) {
       const live = findByCode(d.snap.orders, c); const o = live ?? findByCode([...d.archivedOrders.values()], c);
       if (!o) { bad.push(`${c}: مش لاقيه`); continue; }
       if (!live) { const prev = archivedDone(o.ref); if (prev) { bad.push(`${o.ref}: اتسجل له مرتجع (${prev})`); continue; } }   // archived: a reference, it only needs not to be returned already
@@ -256,17 +273,22 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
       if (newRefs.includes(o.ref)) continue;
       newRefs.push(o.ref); added.push(o.ref);
     }
-    rebuild(newRefs, marks, extras, sheet && added.length && !sheets.includes(sheet.name) ? [...sheets, sheet.name] : sheets); setCode(''); if (sheet && added.length) onSheet(sheet);
+    rebuild(newRefs, marks, extras, sheet && added.length && !sheets.includes(sheet.name) ? [...sheets, sheet.name] : sheets, newMk); setCode(''); if (sheet && added.length) onSheet(sheet);
     const head = from ? `${from}: ` : '';
     // green: just how many orders and pieces were added; red only for a real problem (an order that can't be added, or returns the system doesn't know)
     const bits = [...bad, ...(problem ? [problem] : [])]; const tail = info ? ` ${info}` : '';
-    const pieces = added.reduce((a, r) => a + (ordOf(r)?.lines.length ?? 0), 0); const done = `اتضاف ${fmt(added.length)} أوردر · ${fmt(pieces)} قطعة`;
+    const pieces = added.reduce((a, r) => a + ((newMk ? newMk[r]?.lines : ordOf(r)?.lines)?.length ?? 0), 0); const done = `اتضاف ${fmt(added.length)} أوردر · ${fmt(pieces)} قطعة`;
     setMsg(bits.length ? { tone: 'crit', t: `${head}${added.length ? `${done} · ` : ''}${bits.join(' · ')}${tail}` } : added.length ? { tone: 'good', t: done } : from ? { tone: 'crit', t: `${head}كل الأوردرات المرتجعة اللي فيه متضافة قبل كده.${tail}` } : null);
   };
   const readSheet = async (f: File) => {
     try {
       const X = await import('xlsx'); const wb = X.read(await f.arrayBuffer(), { type: 'array', cellDates: false });
       const aoa = wb.SheetNames.flatMap((n) => X.utils.sheet_to_json<unknown[]>(wb.Sheets[n], { header: 1, raw: true, defval: '' }));
+      if (mk) {   // the numbers of the sheet that are in the expected returns; an order with several lines comes back with all of them
+        const of = new Map((expected ?? []).map((r) => [r.id, r])); const got = returnCodesFromSheet(aoa, [...of.values()].map((r) => mkOrder(r.id, mkLine(r))));
+        if (!got.refs.length) { setMsg({ tone: 'crit', t: `${f.name}: مالقيتش فيه ولا رقم أوردر من المرتجعات المتوقعة.` }); return; }
+        addCodes([...new Set(got.refs.map((r) => of.get(r)!.order))], f.name, undefined, undefined, f); return;
+      }
       const { refs: found, returnRows, skippedRows, missing } = returnCodesFromSheet(aoa, [...d.snap.orders, ...d.archivedOrders.values()]);
       // the courier's report has «collect» rows too: only its «return» rows are read, and the ones the system doesn't know are said out loud
       // the order codes as the system writes them (ol6550), with the days they were ordered on
@@ -284,6 +306,8 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
     handed.current = inbox.id;
     inboxFile(inbox).then((f) => readSheet(f), (e) => setMsg({ tone: 'crit', t: `${inbox.fileName}: مقدرتش أجيب الملف (${(e as Error).message})` }));
   });
+  const taken = useRef(false);
+  useEffect(() => { if (!take?.length || taken.current || !expected) return; taken.current = true; addCodes(take); });
   const setMark = (ref: string, sku: string, patch: ReturnMark) => {
     const cur = { ...(marks[ref]?.[sku] ?? {}), ...patch }; if (!cur.as) delete cur.as;
     rebuild(refs, { ...marks, [ref]: { ...(marks[ref] ?? {}), [sku]: cur } }, extras);
@@ -297,7 +321,7 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
   const extraHit = (_ref: string, e: ReturnExtra) => tokens.length > 0 && labelMatches(searchable(label(e.sku)), raw);
   const orderHit = (ref: string) => {
     if (!tokens.length) return true; const o = ordOf(ref); if (!o) return false;
-    return ref.toLowerCase().includes(codeQ) || o.waybill.replace(/\s/g, '').toLowerCase().includes(codeQ) || [...new Set(o.lines)].some((s) => lineHit(ref, s)) || (extras[ref] ?? []).some((e) => extraHit(ref, e));
+    return codeOf(ref).toLowerCase().includes(codeQ) || o.waybill.replace(/\s/g, '').toLowerCase().includes(codeQ) || [...new Set(o.lines)].some((s) => lineHit(ref, s)) || (extras[ref] ?? []).some((e) => extraHit(ref, e));
   };
   // each order's marks, once; the orders with a problem (or a ticket) come first and the plain ones last (the return itself keeps its order)
   const state = new Map(refs.map((r) => { const o = ordOf(r); return [r, orderMarks(o?.lines ?? [], marks[r], extras[r])] as const; }));
@@ -318,6 +342,8 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
           <div className="flex flex-wrap gap-2"><input value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && lookup()} placeholder="امسح أو اكتب البوليصة" className="min-w-48 flex-1" /><Button variant="primary" onClick={lookup} disabled={!code.trim()}><Search className="size-4" /> لاقي الأوردر</Button></div>
         </Field>
         <FileDrop compact accept=".xlsx,.xls,.csv" onFile={(f) => void readSheet(f)} title="اسحب شيت المرتجعات هنا أو اضغط للاختيار" hint="Excel أو CSV فيه البوليصة أو رقم الأوردر في أي عمود" />
+        {mk && !expected && <p className="text-xs text-muted">{market.error ? `شيت أمازون ونون مش متاح دلوقتي: ${(market.error as Error).message}` : 'بجيب المرتجعات المتوقعة من شيت أمازون ونون…'}</p>}
+        {mk && expected && !refs.length && <p className="text-xs text-muted">المتوقع يرجع دلوقتي {fmt(expected.length)} مرتجع. اكتب رقم الأوردر أو اختارهم من صفحة أمازون ونون.</p>}
         {sheets.length > 0 && <div className="flex flex-wrap items-center gap-1.5 text-xs"><span className="text-muted">الشيت:</span>{sheets.map((s) => <Pill key={s} tone="info"><span className="inline-flex items-center gap-1"><FileText className="size-3" />{s}</span></Pill>)}</div>}
         {msg && <p className={cn('text-xs', msg.tone === 'crit' ? 'text-crit' : 'text-good')}>{msg.t}</p>}
       </div>}
@@ -351,11 +377,11 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
             return (
               <details key={ref} open={(tokens.length > 0 && shown.length <= 8) || (brief && refs.length === 1)} className={cn('group rounded-xl border bg-surface', sel?.on.has(ref) ? 'border-accent ring-1 ring-accent' : !plain || tk ? 'border-warn/50' : 'border-line')}>
                 <summary className="flex cursor-pointer flex-wrap items-center gap-2 p-3 text-sm marker:content-none">
-                  {sel && <input type="checkbox" aria-label={`اختار ${ref}`} className="size-4" checked={sel.on.has(ref)} onClick={(e) => e.stopPropagation()} onChange={(e) => toggle(ref, e.target.checked)} />}
+                  {sel && <input type="checkbox" aria-label={`اختار ${codeOf(ref)}`} className="size-4" checked={sel.on.has(ref)} onClick={(e) => e.stopPropagation()} onChange={(e) => toggle(ref, e.target.checked)} />}
                   <ChevronDown className="size-4 shrink-0 text-muted transition group-open:rotate-180" />
-                  <b className="font-mono">{ref}</b><span className="font-mono text-xs text-muted">{o.waybill}</span><span className="text-xs text-muted">· {o.gov} · {fmt(o.lines.length)} قطعة</span>
+                  <b className="font-mono"><bdi dir="ltr">{codeOf(ref)}</bdi></b><span className="font-mono text-xs text-muted"><bdi dir="ltr">{mk ? mk[ref]?.code : o.waybill}</bdi></span><span className="text-xs text-muted">· {o.gov} · {fmt(o.lines.length)} قطعة</span>
                   <span className="ms-auto flex flex-wrap items-center gap-1.5">
-                    {tk && <a href={`/tickets?q=${encodeURIComponent(ref)}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}><Pill tone="warn">تذكرة {tk}</Pill></a>}
+                    {tk && <a href={`/tickets?q=${encodeURIComponent(codeOf(ref))}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}><Pill tone="warn">تذكرة {tk}</Pill></a>}
                     {plain ? <Pill tone="good">كله سليم</Pill> : <>{swaps > 0 && <Pill tone="info">رجع مختلف {swaps}</Pill>}{nEx > 0 && <Pill tone="info">قطع زيادة {nEx}</Pill>}{md > 0 && <Pill tone="warn">نضافة {md}</Pill>}{mx > 0 && <Pill tone="crit">هالك {mx}</Pill>}{ml > 0 && <Pill tone="info">مفقود {ml}</Pill>}{mp > 0 && <Pill tone="info">تسليم جزئي {mp}</Pill>}</>}
                   </span>
                 </summary>
@@ -462,12 +488,12 @@ function ReturnReviewBox({ review, approver, note, setNote, onNote }: { review?:
 }
 
 /** `card`: draws the request inside the home page's approval card: what to decide in one column, the answer in its foot. */
-export function OpForm({ d, type, draft, prefill, inbox, card, onDone, onBack, onSent, onAnswered, onOpen }: { card?: (body: ReactNode, foot: ReactNode) => ReactNode; d: Derived; type: OpType; draft?: OpDraft | null; /** items an alert sent, see prefillLines */ prefill?: string[]; /** a returns sheet from the WhatsApp inbox, see ReturnLines */ inbox?: InboxItem; onDone: (doc: string) => void; onBack: () => void; /** sent for approval */ onSent: () => void; /** a waiting request got its full answer */ onAnswered: (id: string) => void; onOpen: (no: string) => void }) {
+export function OpForm({ d, type, draft, prefill, inbox, take, onMarket, card, onDone, onBack, onSent, onAnswered, onOpen }: { card?: (body: ReactNode, foot: ReactNode) => ReactNode; d: Derived; type: OpType; draft?: OpDraft | null; /** items an alert sent, see prefillLines */ prefill?: string[]; /** a returns sheet from the WhatsApp inbox, see ReturnLines */ inbox?: InboxItem; /** a return of Amazon / noon orders: the lines chosen on their page ([]: none yet) */ take?: string[]; /** goes from the shop's returns to Amazon's / noon's and back, while the form is empty */ onMarket?: (on: boolean) => void; onDone: (doc: string) => void; onBack: () => void; /** sent for approval */ onSent: () => void; /** a waiting request got its full answer */ onAnswered: (id: string) => void; onOpen: (no: string) => void }) {
   const qc = useQueryClient();
   // the inbox item is closed with what it became, once the return is confirmed or sent for approval
   const closeInbox = (r: string) => { if (inbox) void actInbox(inbox.id, 'done', r).finally(() => qc.invalidateQueries({ queryKey: INBOX_KEY })); };
   const act = useAct(); const nav = useNavigate(); const meta = OPS.find((o) => o.type === type)!; const I = ICON[type];
-  const [hdr, setHdr] = useState<OpHdr>((draft?.hdr as OpHdr) ?? defaults(type));
+  const [hdr, setHdr] = useState<OpHdr>((draft?.hdr as OpHdr) ?? { ...defaults(type), ...(take ? { mk: {} } : {}) });
   const [lines, setLinesState] = useState<OpLine[]>(() => (draft?.lines as unknown as OpLine[]) ?? (prefill?.length ? prefillLines(d, type, prefill) : []));
   const set: SetLines = (f) => setLinesState(f);
   const [date, setDate] = useState(draft?.date ?? d.today); const [photo, setPhoto] = useState<File | null>(null); const [busy, setBusy] = useState(false);
@@ -476,26 +502,26 @@ export function OpForm({ d, type, draft, prefill, inbox, card, onDone, onBack, o
   const from = SOURCE[type]?.(hdr);
   const name = (s: string) => skuLabel(d.skuMap, s);
   // a return with an order the customer kept whole can be neither sent nor confirmed (the same check is made when it is saved)
-  const noWhole = (x: ReturnType<typeof buildOp>, h: OpHdr) => { const all = type === 'RTN' ? (h.refs ?? []).filter((ref) => keptWhole((d.orderMap.get(ref) ?? d.archivedOrders.get(ref))?.lines ?? [], h.marks?.[ref], h.extras?.[ref])) : []; return all.length ? { ...x, ok: false, err: [KEPT_WHOLE(all), ...x.err] } : x; };
+  const noWhole = (x: ReturnType<typeof buildOp>, h: OpHdr) => { const all = type === 'RTN' ? (h.refs ?? []).filter((ref) => keptWhole(returnOrder(h, ref, (y) => d.orderMap.get(y) ?? d.archivedOrders.get(y))?.lines ?? [], h.marks?.[ref], h.extras?.[ref])) : []; return all.length ? { ...x, ok: false, err: [KEPT_WHOLE(all.map((y) => returnCode(h, y))), ...x.err] } : x; };
   const r = noWhole(buildOp(type, { ...hdr, hasPhoto: !!photo }, lines, d.snap.balances, date, d.today, name), hdr);
   const eff = effects(r.moves, d.snap.balances);
   const total = r.moves.reduce((a, m) => a + m.qty, 0) / (type === 'SWP' ? 2 : 1);
   // a ticket for each order of a customer return that came back with a problem, opened as soon as the return is counted (and
   // by the approver for the orders they choose). An order that already has an open ticket keeps that one. Tickets move no stock.
-  const ordOfRef = (ref: string) => d.orderMap.get(ref) ?? d.archivedOrders.get(ref);
+  const ordOfRef = (ref: string) => returnOrder(hdr, ref, (x) => d.orderMap.get(x) ?? d.archivedOrders.get(x));
   const openTickets = async (h: OpHdr, refs: string[], at: { by: string; when?: string; link?: string; note?: string }, any = false) => {
     const got: Record<string, string> = {}; const bad: string[] = [];
     if (!serverEdition) return { got, bad };
     for (const ref of refs) {
       if (h.tickets?.[ref]) continue;
       const o = ordOfRef(ref); if (!o) continue;
-      const t = returnTicket(o, h.marks?.[ref], h.extras?.[ref], name, at); if (!t.problem && !any) continue;
+      const code = returnCode(h, ref); const t = returnTicket(h.mk ? { ...o, ref: code, waybill: undefined } : o, h.marks?.[ref], h.extras?.[ref], name, at); if (!t.problem && !any) continue;
       try {
-        const res = await opsApi<{ ticket: Ticket }>('POST', '/api/tickets', { action: 'create', force: false, t: { type: 'return', section: 'return', refs: ref, title: t.title, follow: 'warehouse', text: t.text, files: [] } });
+        const res = await opsApi<{ ticket: Ticket }>('POST', '/api/tickets', { action: 'create', force: false, t: { type: 'return', section: h.mk ? 'market' : 'return', refs: code, title: t.title, follow: 'warehouse', text: t.text, files: [] } });
         got[ref] = res.ticket.no;
       } catch (e) {
         if (e instanceof ApiError && e.code === 'duplicate') got[ref] = String((e.data.dup as Ticket | undefined)?.no ?? '');
-        else bad.push(`${ref}: ${(e as Error).message}`);
+        else bad.push(`${code}: ${(e as Error).message}`);
       }
     }
     for (const k of Object.keys(got)) if (!got[k]) delete got[k];
@@ -550,12 +576,11 @@ export function OpForm({ d, type, draft, prefill, inbox, card, onDone, onBack, o
   // (the card starts with all of them chosen: one answer for the return, or take off the ones to leave waiting)
   const [picked, setPicked] = useState<Set<string>>(() => new Set(card ? ((draft?.hdr as OpHdr | undefined)?.refs ?? []) : []));
   const partial = isRtn && approver && review?.state === 'pending' && !!draftId;
-  const ordOf = (ref: string) => d.orderMap.get(ref) ?? d.archivedOrders.get(ref);
   const partOf = (keep: string[]) => {
     const only = <T,>(m: Record<string, T> | undefined) => Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => keep.includes(k)));
     const marks = only(hdr.marks) as ReturnMarks; const extras = only(hdr.extras) as ReturnExtras;
-    const orders = keep.map(ordOf).filter((o): o is NonNullable<typeof o> => !!o);
-    return { hdr: { ...hdr, refs: keep, marks, extras, tickets: only(hdr.tickets) } as OpHdr, lines: returnLines(orders, marks, extras) };
+    const orders = keep.map(ordOfRef).filter((o): o is NonNullable<typeof o> => !!o);
+    return { hdr: { ...hdr, refs: keep, ...(hdr.mk ? { mk: only(hdr.mk) } : {}), marks, extras, tickets: only(hdr.tickets) } as OpHdr, lines: returnLines(orders, marks, extras) };
   };
   const pickRefs = (hdr.refs ?? []).filter((r) => picked.has(r)); const mine = partOf(pickRefs);
   const rPick = noWhole(buildOp('RTN', { ...mine.hdr, counted: true, hasPhoto: false }, mine.lines, d.snap.balances, d.today, d.today, name), mine.hdr);
@@ -592,7 +617,7 @@ export function OpForm({ d, type, draft, prefill, inbox, card, onDone, onBack, o
       <RequestNotes notes={said?.notes} />
       {shown.err.map((e) => <Alert key={e} tone="crit">{e}</Alert>)}
       {shown.warn.map((w) => <Alert key={w} tone="warn">{w}</Alert>)}
-      {isRtn ? <ReturnLines d={d} hdr={hdr} setHdr={setHdr} lines={lines} set={set} onSheet={(f) => setSheetFiles((x) => [...x, f])} pick={partial ? { on: picked, set: setPicked } : undefined} brief={partial} />
+      {isRtn ? <ReturnLines d={d} hdr={hdr} setHdr={setHdr} lines={lines} set={set} onSheet={(f) => setSheetFiles((x) => [...x, f])} pick={partial ? { on: picked, set: setPicked } : undefined} brief={partial} draftId={draftId} />
         : swapApprover || sent ? <SwapSteps d={d} lines={lines} eff={eff} /> : <SwapLines d={d} lines={lines} set={set} />}
       {!swapApprover && !sent && list.length > 0 && <details className="group rounded-xl border border-line bg-surface">
         <summary className="flex cursor-pointer items-center gap-2 p-3 text-sm marker:content-none"><ChevronDown className="size-4 text-muted transition group-open:rotate-180" /><b>الأثر على المخزون</b><span className="text-muted">{fmt(list.length)} صنف</span></summary>
@@ -620,7 +645,8 @@ export function OpForm({ d, type, draft, prefill, inbox, card, onDone, onBack, o
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="ghost" onClick={onBack}><ArrowLeft className="size-4 rotate-180" /> كل العمليات</Button>
         <span className={cn('grid size-9 place-items-center rounded-xl', GROUP_TONE[meta.grp])}><I className="size-4.5" /></span>
-        <div><b className="text-lg">{meta.ar}</b><p className="text-xs text-muted">{meta.desc}</p></div>
+        <div><b className="text-lg">{hdr.mk ? 'مرتجع أمازون ونون' : meta.ar}</b><p className="text-xs text-muted">{hdr.mk ? 'اللي رجع من أوردرات أمازون ونون: سليم، نضافة، هالك، والناقص مفقود' : meta.desc}</p></div>
+        {isRtn && serverEdition && onMarket && !draftId && !inbox && !(hdr.refs ?? []).length && <Seg value={hdr.mk ? 'mk' : 'shop'} onChange={(v) => onMarket(v === 'mk')} label="مرتجع" options={[['shop', 'فيندور'], ['mk', 'أمازون ونون']]} />}
         {draftId && <Pill tone="warn">مسودة</Pill>}
         {type === 'CNT' && <Button variant="ghost" className="ms-auto print:hidden" onClick={() => nav('/operations?tab=counts')}><FileText className="size-4" /> تقرير الجرد</Button>}
       </div>
@@ -648,8 +674,8 @@ export function OpForm({ d, type, draft, prefill, inbox, card, onDone, onBack, o
             <LostOrders d={d} picked={Object.fromEntries(lines.map((l) => [l.sku, l.q]))}
               onToggle={(s, add) => set((l) => add ? addLine(l, s, 1, { res: 'FOUND' }, from ? qty(d.snap.balances, s, from) : undefined) : l.flatMap((x) => (x.sku !== s ? [x] : x.q > 1 ? [{ ...x, q: x.q - 1 }] : [])))} />
           </Card>}
-          <Card title={type === 'RTN' ? 'المرتجعات بالبوليصة' : type === 'CNT' ? 'ورقة الجرد' : type === 'SWP' ? 'التبديلات' : 'الأصناف'}>
-            {type === 'RTN' ? <ReturnLines d={d} hdr={hdr} setHdr={setHdr} lines={lines} set={set} onSheet={(f) => setSheetFiles((x) => [...x, f])} pick={partial ? { on: picked, set: setPicked } : undefined} inbox={inbox} />
+          <Card title={type === 'RTN' ? (hdr.mk ? 'المرتجعات برقم الأوردر' : 'المرتجعات بالبوليصة') : type === 'CNT' ? 'ورقة الجرد' : type === 'SWP' ? 'التبديلات' : 'الأصناف'}>
+            {type === 'RTN' ? <ReturnLines d={d} hdr={hdr} setHdr={setHdr} lines={lines} set={set} onSheet={(f) => setSheetFiles((x) => [...x, f])} pick={partial ? { on: picked, set: setPicked } : undefined} inbox={inbox} take={take} draftId={draftId} />
               : type === 'CNT' ? <CountSheet d={d} hdr={hdr} setHdr={setHdr} focus={prefill} />
               : type === 'SWP' ? (swapApprover ? <SwapView d={d} lines={lines} /> : <SwapLines d={d} lines={lines} set={set} />)
               : <div className="grid gap-3"><VariantPicker d={d} from={from} onAdd={(s, q) => set((l) => addLine(l, s, q, type === 'LOS' ? { res: 'FOUND' } : type === 'FRC' ? { rej: 0 } : type === 'SRT' ? { to: 'READY' } : {}, from && !MAY_GO_NEGATIVE.has(type) ? qty(d.snap.balances, s, from) : undefined))} /><SimpleLines d={d} type={type} lines={lines} set={set} from={from} /></div>}
@@ -697,7 +723,7 @@ export function OpForm({ d, type, draft, prefill, inbox, card, onDone, onBack, o
           </Card>
         </div>
       </div>
-      <OpHistory d={d} type={type} label={meta.ar} onOpen={onOpen} />
+      <OpHistory d={d} type={hdr.mk ? 'MKR' : type} label={hdr.mk ? 'مرتجع أمازون ونون' : meta.ar} onOpen={onOpen} />
     </div>
   );
 }
@@ -792,13 +818,16 @@ export default function Operations() {
   // «افتح» on a returns sheet in the WhatsApp inbox: /operations?op=RTN&inbox=<id>
   const inboxId = Number(sp.get('inbox')) || 0; const inboxQ = useInbox(inboxVisible() && op === 'RTN' && !!inboxId);
   const inboxItem = inboxId ? (inboxQ.data ?? []).find((x) => x.id === inboxId && x.slot === 'returns' && (x.status === 'new' || x.status === 'busy')) : undefined;
+  // «وصل» on the Amazon / noon page: /operations?op=RTN&mk=<line>,<line> (mk=1: that kind of return, nothing chosen yet)
+  const mkP = op === 'RTN' ? sp.get('mk') : null;
   // leaving the form (or picking another operation) drops the items an alert sent with it
   const nav = useNavigate();
   useEffect(() => { if (op === 'RCV' && !draftId) nav('/deliveries'); }, [op, draftId, nav]);   // a receipt is answered on a factory delivery, never written here
-  const go = (p: Record<string, string | null>) => { const n = new URLSearchParams(sp); if ('op' in p) { n.delete('skus'); n.delete('inbox'); } for (const k in p) { const v = p[k]; if (v == null) n.delete(k); else n.set(k, v); } setSp(n); };
+  const go = (p: Record<string, string | null>) => { const n = new URLSearchParams(sp); if ('op' in p) { n.delete('skus'); n.delete('inbox'); n.delete('mk'); } for (const k in p) { const v = p[k]; if (v == null) n.delete(k); else n.set(k, v); } setSp(n); };
+  const draftOf = (id: string | null) => (d?.snap.drafts ?? []).find((x) => x.id === id);
   // confirmed, sent or answered: the same operation's page stays, with an empty form for the next one
   const [round, setRound] = useState(0);
-  const again = (more: Record<string, string | null> = {}) => { setRound((n) => n + 1); go({ op, draft: null, ...more }); };
+  const again = (more: Record<string, string | null> = {}) => { setRound((n) => n + 1); go({ op, draft: null, ...(mkP || draftOf(draftId)?.hdr.mk ? { mk: '1' } : {}), ...more }); };
   if (error) return <ErrorBox error={error} />;
   if (isLoading || !d) return <Spinner />;
   const draft = draftId ? (d.snap.drafts ?? []).find((x) => x.id === draftId) ?? null : null;
@@ -812,7 +841,7 @@ export default function Operations() {
       <PageHead title="العمليات" sub="أي حركة بتغيّر المخزون بتتسجل هنا. الشحن بالإسكان من صفحة الأوردرات." />
       <Tabs value={tab} onChange={(t) => go({ tab: t === 'new' ? null : t, op: null, draft: null, new: null })} tabs={[['new', 'عملية جديدة'], ['docs', `آخر العمليات (${d.snap.docs.length})`], ['shops', `توريدات المحل${pendingShop ? ` · ${pendingShop}` : ''}`], ['counts', 'تقرير الجرد']]} />
       {tab === 'new' && (op && OPS.some((o) => o.type === op) && (op !== 'SWP' || canSwap())
-        ? <OpForm key={`${op}-${draftId ?? ''}-${skusP}-${inboxItem?.id ?? ''}-${round}`} d={d} type={op} draft={draft} prefill={prefill} inbox={op === 'RTN' && !draft ? inboxItem : undefined} onBack={() => go({ op: null, draft: null })} onSent={() => again()} onAnswered={() => again()} onDone={(no) => again(op === 'SHP' ? { doc: no } : {})} onOpen={(no) => go({ doc: no })} />
+        ? <OpForm key={`${op}-${draftId ?? ''}-${skusP}-${inboxItem?.id ?? ''}-${mkP ?? ''}-${round}`} d={d} type={op} draft={draft} prefill={prefill} inbox={op === 'RTN' && !draft ? inboxItem : undefined} take={mkP && !draft ? mkP.split(',').filter((x) => x !== '1') : undefined} onMarket={(on) => go({ mk: on ? '1' : null })} onBack={() => go({ op: null, draft: null })} onSent={() => again()} onAnswered={() => again()} onDone={(no) => again(op === 'SHP' ? { doc: no } : {})} onOpen={(no) => go({ doc: no })} />
         : <Launcher d={d} onPick={(t) => t === 'RCV' ? nav('/deliveries') : go({ op: t, draft: null })} onDraft={(x) => go({ op: x.type, draft: x.id })} onHold={() => go({ tab: 'holds', new: null })} />)}
       {tab === 'docs' && <Docs d={d} onOpen={(no) => go({ doc: no })} />}
       {tab === 'counts' && <CountReport d={d} />}
@@ -821,7 +850,7 @@ export default function Operations() {
       {tab === 'shops' && <Shops d={d} onOpen={(no) => go({ doc: no })} />}
       {openDoc && (openDoc.type === 'SHP' || openDoc.type === 'SRT' ? <ShopDetails key={openDoc.no} d={d} doc={openDoc} onClose={() => go({ doc: null })} onOpen={(no) => go({ doc: no })} />
         : <DocDetails key={openDoc.no} d={d} doc={openDoc} onClose={() => go({ doc: null })} onOpen={(no) => go({ doc: no })}
-          actions={openDoc.type === 'RCV' ? <ReceiveActions d={d} doc={openDoc} /> : openDoc.type === 'RTN' && <ReturnActions d={d} doc={openDoc} onEdit={(id) => go({ doc: null, tab: null, op: 'RTN', draft: id })} />} />)}
+          actions={openDoc.type === 'RCV' ? <ReceiveActions d={d} doc={openDoc} /> : (openDoc.type === 'RTN' || openDoc.type === 'MKR') && <ReturnActions d={d} doc={openDoc} onEdit={(id) => go({ doc: null, tab: null, op: 'RTN', draft: id })} />} />)}
     </>
   );
 }

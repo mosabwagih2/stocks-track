@@ -4456,5 +4456,20 @@
 "تعديل الاستلام بيتسجل مع موافقة المصنع بس": "A receipt correction is only recorded with the factory's approval",
 "حركات التعديل {0} مش زي اللي المصنع وافق عليه.": "The movements of correction {0} do not match what the factory approved.",
 "اتعدّل بعد اعتراض المخزن": "Changed after a warehouse objection",
-"الاستلام ده اتعدّل بعد كده بموافقة المصنع. القطع تحت زي ما اتستلمت أول مرة، والمتسجل دلوقتي {0} قطعة. التفاصيل في صفحة توريدات المصنع.": "This receipt was changed later with the factory's approval. The pieces below are as first received; {0} {0#pc is|pcs are} recorded now. Details are on the Factory deliveries page."
+"الاستلام ده اتعدّل بعد كده بموافقة المصنع. القطع تحت زي ما اتستلمت أول مرة، والمتسجل دلوقتي {0} قطعة. التفاصيل في صفحة توريدات المصنع.": "This receipt was changed later with the factory's approval. The pieces below are as first received; {0} {0#pc is|pcs are} recorded now. Details are on the Factory deliveries page.",
+"بتتسجل زي مرتجع الشيت بالظبط: كله سليم وانت تعلّم اللي غير كده، والقطع بتدخل المخزن بعد موافقة المدير{0}": "Recorded exactly like a sheet return: everything is good unless you mark it, and the pieces go into stock after the manager approves{0}",
+"سجّل المختارين في مرتجع واحد ({0})": "Record the chosen in one return ({0})",
+"كمّل المرتجع": "Continue the return",
+"المرتجع {0} ناقص بياناته. افتحه تاني من صفحة أمازون ونون.": "Return {0} is missing its details. Open it again from the Amazon & Noon page.",
+"المرتجع {0} جرده {1} ومستني موافقة المدير": "Return {0} was counted by {1} and is waiting for the manager's approval",
+"المرتجع {0} متسجل في مرتجع لسه ما اتأكدش؛ خلّصه أو أرشف المسودة الأول.": "Return {0} is in a return that is not confirmed yet; finish it or archive the draft first.",
+"{0}: اتسجل له مرتجع{1}": "{0}: already returned{1}",
+"{0}: مش في المرتجعات المتوقعة": "{0}: not in the expected returns",
+"{0}: في مرتجع تاني لسه ما اتأكدش": "{0}: in another return that is not confirmed yet",
+"{0}: مالقيتش فيه ولا رقم أوردر من المرتجعات المتوقعة.": "{0}: no order number from the expected returns was found in it.",
+"شيت أمازون ونون مش متاح دلوقتي: {0}": "The Amazon & Noon sheet is not available now: {0}",
+"بجيب المرتجعات المتوقعة من شيت أمازون ونون…": "Getting the expected returns from the Amazon & Noon sheet…",
+"المتوقع يرجع دلوقتي {0} مرتجع. اكتب رقم الأوردر أو اختارهم من صفحة أمازون ونون.": "{0} {0#return is|returns are} expected now. Type the order number or choose them on the Amazon & Noon page.",
+"اللي رجع من أوردرات أمازون ونون: سليم، نضافة، هالك، والناقص مفقود": "What came back from Amazon and Noon orders: good, to clean, damaged, and the missing as lost",
+"المرتجعات برقم الأوردر": "Returns by order number"
 }

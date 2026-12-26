@@ -39,15 +39,16 @@ function facts(d: Derived, doc: Doc, pieces: number, varieties: number): [string
   if (s('ref')) out.push(['رقم الإذن', <span className="num">{s('ref')}</span>]);
   if (h.declared != null && h.declared !== '') out.push(['المكتوب في الورقة', <span className={cn('num', Number(h.declared) !== pieces && 'font-semibold text-warn')}>{fmt(Number(h.declared))}{Number(h.declared) !== pieces ? ` (فرق ${fmt(pieces - Number(h.declared))})` : ''}</span>]);
   if (s('channel')) out.push(['القناة', channelName(s('channel')!)]);
-  if (doc.type === 'RTN' && list('refs')) out.push(['البوالص', <span className="num">{fmt(list('refs'))}</span>]);
-  const kept = doc.type === 'RTN' ? refsOf(d.snap, doc.no).reduce((a, r) => a + (r.marks?.mp ?? 0), 0) : 0;
+  const ret = doc.type === 'RTN' || doc.type === 'MKR';   // an Amazon / noon return is the same operation
+  if (ret && list('refs')) out.push([doc.type === 'MKR' ? 'الأوردرات' : 'البوالص', <span className="num">{fmt(list('refs'))}</span>]);
+  const kept = ret ? refsOf(d.snap, doc.no).reduce((a, r) => a + (r.marks?.mp ?? 0), 0) : 0;
   if (kept) out.push(['تسليم جزئي (مع العميل)', <span className="num">{fmt(kept)}</span>]);
-  if (doc.type === 'RTN' && Array.isArray(h.sheets) && h.sheets.length) out.push(['الشيت', <span className="break-all text-sm">{(h.sheets as string[]).join('، ')}</span>]);
-  if (doc.type === 'RTN' && s('editOf')) out.push(['تعديل على', <span className="num">{s('editOf')}</span>]);
-  if (doc.type === 'RTN' && s('sortedBy')) out.push(['فرزه', `${s('sortedBy')}${s('sortedOn') ? ` · ${dmy(s('sortedOn')!)}` : ''}`]);
+  if (ret && Array.isArray(h.sheets) && h.sheets.length) out.push(['الشيت', <span className="break-all text-sm">{(h.sheets as string[]).join('، ')}</span>]);
+  if (ret && s('editOf')) out.push(['تعديل على', <span className="num">{s('editOf')}</span>]);
+  if (ret && s('sortedBy')) out.push(['فرزه', `${s('sortedBy')}${s('sortedOn') ? ` · ${dmy(s('sortedOn')!)}` : ''}`]);
   if (doc.type === 'SWP' && s('requestedBy')) out.push(['طلبه', `${s('requestedBy')}${s('requestedOn') ? ` · ${dmy(s('requestedOn')!)}` : ''}`]);
-  if ((doc.type === 'RTN' || doc.type === 'SWP') && s('approvedBy')) out.push(['وافق عليه', s('approvedBy')]);
-  if ((doc.type === 'RTN' || doc.type === 'SWP') && Array.isArray(h.reviewNotes)) { const ns = (h.reviewNotes as { by: string; text: string }[]).filter((n) => n.text); if (ns.length) out.push(['الملاحظات', <span className="grid gap-0.5 text-sm">{ns.map((n, i) => <span key={i}><b>{n.by}:</b> {n.text}</span>)}</span>]); }
+  if ((ret || doc.type === 'SWP') && s('approvedBy')) out.push(['وافق عليه', s('approvedBy')]);
+  if ((ret || doc.type === 'SWP') && Array.isArray(h.reviewNotes)) { const ns = (h.reviewNotes as { by: string; text: string }[]).filter((n) => n.text); if (ns.length) out.push(['الملاحظات', <span className="grid gap-0.5 text-sm">{ns.map((n, i) => <span key={i}><b>{n.by}:</b> {n.text}</span>)}</span>]); }
   if (doc.type === 'SCN' && list('refs')) out.push(['الأوردرات', <span className="num">{fmt(list('refs'))}</span>]);
   if (s('emp')) out.push(['الموظف', s('emp')]);
   if (doc.type === 'FSD') out.push(['نوع الإرسال', h.kind === 'scrap' ? 'تسليم هالك' : 'غسيل (هيرجع)']);

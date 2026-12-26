@@ -1,5 +1,5 @@
 import type { Doc, Move, Order } from './types';
-import type { ReturnMarks } from './ops';
+import { mkOrder, type OpHdr, type ReturnMarks } from './ops';
 
 /** One returned order with pieces that did not come back. */
 export interface LostOrder {
@@ -31,7 +31,8 @@ export function lostOrders(docs: Doc[], orders: Order[], moves: Move[]): LostOrd
   /** returns with marks: the lost pieces of the ledger no order took yet, per sku */
   const rest = new Map<string, Record<string, number>>();
   for (const d of docs) {
-    if (d.type !== 'RTN' || d.status !== 'done') continue;
+    if ((d.type !== 'RTN' && d.type !== 'MKR') || d.status !== 'done') continue;
+    const mk = d.hdr.mk as OpHdr['mk'];   // Amazon / noon: the order is in the return itself
     const parcels = (d.hdr.parcels as Parcel[] | undefined) ?? null;
     if (parcels) {
       for (const p of parcels) {
@@ -47,7 +48,7 @@ export function lostOrders(docs: Doc[], orders: Order[], moves: Move[]): LostOrd
     const pool: Record<string, number> = {}; if (marked.length) for (const m of moves) if (m.doc === d.no && m.to === 'LOST') pool[m.sku] = (pool[m.sku] ?? 0) + m.qty;
     if (Object.keys(pool).length) {
       for (const [key, m] of marked) {
-        const ref = clean(key); const o = byRef.get(ref); const items: LostOrder['items'] = (o?.lines ?? []).map((sku) => ({ sku, missing: false })); let n = 0;
+        const line = mk?.[key]; const o = line ? mkOrder(line.order, line) : byRef.get(clean(key)); const ref = line?.order ?? clean(key); const items: LostOrder['items'] = (o?.lines ?? []).map((sku) => ({ sku, missing: false })); let n = 0;
         for (const [sku, x] of Object.entries(m)) {
           let left = x.as ? 0 : Math.min(Math.max(0, Math.floor(x.l ?? 0)), pool[sku] ?? 0); if (!left) continue;
           pool[sku] -= left; n += left;

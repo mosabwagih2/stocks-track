@@ -85,6 +85,21 @@ final class State
                 $this->docs[(string)($d['no'] ?? '')] = $d;
             }
         }
+        // an Amazon / noon line in a return not confirmed yet shows where that return stands (domain/market.ts withDraftCounts)
+        $in = [];
+        foreach ($state['docs'] ?? [] as $d) {
+            $r = $d['hdr']['review'] ?? null;
+            if (($d['status'] ?? '') === 'draft' && ($d['type'] ?? '') === 'RTN' && !empty($d['hdr']['mk']) && is_array($r)) {
+                foreach ($d['hdr']['refs'] ?? [] as $ref) {
+                    $in[(string)$ref] = ['state' => (string)($r['state'] ?? ''), 'by' => (string)($r['by'] ?? ''), 'at' => $r['at'] ?? null, 'pieces' => [], 'note' => '', 'draft' => (string)$d['id']];
+                }
+            }
+        }
+        foreach ($in ? $this->raw['mkpost'] ?? [] : [] as $k => $p) {
+            if (isset($in[$p['id']]) && empty($p['ret'])) {
+                $this->raw['mkpost'][$k]['count'] = $in[$p['id']];
+            }
+        }
         $store = [];
         for ($i = count($this->raw['moves']) - 1; $i >= 0; $i--) {   // the app keeps the newest first
             $m = $this->raw['moves'][$i];
