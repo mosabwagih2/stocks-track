@@ -1,6 +1,6 @@
 import { searchable } from '@/femini/i18n';
 import { SUPPLY_AR, SUPPLY_TONE, suppliedLines, supplyState } from '@/femini/domain/shop';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DateField } from '@/femini/components/DateField';
 import { ArrowDownToLine, ArrowLeft, ArrowUpFromLine, Ban, ClipboardCheck, Factory, FileText, Minus, Plus, Printer, Pencil, Recycle, RotateCcw, ScanLine, Search, Shuffle, ArrowLeftRight, Hand, Store, Trash2, Truck, Undo2, Save, Upload, ChevronDown, X } from 'lucide-react';
 import { useAct, useDerived } from '@/femini/hooks/data';
@@ -13,9 +13,12 @@ import { Spinner } from '@/femini/components/Spinner';
 import { LOCS, LOC_AR, LOC_COLOR, TYPE_AR, sortColors } from '@/femini/domain/constants';
 import { docPieces, locTotal, qty } from '@/femini/domain/ledger';
 import { findByCode, skuLabel } from '@/femini/domain/orders';
-import { addDays, dmy } from '@/femini/domain/dates';
+import { addDays, cairoDay, dmy, timeCairo } from '@/femini/domain/dates';
 import { buildOp, effects, GROUP_AR, KEPT_WHOLE, keptWhole, markOf, mkOrder, noPhoto, returnCode, returnKind, splitReturn, uncount, returnOrder, MAY_GO_NEGATIVE, OPS, orderMarks, returnLines, type OpGroup, type OpHdr, type OpLine, type OpType, type ReturnExtra, type ReturnExtras, type ReturnMark, type ReturnMarks, type MkLineRef } from '@/femini/domain/ops';
 import { postId, type MkPost, didItComeBack, earlyReturn, exitOf, linesByCode, marketDrafts, stockFrom, postsByCode, type ExpectedReturn } from '@/femini/domain/market';
+import { newDraftId, useAutoDraft, useUnsavedDrafts } from '@/femini/hooks/autoDraft';
+import { countOrder } from '@/femini/domain/count';
+import { draftSize } from '@/femini/domain/autoDraft';
 import { MarketNotSet, useMarketData, useMarketView } from '@/femini/hooks/market';
 import { LostOrders } from '@/femini/components/LostOrders';
 import { returnCodesFromSheet } from '@/femini/domain/returnsSheet';
@@ -60,6 +63,9 @@ function StateTiles({ d, value, onChange, locs, label }: { d: Derived; value?: L
   );
 }
 
+/** what a draft holds and when it was last written */
+const draftLine = (x: OpDraft) => { const n = draftSize(x.type, x.hdr, x.lines); return `${fmt(n)} ${x.type === 'RTN' ? 'أوردر' : 'صنف'} · ${dmy(cairoDay(x.updatedAt))} ${timeCairo(x.updatedAt)}`; };
+
 /* ------------------------------------------------------------------ launcher */
 function Launcher({ d, onPick, onDraft, onHold }: { d: Derived; onPick: (t: OpType) => void; onDraft: (x: OpDraft) => void; onHold: () => void }) {
   const nav = useNavigate(); const act = useAct();
@@ -80,7 +86,7 @@ function Launcher({ d, onPick, onDraft, onHold }: { d: Derived; onPick: (t: OpTy
             return (
               <div key={x.id} className="flex items-center gap-3 rounded-xl border border-warn/40 bg-warn/5 p-3">
                 <I className="size-5 text-warn" />
-                <button className="min-w-0 flex-1 text-start" onClick={() => onDraft(x)}><b className="flex flex-wrap items-center gap-1.5">{x.type === 'RTN' && returnKind(x.hdr as OpHdr) === 'mk' ? 'مرتجع أمازون ونون' : TYPE_AR[x.type]}{(x.hdr.review as ReturnReview | undefined)?.state === 'pending' ? <Pill tone="warn">مستني موافقة</Pill> : (x.hdr.review as ReturnReview | undefined)?.state === 'rejected' ? <Pill tone="crit">رجع للتعديل</Pill> : null}</b><span className="text-xs text-muted">{x.lines.length} صنف · {x.updatedAt.slice(0, 16).replace('T', ' ')}{(x.hdr.review as ReturnReview | undefined)?.by ? ` · ${x.type === 'SWP' ? 'طلبه' : 'فرزه'} ${(x.hdr.review as ReturnReview).by}` : ''}</span></button>
+                <button className="min-w-0 flex-1 text-start" onClick={() => onDraft(x)}><b className="flex flex-wrap items-center gap-1.5">{x.type === 'RTN' && returnKind(x.hdr as OpHdr) === 'mk' ? 'مرتجع أمازون ونون' : TYPE_AR[x.type]}{(x.hdr.review as ReturnReview | undefined)?.state === 'pending' ? <Pill tone="warn">مستني موافقة</Pill> : (x.hdr.review as ReturnReview | undefined)?.state === 'rejected' ? <Pill tone="crit">رجع للتعديل</Pill> : null}</b><span className="text-xs text-muted">{draftLine(x)}{(x.hdr.review as ReturnReview | undefined)?.by ? ` · ${x.type === 'SWP' ? 'طلبه' : 'فرزه'} ${(x.hdr.review as ReturnReview).by}` : ''}</span></button>
                 <Button size="sm" variant="ghost" aria-label="أرشفة المسودة" onClick={() => act(() => repo.deleteDraft(x.id), 'تمت أرشفة المسودة؛ يمكن استرجاعها من السجل')}><Trash2 className="size-4" /></Button>
               </div>);
           })}</div>
@@ -512,7 +518,9 @@ function CountSheet({ d, hdr, setHdr, focus }: { d: Derived; hdr: OpHdr; setHdr:
   const models = d.modelOrder; const fset = useMemo(() => new Set(focus ?? []), [focus]);
   const [model, setModel] = useState(fset.size ? FOCUS : models[0] ?? ''); const [q, setQ] = useState('');
   const state = hdr.state ?? 'READY'; const cnt = hdr.cnt ?? {}; const snap = hdr.snap ?? {};
-  const skus = d.snap.skus.filter((s) => (model === FOCUS ? fset.has(s.id) : s.model === model) && (!q || `${searchable(s.color)} ${s.size}`.toLowerCase().includes(q.toLowerCase())));
+  // a whole colour with its sizes, then the next one: the way the shelves are counted
+  const skus = countOrder(d.snap.skus.filter((s) => (model === FOCUS ? fset.has(s.id) : s.model === model) && (!q || `${searchable(s.color)} ${s.size}`.toLowerCase().includes(q.toLowerCase()))), models, d.snap.sizes);
+  const group = (s: (typeof skus)[number]) => `${s.model}|${s.color}`; const inGroup = new Map<string, { n: number; done: number }>(); for (const s of skus) { const g = inGroup.get(group(s)) ?? { n: 0, done: 0 }; g.n++; if (s.id in cnt) g.done++; inGroup.set(group(s), g); }
   const setCnt = (sku: string, v: string) => {
     if (v === '') { setHdr(uncount(hdr, sku)); return; }   // the number wiped is the item not counted, as the × beside it
     const c = { ...cnt }; const s = { ...snap };
@@ -529,11 +537,12 @@ function CountSheet({ d, hdr, setHdr, focus }: { d: Derived; hdr: OpHdr; setHdr:
       </div>
       <Alert tone="info">العدّ أعمى: الرصيد اللي على السيستم مش بيظهر لحد ما تكشف الفروق. اتعدّ {fmt(counted)} صنف.</Alert>
       <TableWrap maxHeight="480px"><table className="text-sm"><thead><tr><th className={th}>الصنف</th><th className={th}>العدد الفعلي</th>{hdr.reveal && <><th className={th}>على السيستم</th><th className={th}>الفرق</th></>}</tr></thead>
-        <tbody>{skus.map((s) => { const has = s.id in cnt; const now = qty(d.snap.balances, s.id, state); const diff = has ? cnt[s.id] - now : 0; return (
-          <tr key={s.id} className={has ? 'bg-accent/5' : ''}><td className={td}>{model === FOCUS ? <span className="font-mono">{s.model} · </span> : null}{s.color} · {s.size}</td>
+        <tbody>{skus.map((s, i) => { const g = inGroup.get(group(s))!; const has = s.id in cnt; const now = qty(d.snap.balances, s.id, state); const diff = has ? cnt[s.id] - now : 0; return (
+          <Fragment key={s.id}>{(!i || group(skus[i - 1]) !== group(s)) && <tr className="bg-lav"><th scope="colgroup" colSpan={hdr.reveal ? 4 : 2} className={cn(td, 'text-start text-sm font-semibold')}>{model === FOCUS && <span className="font-mono">{s.model} · </span>}{s.color} <span className={cn('num ms-1 text-xs font-medium', g.done === g.n ? 'text-good' : 'text-muted')}>{g.done === g.n ? '✓ ' : ''}{g.done}/{g.n}</span></th></tr>}
+          <tr className={has ? 'bg-accent/5' : ''}><td className={td}>{model === FOCUS ? <span className="font-mono">{s.model} · </span> : null}{s.color} · {s.size}</td>
             <td className={td}><span className="inline-flex items-center gap-1"><input type="number" min={0} value={has ? cnt[s.id] : ''} onChange={(e) => setCnt(s.id, e.target.value)} className="w-16 sm:w-24" aria-label={`عدد ${s.color} ${s.size}`} />{has && <Button size="sm" variant="ghost" title="الغي جرد الصنف ده" aria-label={`الغي جرد ${s.color} ${s.size}`} onClick={() => setHdr(uncount(hdr, s.id))}><X className="size-4" /></Button>}</span></td>
             {hdr.reveal && <><td className={td + ' font-mono'}>{fmt(now)}</td><td className={td}>{!has ? '—' : diff === 0 ? <Pill tone="good">مطابق</Pill> : diff < 0 ? <Pill tone="crit">عجز {-diff}</Pill> : <Pill tone="warn">زيادة {diff}</Pill>}</td></>}
-          </tr>); })}</tbody></table></TableWrap>
+          </tr></Fragment>); })}</tbody></table></TableWrap>
       {counted > 0 && <Button onClick={() => setHdr({ ...hdr, reveal: !hdr.reveal })}>{hdr.reveal ? 'اخفي الفروق' : 'اكشف الفروق وراجعها'}</Button>}
       {hdr.reveal && Object.keys(snap).some((k) => snap[k] !== qty(d.snap.balances, k, state)) && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!hdr.ack} onChange={(e) => setHdr({ ...hdr, ack: e.target.checked })} /> موافق إن الفرق يتحسب على الرصيد الحالي</label>}
     </div>
@@ -588,7 +597,7 @@ export function OpForm({ d, type, draft, prefill, inbox, take, start, card, onDo
   const set: SetLines = (f) => setLinesState(f);
   const [date, setDate] = useState(draft?.date ?? d.today); const [photo, setPhoto] = useState<File | null>(null); const [busy, setBusy] = useState(false);
   const [sheetFiles, setSheetFiles] = useState<File[]>([]);   // the returns sheets uploaded in this form (a customer return keeps them as originals)
-  const [draftId, setDraftId] = useState(draft?.id);
+  const [draftId, setDraftId] = useState(draft?.id); const draftKey = useRef(draft?.id);   // known at once, also while its first save is on the way
   const from = SOURCE[type]?.(hdr);
   const name = (s: string) => skuLabel(d.skuMap, s);
   const askedMk = draft?.hdr.review ? (draft.hdr as OpHdr).mk ?? {} : {};   // sent by the admin without a picture: not asked for again
@@ -635,7 +644,8 @@ export function OpForm({ d, type, draft, prefill, inbox, take, start, card, onDo
       if (bad.length) alert(`مقدرتش أفتح تذكرة لـ:\n${bad.join('\n')}`);
     }
     const res = await act(() => repo.postOp({ type, date, hdr, lines, photo, sheets: type === 'RTN' ? sheetFiles : undefined }), (x) => `اتأكدت ${x.doc} (${fmt(x.pieces)} قطعة)`);
-    if (res && draftId) await repo.deleteDraft(draftId);
+    if (res) auto.finish();
+    if (res && draftKey.current) await repo.deleteDraft(draftKey.current);
     if (res && type === 'RTN') closeInbox(`${res.doc} · ${fmt((hdr.refs ?? []).length)} أوردر مرتجع`);
     setBusy(false); if (res) onDone(res.doc);
   };
@@ -650,8 +660,8 @@ export function OpForm({ d, type, draft, prefill, inbox, take, start, card, onDo
   const swapApprover = !!swapReview && swapReview.state === 'pending' && !!swapReview.side && swapReview.side !== mySide;
   const sendSwap = async () => {
     setBusy(true);
-    const id = await act(() => repo.submitSwap({ id: draftId, date, hdr, lines, note: rnote, side: mySide }), `اتبعت طلب التبديل؛ ${swapOther} هيوافق عليه`);
-    setBusy(false); if (id) { setRnote(''); onSent(); }
+    const id = await act(() => repo.submitSwap({ id: draftKey.current, date, hdr, lines, note: rnote, side: mySide }), `اتبعت طلب التبديل؛ ${swapOther} هيوافق عليه`);
+    setBusy(false); if (id) { auto.finish(); setRnote(''); onSent(); }
   };
   const answerSwap = async (ok: boolean) => {
     if (!ok && !rnote.trim()) { alert('اكتب سبب الرجوع عشان صاحب الطلب يعرف يعدّل إيه.'); return; }
@@ -663,13 +673,13 @@ export function OpForm({ d, type, draft, prefill, inbox, take, start, card, onDo
   const send = async () => {
     setBusy(true); const two = splitReturn(hdr).length > 1;
     // counted: every order that came back with a problem gets its ticket now, with the details, before the approver even looks
-    const key = draftId ?? `D${Date.now().toString(36)}`;
+    const key = draftKey.current ?? newDraftId();
     const { got, bad } = await openTickets(hdr, hdr.refs ?? [], { by: actor(), when: new Date().toISOString(), link: returnLink(key), note: rnote });
     const h: OpHdr = Object.keys(got).length ? { ...hdr, tickets: { ...(hdr.tickets ?? {}), ...got } } : hdr;
     if (bad.length) alert(`مقدرتش أفتح تذكرة لـ:\n${bad.join('\n')}`);
     const id = await act(() => repo.submitReturn({ id: key, date, hdr: h, lines, sheets: sheetFiles, note: rnote }), Object.keys(got).length ? `اتبعت المرتجع لمدير المخزن يوافق عليه، واتفتح ${fmt(Object.keys(got).length)} تذكرة للأوردرات اللي فيها مشكلة` : two ? 'اتبعت لمدير المخزن يوافق: مرتجع لفيندور ومرتجع لأمازون ونون' : 'اتبعت المرتجع لمدير المخزن يوافق عليه');
     if (id) closeInbox(`مرتجع ${fmt((hdr.refs ?? []).length)} أوردر اتبعت للموافقة`);
-    setBusy(false); if (id) { setRnote(''); onSent(); }
+    setBusy(false); if (id) { auto.finish(); setRnote(''); onSent(); }
   };
   // the approver's answer on some orders only: the rest of the return keeps waiting (one order with a problem doesn't hold up the others)
   // (the card starts with all of them chosen: one answer for the return, or take off the ones to leave waiting)
@@ -708,7 +718,11 @@ export function OpForm({ d, type, draft, prefill, inbox, take, start, card, onDo
     setBusy(false); setPicked(new Set());
   };
   const addNote = async () => { if (await act(() => repo.noteReturn(draftId!, rnote), 'اتكتبت الملاحظة') !== undefined) setRnote(''); };
-  const saveDraft = async () => { const id = await act(() => repo.saveDraft({ id: draftId, type, date, hdr: (review ? { ...hdr, review } : hdr) as Record<string, unknown>, lines: lines as unknown as Record<string, unknown>[] }), 'اتحفظت المسودة'); if (id) setDraftId(id); };
+  const saveDraft = async () => { const id = await act(() => repo.saveDraft({ id: draftKey.current, type, date, hdr: (review ? { ...hdr, review } : hdr) as Record<string, unknown>, lines: lines as unknown as Record<string, unknown>[] }), 'اتحفظت المسودة'); if (id) { draftKey.current = id; setDraftId(id); auto.saved(); } };
+  // left before it is confirmed: kept as a draft by itself. Not a request already waiting for an answer (its changes are sent, never slipped in)
+  const auto = useAutoDraft({ on: !card && review?.state !== 'pending' && !swapReview, busy, now: { type, date, hdr: review ? ({ ...hdr, review } as OpHdr) : hdr, lines }, id: draftKey, onSaved: setDraftId, opened: !draft && !!(take?.length || inbox) });
+  const mineEmpty = !draft && !draftId && !draftSize(type, hdr as Record<string, unknown>, lines);
+  const waiting = mineEmpty && !card && !take?.length && !inbox ? [...(d.snap.drafts ?? [])].reverse().filter((x) => x.type === type && !x.hdr.review) : [];
   if (card) {
     const sent = isSwp && swapReview?.state === 'pending' && !swapApprover && !editing;   // the user's own request: what was sent, until they ask to change it
     const shown = partial ? rPick : r; const list = partial ? effects(withExits(mine.hdr, rPick.moves), d.snap.balances).filter((x) => x.ch.length) : eff; const said = isRtn ? review : swapReview;
@@ -748,6 +762,9 @@ export function OpForm({ d, type, draft, prefill, inbox, take, start, card, onDo
         {draftId && <Pill tone="warn">مسودة</Pill>}
         {type === 'CNT' && <Button variant="ghost" className="ms-auto print:hidden" onClick={() => nav('/operations?tab=counts')}><FileText className="size-4" /> تقرير الجرد</Button>}
       </div>
+      {waiting.length > 0 && <Alert tone="info"><span className="flex flex-wrap items-center gap-x-3 gap-y-2"><span className="min-w-40 flex-1">فيه مسودة ما خلصتش: {draftLine(waiting[0])}{waiting.length > 1 ? `، و${fmt(waiting.length - 1)} كمان في العمليات` : ''}</span>
+        <Button size="sm" variant="primary" onClick={() => nav(`/operations?op=${type}&draft=${encodeURIComponent(waiting[0].id)}`)}>كمّلها</Button>
+        <Button size="sm" variant="ghost" onClick={() => void act(() => repo.deleteDraft(waiting[0].id), 'تمت أرشفة المسودة؛ يمكن استرجاعها من السجل')}>امسحها</Button></span></Alert>}
       {type === 'RTN' && hdr.editOf && <Alert tone="info">بتعدّل المرتجع {hdr.editOf}: اتفتح للتعديل (القطع رجعت زي ما كانت). عدّل اللي محتاجه وأكّد، وبيتسجل مرتجع جديد بداله.</Alert>}
       {!draft && prefill?.length ? <Alert tone="info">{type === 'CNT' ? `جاي من التنبيه: ${fmt(prefill.length)} صنف محتاج جرد، ظاهرين تحت في «أصناف التنبيه». اعدّهم واكشف الفروق قبل التأكيد.` : `جاي من التنبيه: اتملى ${fmt(lines.length)} صنف بكل قطعهم${type === 'LOS' ? '، والكل متعلّم «لقيناه». غيّر اللي اتشطب' : ''}. راجع الكميات قبل التأكيد.`}</Alert> : null}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -936,6 +953,7 @@ export default function Operations() {
   // confirmed, sent or answered: the same operation's page stays, with an empty form for the next one
   const [round, setRound] = useState(0);
   const again = (more: Record<string, string | null> = {}) => { setRound((n) => n + 1); go({ op, draft: null, ...more }); };
+  useUnsavedDrafts(!!d);
   if (error) return <ErrorBox error={error} />;
   if (isLoading || !d) return <Spinner />;
   const draft = draftId ? (d.snap.drafts ?? []).find((x) => x.id === draftId) ?? null : null;

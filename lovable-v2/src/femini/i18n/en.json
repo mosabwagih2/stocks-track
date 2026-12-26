@@ -4637,5 +4637,12 @@
 "اتقفلوا لوحدهم لأنهم اترفعوا بإيد ({0})": "Closed by themselves: uploaded by hand ({0})",
 "اترفع بإيد": "Uploaded by hand",
 "الغي جرد الصنف ده": "Remove this item from the count",
-"الغي جرد {0} {1}": "Remove {0} {1} from the count"
+"الغي جرد {0} {1}": "Remove {0} {1} from the count",
+"اتحفظت مسودة. هتلاقيها في العمليات تكمّلها أو تمسحها": "Saved as a draft. You will find it in Operations, to continue or delete",
+"المسودة ما وصلتش للسيرفر ({0}). محفوظة على الجهاز ده، وهتتبعت لما تفتح العمليات تاني": "The draft did not reach the server ({0}). It is kept on this device and will be sent the next time you open Operations",
+"اتبعت {0} مسودة كانت محفوظة على الجهاز": "Sent {0} {0#draft|drafts} kept on this device",
+"فيه مسودة ما خلصتش: {0}{1}": "There is an unfinished draft: {0}{1}",
+"، و{0} كمان في العمليات": ", and {0} more in Operations",
+"كمّلها": "Continue",
+"امسحها": "Delete"
 }
