@@ -101,9 +101,81 @@ final class Inbox
         };
     }
 
+    /** what a sheet someone uploaded without opening it from the inbox is closed with */
+    private const BY_HAND = 'اترفع بإيد';
+    /** `result` of an item a person put back: it is never closed by itself again */
+    private const KEPT = 'reopened';
+
+    /**
+     * A sheet that was uploaded by hand leaves the inbox by itself, so it is neither uploaded twice nor left to pile up:
+     *  - the very same file (its content, whatever its name) is kept with a pickup, a scan or a return that still stands;
+     *  - a returns sheet (sent more than once, never the same bytes): a return recorded or sent for approval after it arrived
+     *    names a sheet of that name.
+     * Settlements and cancel requests have their own answers. Nothing is recorded here, and «reopen» brings an item back for good.
+     */
+    public static function closeUploaded(): int
+    {
+        $new = Database::all("SELECT i.id, i.slot, i.file_name, COALESCE(i.sent_at, i.created_at) AS sent, f.sha256 FROM inbox i JOIN files f ON f.id = i.file_id
+                               WHERE i.status = 'new' AND i.result = '' AND i.slot IN ('ops', 'returns')");
+        if (!$new) {
+            return 0;
+        }
+        $names = null;
+        $n = 0;
+        foreach ($new as $r) {
+            $why = Database::value(
+                "SELECT COALESCE(d.doc_no, p.id, '') FROM files f
+                   LEFT JOIN docs d ON f.owner_type = 'doc' AND d.id = f.owner_id AND d.gone = 0 AND d.status <> 'reversed'
+                   LEFT JOIN pickups p ON f.owner_type = 'pickup' AND p.id = f.owner_id AND p.gone = 0
+                  WHERE f.sha256 = ? AND f.owner_type IN ('doc', 'pickup') AND (d.id IS NOT NULL OR p.id IS NOT NULL) LIMIT 1", [$r['sha256']]
+            );
+            if ($why === null && $r['slot'] === 'returns') {
+                $names ??= self::returnSheets();
+                foreach ($names[self::sheetName((string)$r['file_name'])] ?? [] as [$at, $no]) {
+                    if ($at >= (int)strtotime($r['sent'] . ' UTC')) {
+                        $why = $no;
+                        break;
+                    }
+                }
+            }
+            if ($why !== null) {
+                $n += Database::run("UPDATE inbox SET status = 'done', result = ?, done_by = NULL, done_at = UTC_TIMESTAMP() WHERE id = ? AND status = 'new' AND result = ''",
+                    [mb_substr(self::BY_HAND . ($why !== '' ? " · $why" : ''), 0, 300), $r['id']])->rowCount();
+            }
+        }
+        return $n;
+    }
+
+    /** The names of the sheets in the returns of the last 60 days: name => [[when it was recorded or sent (seconds), its number]]. */
+    private static function returnSheets(): array
+    {
+        $out = [];
+        foreach (Database::all("SELECT doc_no, payload, (SELECT MIN(t) FROM moves m WHERE m.doc = docs.doc_no) AS t FROM docs
+                                 WHERE type IN ('RTN', 'MKR') AND gone = 0 AND status IN ('draft', 'done') AND (on_date IS NULL OR on_date >= UTC_DATE() - INTERVAL 60 DAY)") as $r) {
+            $h = json_decode((string)$r['payload'], true)['hdr'] ?? [];
+            $review = $h['review'] ?? null;
+            if (!empty($h['editOf']) || ($r['doc_no'] === null && !is_array($review))) {
+                continue;   // an old return opened to correct, or a draft nobody sent: neither answers a sheet
+            }
+            $at = $r['doc_no'] === null ? (int)strtotime((string)($review['at'] ?? '')) : intdiv((int)$r['t'], 1000);
+            foreach ((array)($h['sheets'] ?? []) as $name) {
+                $out[self::sheetName((string)$name)][] = [$at, (string)($r['doc_no'] ?? '')];
+            }
+        }
+        return $out;
+    }
+
+    /** a sheet's name without what a second download adds («x (1).xlsx»), its extension and its spaces */
+    private static function sheetName(string $name): string
+    {
+        $base = preg_replace('/\.(xlsx|xls|csv)$/iu', '', trim($name)) ?? $name;
+        return mb_strtolower(preg_replace('/\s+/u', ' ', trim(preg_replace('/\s*\(\d{1,2}\)$/u', '', trim($base)) ?? $base)) ?? $base);
+    }
+
     /** The items $user may see: everything waiting, and the last 30 handled. @return array<int,array<string,mixed>> */
     public static function list(array $user): array
     {
+        self::closeUploaded();
         $rows = Database::all(
             "(SELECT * FROM inbox WHERE status IN ('new', 'busy') ORDER BY id DESC LIMIT 200)
              UNION ALL (SELECT * FROM inbox WHERE status NOT IN ('new', 'busy') ORDER BY id DESC LIMIT 60)"
@@ -162,13 +234,15 @@ final class Inbox
             'done' => 'done', 'dismiss' => 'dismissed', 'reopen' => 'new',
             default => throw new HttpError(422, 'bad_action', 'إجراء غير معروف.'),
         };
-        if ($action !== 'reopen' && !in_array($r['status'], ['new', 'busy'], true)) {
+        // closed by itself while the page that opened it from here was finishing: that page knows better what it became
+        $byHand = $action === 'done' && $r['status'] === 'done' && $r['done_by'] === null && str_starts_with((string)$r['result'], self::BY_HAND);
+        if ($action !== 'reopen' && !$byHand && !in_array($r['status'], ['new', 'busy'], true)) {
             // a second page that finished the same sheet: the first answer stays
             return self::present($r);
         }
         Database::run(
             'UPDATE inbox SET status = ?, result = ?, done_by = ?, done_at = ' . ($status === 'new' ? 'NULL' : 'UTC_TIMESTAMP()') . ' WHERE id = ?',
-            [$status, mb_substr($result, 0, 300), $status === 'new' ? null : $user['id'], $id]
+            [$status, $status === 'new' ? self::KEPT : mb_substr($result, 0, 300), $status === 'new' ? null : $user['id'], $id]
         );
         return self::present(Database::one('SELECT * FROM inbox WHERE id = ?', [$id]) ?? $r);
     }

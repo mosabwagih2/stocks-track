@@ -28,7 +28,7 @@ const chPill = (ch: Channel) => <Pill tone={ch === 'AMAZON' ? 'warn' : 'info'}>{
 
 const States = ({ of }: { of: ReturnType<typeof orderStatus> }) => <span className="inline-flex flex-wrap gap-1">{of.map((x) => <Pill key={x.text} tone={x.tone}>{x.text}</Pill>)}</span>;
 
-export function MarketOrdersCard({ d, recipes, first }: { d: Derived; recipes: Map<string, Recipe>; /** «AMAZON|number»: the order to open at once (from an operation or the ledger) */ first?: string }) {
+export function MarketOrdersCard({ d, recipes, first, manual }: { d: Derived; /** «AMAZON|number» of the orders recorded as returned by hand that the sheet does not call returned yet */ manual?: Set<string>; recipes: Map<string, Recipe>; /** «AMAZON|number»: the order to open at once (from an operation or the ledger) */ first?: string }) {
   const [q, setQ] = useState(''); const [ch, setCh] = useState<'all' | Channel>('all'); const [open, setOpen] = useState<{ ch: Channel; order: string } | null>(() => { const [c, order] = (first ?? '').split('|'); return order && (c === 'AMAZON' || c === 'NOON') ? { ch: c, order } : null; });
   const list = useQuery({ queryKey: ['mk-orders', q.trim(), ch], queryFn: () => get<{ orders: Row[] }>(`/api/market/orders?limit=300&q=${encodeURIComponent(q.trim())}${ch === 'all' ? '' : `&ch=${ch}`}`), staleTime: 60_000 });
   const rows = list.data?.orders ?? [];
@@ -47,7 +47,7 @@ export function MarketOrdersCard({ d, recipes, first }: { d: Derived; recipes: M
               <td className={td}><bdi dir="ltr" className="font-mono">{r.order}</bdi></td>
               <td className={td}><bdi dir="ltr" className="font-mono text-xs">{r.lines.map((l) => `${l.sku}${l.qty > 1 ? ` ×${l.qty}` : ''}`).join('، ')}</bdi></td>
               {money && <td className={td + ' font-mono'}>{r.total == null ? '—' : fmt(r.total)}</td>}
-              <td className={td}><States of={orderStatus(r.ch, r.lines)} /></td><td className={td + ' text-xs text-muted'}>{when(serverTime(r.lastChange))}</td>
+              <td className={td}><span className="inline-flex flex-wrap gap-1"><States of={orderStatus(r.ch, r.lines)} />{manual?.has(`${r.ch}|${r.order}`) && <Pill tone="info">مرتجع يدوي</Pill>}</span></td><td className={td + ' text-xs text-muted'}>{when(serverTime(r.lastChange))}</td>
             </tr>))}</tbody></table></TableWrap>)}
       {money && rows.length > 0 && <p className="mt-2 text-sm">إجمالي الأوردرات الظاهرة: <b className="font-mono">{fmt(sum)}</b> جنيه <span className="text-xs text-muted">(من غير الملغي)</span></p>}
       {rows.length >= 300 && <p className="mt-2 text-xs text-muted">ظاهر أحدث 300؛ دوّر برقم الأوردر أو الكود تلاقي الأقدم.</p>}

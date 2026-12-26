@@ -10,7 +10,7 @@ export type OpGroup = 'in' | 'out' | 'internal' | 'control';
 
 export const OPS: { type: OpType; ar: string; grp: OpGroup; desc: string }[] = [
   { type: 'RCV', ar: 'توريدات المصنع', grp: 'in', desc: 'المصنع بيكتب اللي بعته، والمخزن يستلمه (كله، جزء، أو لأ)' },
-  { type: 'RTN', ar: 'مرتجعات العملاء', grp: 'in', desc: 'اللي رجع من القنوات بالبوليصة: سليم، نضافة، هالك، والناقص مفقود' },
+  { type: 'RTN', ar: 'مرتجعات العملاء', grp: 'in', desc: 'فيندور وأمازون ونون، بالبوليصة أو رقم الأوردر: سليم، نضافة، هالك، والناقص مفقود' },
   { type: 'SRT', ar: 'مرتجع المحل', grp: 'in', desc: 'قطع راجعة من المحل بحالتها، وبتطلع إذن استلام للطباعة' },
   { type: 'SHP', ar: 'توريد للمحل', grp: 'out', desc: 'قطع للمحل، وبتطلع إذن تسليم للطباعة' },
   { type: 'CLN', ar: 'تصنيف حالة', grp: 'internal', desc: 'قطعة بقت هالك نظافة أو هالك نهائي' },
@@ -27,7 +27,8 @@ export interface OpLine { sku: string; q: number; rej?: number; r?: number; d?: 
 /** one Amazon / noon line in a return: its order, its code and the pieces expected back with it */
 export interface MkLineRef { ch: Channel; order: string; code: string; lines: string[];
   /** recorded by hand before the sales sheet said it is coming back */ early?: true;
-  /** the picture of the order as it arrived (a file on the server): a condition for an early one, except for the admin */ photo?: number }
+  /** the picture of the order as it arrived (a file on the server): a condition for an early one, except for the admin */ photo?: number;
+  /** the sheet does not even say it left: what goes out of the stock (or is noted as out before the count) with the return, once */ out?: { item: string; date: string; qty: number; pieces: { sku: string; qty: number }[] } }
 export interface OpHdr {
   /** a return of Amazon / noon orders, made in the same form as a customer return: `refs` are the lines that left (mkpost ids), and what each one is
    *  is kept here, so the return does not need the sheet again. Confirmed, it is an MKR document. */
@@ -142,7 +143,21 @@ export function effects(moves: OpMove[], b: Balances): { sku: string; ch: { loc:
 /** an Amazon / noon line as an order of a return */
 export const mkOrder = (ref: string, m: MkLineRef): Order => ({ ref, waybill: m.order, type: 'new', gov: MK_NAME[m.ch], total: 0, lines: m.lines, unmapped: [], pickupId: '', status: 'shipped' });
 /** an order of a return: an Amazon / noon line of its own, or one of the shop's */
-export const returnOrder = (h: Pick<OpHdr, 'mk'>, ref: string, get: (ref: string) => Order | undefined): Order | undefined => (h.mk ? (Object.hasOwn(h.mk, ref) ? mkOrder(ref, h.mk[ref]) : undefined) : get(ref));
+export const returnOrder = (h: Pick<OpHdr, 'mk'>, ref: string, get: (ref: string) => Order | undefined): Order | undefined => (h.mk && Object.hasOwn(h.mk, ref) ? mkOrder(ref, h.mk[ref]) : get(ref));
+/** whose orders a return holds: the shop's (Vendoor), Amazon's / noon's, or both (only while it is being written: see splitReturn) */
+export const returnKind = (h: Pick<OpHdr, 'mk' | 'refs'>): 'shop' | 'mk' | 'both' => { const n = (h.refs ?? []).filter((r) => h.mk && Object.hasOwn(h.mk, r)).length; return !n ? 'shop' : n === (h.refs ?? []).length ? 'mk' : 'both'; };
+/**
+ * One form takes every order; what is sent or confirmed is one return per kind (RTN for the shop's orders, MKR for Amazon's and
+ * noon's), each with its own orders, marks, extra pieces and tickets. One kind only: the return itself.
+ */
+export function splitReturn(h: OpHdr): OpHdr[] {
+  const part = (refs: string[], mk: boolean): OpHdr => { const only = <T,>(m: Record<string, T> | undefined) => (m ? Object.fromEntries(Object.entries(m).filter(([k]) => refs.includes(k))) : undefined); const { mk: _m, ...rest } = h;
+    return { ...rest, refs, marks: only(h.marks) ?? {}, extras: only(h.extras) ?? {}, ...(h.tickets ? { tickets: only(h.tickets) } : {}), ...(mk ? { mk: only(h.mk) } : {}) }; };
+  const mine = (r: string) => !!h.mk && Object.hasOwn(h.mk, r); const all = h.refs ?? []; const kind = returnKind(h);
+  if (kind === 'both') return [part(all.filter((r) => !mine(r)), false), part(all.filter(mine), true)];
+  if (kind === 'shop' && h.mk) { const { mk: _m, ...rest } = h; return [rest]; }
+  return [h];
+}
 /** the orders of a return that cannot be sent yet: recorded before the sheet, with no picture */
 export const noPhoto = (h: Pick<OpHdr, 'mk' | 'refs'>): string[] => (h.refs ?? []).filter((r) => h.mk?.[r]?.early && !h.mk[r].photo);
 /** the number people know an order of a return by */

@@ -99,7 +99,7 @@ export interface Repo {
   /** takes back the last confirmation or change of a code */
   undoRecipe(id: string): Promise<void>;
   /** Amazon / noon lines the sales sheet says left: out of READY to the channel, once per line (null when nothing was new) */
-  postMarketShip(i: { ch: import('@/femini/domain/market').Channel; items: { id: string; order: string; item: string; code: string; date: string; qty: number; pieces: import('@/femini/domain/market').PieceQty[] }[] }): Promise<{ doc: string; lines: number; pieces: number; waiting?: number } | null>;
+  postMarketShip(i: { ch: import('@/femini/domain/market').Channel; items: { id: string; order: string; item: string; code: string; date: string; qty: number; pieces: import('@/femini/domain/market').PieceQty[] }[]; /** recorded with a return typed by hand, not read as left in the sheet */ hand?: boolean }): Promise<{ doc: string; lines: number; pieces: number; waiting?: number } | null>;
   /** a line that waited («الرصيد لا يسمح»): taken out now, by hand, once the employee fixed the stock */
   confirmMarketWaiting(i: { id: string }): Promise<{ doc: string; pieces: number }>;
   /** the approver's answer on a marketplace return counted before 26-12-2026 (since then they are customer returns with `hdr.mk`: submitReturn, reviewReturn, postOp): approved, it moves the stock today; rejected, back with the reason */

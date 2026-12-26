@@ -430,6 +430,14 @@ export function toShip(lines: MkLine[], recipes: Map<string, Recipe>, posted: Se
   return { ready, waiting, missing: [...missing] };
 }
 
+/**
+ * A line the sheet still calls waiting (it is late), of an order that came back: what left with it, by its code's recipe.
+ * null: cancelled, or the code's pieces are not known yet.
+ */
+export const exitOf = (l: MkLine, recipes: Map<string, Recipe>, hasSku: (id: string) => boolean): ToShip | null => (l.state === 'cancel' ? null : toShip([{ ...l, state: 'out' }], recipes, new Set(), hasSku).ready[0] ?? null);
+/** the lines of the sheet a typed number means: an order's, or one line's own */
+export const linesByCode = (lines: MkLine[], code: string): MkLine[] => { const k = orderKey(code); if (!k) return []; const own = lines.filter((l) => orderKey(l.order) === k); return own.length ? own : lines.filter((l) => postId(l.ch, l.item) === code || orderKey(l.item) === k); };
+
 /** pieces of several lines added up per catalog piece */
 export function sumPieces(list: PieceQty[][]): PieceQty[] {
   const m = new Map<string, number>(); for (const ps of list) for (const p of ps) m.set(p.sku, (m.get(p.sku) ?? 0) + p.qty);
@@ -621,13 +629,13 @@ export function marketDrafts(drafts: { id: string; type: string; hdr: Record<str
   for (const x of drafts) {
     if (x.type !== 'RTN' || !x.hdr.mk) continue;
     const r = x.hdr.review as { state: 'pending' | 'rejected'; by: string; notes: { kind: string; text: string }[] } | undefined;
-    for (const ref of (x.hdr.refs as string[] | undefined) ?? []) out.set(ref, { id: x.id, state: r?.state ?? 'draft', by: r?.by ?? '', why: r?.state === 'rejected' ? [...r.notes].reverse().find((n) => n.kind === 'reject')?.text ?? '' : '' });
+    for (const ref of ((x.hdr.refs as string[] | undefined) ?? []).filter((y) => Object.hasOwn(x.hdr.mk as object, y))) out.set(ref, { id: x.id, state: r?.state ?? 'draft', by: r?.by ?? '', why: r?.state === 'rejected' ? [...r.notes].reverse().find((n) => n.kind === 'reject')?.text ?? '' : '' });
   }
   return out;
 }
 
 /** an order that left and is not back, as a return to record before the sheet says so: all its pieces */
-export const earlyReturn = (p: MkPost): ExpectedReturn => ({ id: p.id, ch: p.ch, order: p.order, code: p.code, kind: 'rto', qty: p.qty, of: p.qty, pieces: p.pieces, status: '', date: '', reason: '', count: p.count ?? null });
+export const earlyReturn = (p: Pick<MkPost, 'id' | 'ch' | 'order' | 'code' | 'qty' | 'pieces' | 'count'>): ExpectedReturn => ({ id: p.id, ch: p.ch, order: p.order, code: p.code, kind: 'rto', qty: p.qty, of: p.qty, pieces: p.pieces, status: '', date: '', reason: '', count: p.count ?? null });
 /** the lines a typed number means: an order's, or one line's own */
 export const postsByCode = (posts: MkPost[], code: string): MkPost[] => { const k = orderKey(code); if (!k) return []; const own = posts.filter((p) => orderKey(p.order) === k); return own.length ? own : posts.filter((p) => p.id === code || orderKey(p.item) === k); };
 
@@ -647,10 +655,10 @@ export function didItComeBack(code: string, posts: MkPost[], lines: MkLine[], ex
   const { ch, order } = hit; const own = posts.filter((p) => p.ch === ch && p.order === order); const ls = lines.filter((l) => l.ch === ch && l.order === order);
   const back = own.filter((p) => p.ret?.how === 'received'); const rest = own.filter((p) => !p.ret);
   const of = (p: MkPost) => drafts.get(p.id)?.state ?? (p.count ? p.count.state : undefined);
-  const wanted = new Set(expected.map((r) => r.id));
-  const state: BackState = !own.length ? (ls.every((l) => l.state === 'cancel') ? 'cancelled' : ls.some((l) => LEFT.includes(l.state)) ? 'left' : 'unsent')
+  const wanted = new Set(expected.map((r) => r.id)); const free = ls.filter((l) => l.state !== 'cancel').map((l) => postId(l.ch, l.item)); const held = free.map((id) => drafts.get(id)?.state).filter(Boolean);
+  const state: BackState = !own.length ? (held.length ? (held.includes('pending') ? 'pending' : 'draft') : ls.every((l) => l.state === 'cancel') ? 'cancelled' : ls.some((l) => LEFT.includes(l.state)) ? 'left' : 'unsent')
     : back.length ? (back.length === own.length ? 'back' : 'part') : !rest.length ? 'closed'
     : rest.some((p) => of(p) === 'pending') ? 'pending' : rest.some((p) => of(p)) ? 'draft'
     : rest.some((p) => wanted.has(p.id)) ? 'expected' : rest.every((p) => p.wait) ? 'blocked' : 'out';
-  return { ch, order, state, posts: own, sheet: [...new Set(ls.map((l) => l.status).filter(Boolean))], open: rest.filter((p) => !p.wait && !of(p)).map((p) => p.id) };
+  return { ch, order, state, posts: own, sheet: [...new Set(ls.map((l) => l.status).filter(Boolean))], open: own.length ? rest.filter((p) => !p.wait && !of(p)).map((p) => p.id) : free.filter((id) => !drafts.has(id)) };
 }

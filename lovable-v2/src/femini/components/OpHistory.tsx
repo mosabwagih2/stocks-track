@@ -18,10 +18,10 @@ const STEP = 10;
  * Under an operation's form: the latest operations of the same kind. The section opens and closes (remembered on
  * this device); tapping an operation opens its sheet (details and log).
  */
-export function OpHistory({ d, type, label, onOpen }: { d: Derived; type: string; label: string; onOpen: (no: string) => void }) {
+export function OpHistory({ d, type, label, onOpen }: { d: Derived; type: string | string[]; label: string; onOpen: (no: string) => void }) {
   const [open, setOpen] = useState(remembered);
   const [n, setN] = useState(STEP);
-  const all = d.snap.docs.filter((x) => x.type === type).reverse();
+  const all = d.snap.docs.filter((x) => (Array.isArray(type) ? type.includes(x.type) : x.type === type)).reverse();
   const pieces = (x: Doc) => (shopReceipt(x)?.kind === 'partial' ? suppliedLines(x).reduce((a, l) => a + l.qty, 0) : docPieces(x, d.snap.moves.filter((r) => r.doc === x.no)));
   const toggle = () => { setOpen((v) => { remember(!v); return !v; }); };
   return (
@@ -45,7 +45,7 @@ export function OpHistory({ d, type, label, onOpen }: { d: Derived; type: string
                 {x.type === 'RTN' && Array.isArray(x.hdr.sheets) && x.hdr.sheets.length ? <span className="min-w-0 truncate text-xs text-muted" dir="ltr">{(x.hdr.sheets as string[]).join('، ')}</span> : null}
                 <span className="num ms-auto whitespace-nowrap">{fmt(pieces(x))} قطعة</span>
                 {x.type === 'SHP' && ['wait', 'partial', 'none'].includes(supplyState(x)) && <Pill tone={SUPPLY_TONE[supplyState(x)]}>{SUPPLY_AR[supplyState(x)]}</Pill>}
-                <span className={cn('whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium', reversed ? 'bg-crit-bg text-crit' : TONE[x.type] ?? 'bg-lav text-ink')}>{reversed ? `عكس ${label}` : label}</span>
+                <span className={cn('whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium', reversed ? 'bg-crit-bg text-crit' : TONE[x.type] ?? 'bg-lav text-ink')}>{((name) => (reversed ? `عكس ${name}` : name))(x.type === 'MKR' ? 'مرتجع أمازون ونون' : label)}</span>
               </button>
             </li>;
           })}
