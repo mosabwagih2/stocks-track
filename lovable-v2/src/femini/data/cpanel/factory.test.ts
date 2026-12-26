@@ -130,7 +130,7 @@ describe('the factory on the server: «صفحة التصنيع»', () => {
     const mt = (await a.repo.factory({ k: 'mat', row: { name: 'قطن ميلتون', kind: 'fabric', unit: 'كيلو', cost: 180, supId: sup, lead: 6 } }))!;
     const md = (await a.repo.factory({ k: 'model', row: { code: 'TR1', name: 'ترينج', sizes: ['M'], colors: ['كحلي'], price: 300, bom: [{ mt, q: 0.5, w: 0 }], ops: [] } }))!;
     await a.repo.factory({ k: 'model', row: { id: md, code: 'TR1', name: 'ترينج', sizes: ['M'], colors: ['كحلي'], price: 320, bom: [{ mt, q: 0.5, w: 0 }], ops: [] } });
-    const po = (await a.repo.factory({ k: 'po', row: { sup, due: '2026-12-25', lines: [{ mt, q: 100, price: 185 }] } }))!;
+    const po = (await a.repo.factory({ k: 'po', row: { sup, due: '2099-12-25', lines: [{ mt, q: 100, price: 185 }] } }))!;
     await a.repo.factory({ k: 'poState', id: po, st: 'sent' });
     await a.repo.factory({ k: 'poRecv', id: po, q: { [mt]: 100 }, lots: { [mt]: 'A12' } });
     const jb = (await a.repo.factory({ k: 'job', row: { cl, md, kind: 'order', due: '2026-12-30', grid: { 'كحلي|M': 100 } } }))!;
