@@ -30,3 +30,7 @@ export const NEXT: Record<Loc, Step[]> = {
     { to: 'EXT_OFF', label: 'مفقود نهائي', op: 'LOS', hdr: () => ({}), line: (sku, q) => ({ sku, q, res: 'OFF' }) },
   ],
 };
+
+/** one operation that takes the same step for several items (tapped together in the stock table) */
+export const stepOp = (step: Step, items: { sku: string; q: number }[], reason: string): { type: OpType; hdr: OpHdr; lines: OpLine[] } =>
+  ({ type: step.op, hdr: step.hdr(reason.trim()), lines: items.filter((x) => x.q > 0).map((x) => step.line(x.sku, x.q)) });

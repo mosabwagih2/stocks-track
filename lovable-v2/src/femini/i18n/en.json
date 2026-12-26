@@ -4534,5 +4534,19 @@
 "التذكرة مش بتحرّك مخزون: القطعة المفقودة بتتسوّى من {0}.": "A ticket does not move stock: a lost piece is settled from {0}.",
 "اقفل التذكرة": "Close the ticket",
 "طلعت مع العميل (تسليم جزئي)": "With the customer (partial delivery)",
-"{0} · {1} قطعة:": "{0} · {1} {1#pc|pcs}:"
+"{0} · {1} قطعة:": "{0} · {1} {1#pc|pcs}:",
+"الأصناف المختارة": "Chosen items",
+"اخترت {0} خانة · {1} قطعة": "{0} {0#cell|cells} chosen · {1} {1#pc|pcs}",
+"تفاصيل الصنف": "Item details",
+"شيل الاختيار": "Clear the choice",
+"انقلهم كلهم لـ:": "Move all of them to:",
+"القطع دي في «{0}» دلوقتي، وهتتسجل كلها في عملية واحدة. لو مش كل القطع، قلّل العدد.": "These pieces are in “{0}” now and will all be recorded in one operation. If it is not all of them, lower the number.",
+"الموجود": "There now",
+"هيتنقل": "To move",
+"هيتنقل {0}": "To move {0}",
+"تأكيد: {0} قطعة · {1}": "Confirm: {0} {0#pc|pcs} · {1}",
+"تم تسجيل {0} ({1} قطعة)": "{0} recorded ({1} {1#pc|pcs})",
+"لون {0}": "colour {0}",
+"اختار كل اللي ظاهر": "Choose everything shown",
+"دوس على الخانات اللي عايزها، أو على اسم اللون أو المقاس، واعمل عليهم إجراء واحد.": "Tap the cells you want, or a colour or size name, and do one action for all of them."
 }

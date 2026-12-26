@@ -3,7 +3,7 @@ import Supplies from './Supplies';
 import { dmy } from '@/femini/domain/dates';
 import { Archive, Check, FileSpreadsheet, Pencil, Plus, X } from 'lucide-react';
 import { useSearchParams } from '@/femini/router';
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import { useDerived, useAct, VELOCITY_DAYS } from '@/femini/hooks/data';
 import { PageHead } from '@/femini/components/PageHead';
 import { Button, Card, Chip, Dot, Empty, Field, Kpi, Pill, Seg, Sheet, TableWrap, Tip, th, td } from '@/femini/components/ui';
@@ -25,6 +25,7 @@ import { ColorDot as Swatch } from '@/femini/components/ColorDot';
 import { repo } from '@/femini/data';
 import { seesMoney } from '@/femini/access';
 import { supplyPrice } from '@/femini/domain/price';
+import { MoveMany } from '@/femini/components/MoveMany';
 import { stockExcel } from '@/femini/components/stockExcel';
 import type { Derived } from '@/femini/hooks/data';
 import type { Loc, Sku } from '@/femini/domain/types';
@@ -51,30 +52,37 @@ function CellLine({ num, word, text }: { num?: string; word?: string; text?: str
   return <small dir="rtl" className="whitespace-nowrap text-center font-sans text-[10px] leading-none opacity-80">{num != null ? `${num} ${word}` : text}</small>;
 }
 
-function Matrix({ d, model, loc, onCell }: { d: Derived; model: string; loc: Loc; onCell: (s: Sku) => void }) {
+/** choosing several cells: which are chosen, and turning some on or off together */
+interface Choice { on: Set<string>; set: (skus: string[], on: boolean) => void }
+
+function Matrix({ d, model, loc, onCell, pick }: { d: Derived; model: string; loc: Loc; onCell: (s: Sku) => void; /** a state other than «جاهز»: a tap chooses the cell, a colour or a size chooses its line */ pick?: Choice }) {
   const skus = d.snap.skus.filter((s) => s.model === model);
   const colors = sortColors([...new Set(skus.map((s) => s.color))]); const sizes = d.snap.sizes.filter((z) => skus.some((s) => s.size === z));
   const by = new Map(skus.map((s) => [`${s.color}|${s.size}`, s]));
+  // a colour's name, a size's or the total choose every cell of theirs that has pieces
+  const full = (f: (s: Sku) => boolean) => skus.filter((s) => f(s) && qty(d.snap.balances, s.id, loc) > 0).map((s) => s.id);
+  const line = (ids: string[], what: string, body: ReactNode, cls = '') => (pick && ids.length ? <button type="button" aria-label={`اختار ${what}`} title={`اختار ${what}`} aria-pressed={ids.every((x) => pick.on.has(x))} onClick={() => pick.set(ids, !ids.every((x) => pick.on.has(x)))} className={cn('rounded-lg px-1.5 py-1 transition hover:bg-lav hover:text-accent', cls)}>{body}</button> : body);
   return (
     <div className="overflow-x-auto rounded-xl border border-line p-2">
       <table className="border-separate border-spacing-1.5 w-auto">
-        <thead><tr><th />{sizes.map((z) => <th key={z} className="px-1.5 py-1 text-center text-xs font-semibold text-muted">{z}</th>)}<th className="px-1.5 text-xs text-muted">إجمالي</th></tr></thead>
+        <thead><tr><th />{sizes.map((z) => <th key={z} className="px-1.5 py-1 text-center text-xs font-semibold text-muted">{line(full((s) => s.size === z), `مقاس ${z}`, z)}</th>)}<th className="px-1.5 text-xs text-muted">إجمالي</th></tr></thead>
         <tbody>
           {colors.map((c) => {
             let row = 0;
             return (
               <tr key={c}>
-                <td className="whitespace-nowrap ps-1 pe-2 font-medium"><Swatch c={c} /> {c}</td>
+                <td className="whitespace-nowrap ps-1 pe-2 font-medium">{line(full((s) => s.color === c), `لون ${c}`, <><Swatch c={c} /> {c}</>)}</td>
                 {sizes.map((z) => {
                   const s = by.get(`${c}|${z}`); if (!s) return <td key={z} />;
                   const v = qty(d.snap.balances, s.id, loc); row += v; const info = cellInfo(s, d.snap.balances, d.openAll, d.rateAll, d.velocityOK, d.snap.plan.cover);
                   const tone = cellTone(loc, v, info); const cover = loc === 'READY' ? coverLabel(info, !d.velocityOK) : '';
                   return (
                     <td key={z}>
-                      <button type="button" onClick={() => onCell(s)} aria-label={`${skuLabel(d.skuMap, s.id)}: ${v}`}
+                      <button type="button" onClick={() => (pick && v > 0 ? pick.set([s.id], !pick.on.has(s.id)) : onCell(s))} aria-label={`${skuLabel(d.skuMap, s.id)}: ${v}`} aria-pressed={pick && v > 0 ? pick.on.has(s.id) : undefined}
                         title={`${cover ? `يكفي ${cover.replace('~', 'تقريبًا ')} (سحب ${perDay(info.velocity)} قطعة في اليوم)\n` : ''}${LOCS.filter((l) => qty(d.snap.balances, s.id, l)).map((l) => `${LOC_AR[l]} ${qty(d.snap.balances, s.id, l)}`).join(' · ') || 'لا يوجد رصيد'}${info.demand ? `\nطلب مفتوح ${info.demand}` : ''}`}
                         className={cn('relative flex min-w-16 flex-col items-center justify-center rounded-[10px]', loc === 'READY' ? 'h-16 gap-0.5 px-2' : 'h-11', ' border border-transparent font-mono text-[15px] font-medium hover:border-accent',
-                          tone)}>
+                          tone, pick?.on.has(s.id) && 'border-accent ring-2 ring-accent')}>
+                        {pick?.on.has(s.id) && <span className="absolute -end-1.5 -top-1.5 grid size-4.5 place-items-center rounded-full bg-accent text-on-accent"><Check className="size-3" /></span>}
                         {/* the number first, then the open demand, then how many days it lasts */}
                         <span className="leading-none">{v}</span>
                         {loc === 'READY' && info.demand > 0 && <CellLine num={String(info.demand)} word="طلب" />}
@@ -134,7 +142,7 @@ export default function Stock() {
   const { d, isLoading, error } = useDerived();
   const [sp, setSp] = useSearchParams(); const v0 = sp.get('view'); // (the all-SKUs table was removed: an old link with view=table opens the models)
   const view: 'all' | 'map' | 'supplies' = v0 === 'map' || v0 === 'supplies' ? v0 : 'all';   // an old ?view=waste link lands on all models
-  const setView = (v: string) => { const n = new URLSearchParams(sp); if (v === 'all') n.delete('view'); else n.set('view', v); setSp(n, { replace: true }); }; const [loc, setLoc] = useState<Loc>('READY');
+  const setView = (v: string) => { const n = new URLSearchParams(sp); if (v === 'all') n.delete('view'); else n.set('view', v); setSp(n, { replace: true }); }; const [loc, setLocState] = useState<Loc>('READY'); const [chosen, setChosen] = useState<Set<string>>(new Set()); const setLoc = (l: Loc) => { setLocState(l); setChosen(new Set()); };
   const [line, setLine] = useState('all'); const [otherModel, setOtherModel] = useState('all');
   const [q, setQ] = useState(() => sp.get('q') ?? ''); const dq = useDeferredValue(q); const [archOpen, setArchOpen] = useState(false); const [sku, setSku] = useState<Sku | null>(null);
   const [supAdd, setSupAdd] = useState(0); const [supArch, setSupArch] = useState(false); const [imgModel, setImgModel] = useState<string | null>(null); const [catSheet, setCatSheet] = useState<'new' | null>(null); const [editModel, setEditModel] = useState<string | null>(null);
@@ -147,6 +155,11 @@ export default function Stock() {
   const words = dq.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const otherCodes = d ? d.modelOrder.filter((c) => lineOf(c) === OTHER) : [];
   const shown = order.filter((c) => (line === 'all' || lineOf(c) === line) && (line !== OTHER || otherModel === 'all' || c === otherModel) && (loc === 'READY' || modelSum(c,loc) !== 0) && (!words.length || d.snap.skus.some((s)=>s.model===c && words.every((w)=>`${c} ${searchable(mName(c))} ${searchable(s.color)} ${s.size}`.toLowerCase().includes(w)))));
+  // several cells of a state that is not for sale, and one action for all of them; a cell that emptied meanwhile drops out
+  const pick: Choice | undefined = loc === 'READY' ? undefined : { on: chosen, set: (ids, on) => setChosen((x) => { const n = new Set(x); for (const i of ids) if (on) n.add(i); else n.delete(i); return n; }) };
+  const inLoc = (ok: (s: Sku) => boolean) => d.snap.skus.filter((s) => ok(s) && qty(d.snap.balances, s.id, loc) > 0).map((s) => s.id);
+  const picked = pick ? inLoc((s) => chosen.has(s.id)) : [];
+  const allBtn = (ids: string[], label: string) => { const on = ids.length > 0 && ids.every((x) => chosen.has(x)); return pick && ids.length > 0 && <Button size="sm" aria-pressed={on} variant={on ? 'primary' : 'default'} onClick={() => pick.set(ids, !on)}><Check className="size-4" />{label}</Button>; };
   const head = (c: string) => (
     <div className="mb-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
       <div className="flex min-w-0 items-center gap-3">
@@ -154,6 +167,7 @@ export default function Stock() {
         <div className="min-w-0"><h2 className="break-words font-display text-base font-semibold">{mName(c)}</h2><span className="text-xs text-muted sm:text-sm">{LOC_AR[loc]}: <b className="font-mono">{fmt(modelSum(c, loc))}</b> قطعة · طلب مفتوح <span className="font-mono">{fmt(modelDemand(c))}</span>{seesMoney() && supplyPrice(d.snap.costs?.[c]) > 0 && modelSum(c, loc) > 0 ? <> · قيمته <b className="font-mono">{fmt(modelSum(c, loc) * supplyPrice(d.snap.costs?.[c]))}</b> جنيه</> : null}</span></div>
       </div>
       <div className="flex flex-col items-end gap-2 sm:flex-row sm:items-center">
+        {allBtn(inLoc((s) => s.model === c), 'الموديل كله')}
         <Pill>{d.pullAll[c] ? `المسحوب ${fmt(d.pullAll[c])} قطعة` : 'لا يوجد سحب'}</Pill>
         <Button className="h-11 shrink-0 px-3 sm:h-9" aria-label={`تعديل الموديل ${c}`} title={`تعديل الموديل ${c}`} onClick={() => setEditModel(c)}><Pencil className="size-4" /><span>تعديل</span></Button>
       </div>
@@ -200,7 +214,8 @@ export default function Stock() {
               {otherCodes.map((c) => <option key={c} value={c}>{mName(c)}</option>)}
             </select>
           </div>
-          <div className="grid gap-4"><Progressive items={shown} chunk={4} render={(c) => <Card key={c}>{head(c)}<Matrix d={d} model={c} loc={loc} onCell={setSku} /></Card>} /></div>
+          {pick && shown.length > 0 && <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2"><p className="text-sm text-muted">دوس على الخانات اللي عايزها، أو على اسم اللون أو المقاس، واعمل عليهم إجراء واحد.</p>{allBtn(inLoc((s) => shown.includes(s.model)), 'اختار كل اللي ظاهر')}</div>}
+          <div className="grid gap-4"><Progressive items={shown} chunk={4} render={(c) => <Card key={c}>{head(c)}<Matrix d={d} model={c} loc={loc} onCell={setSku} pick={pick} /></Card>} /></div>
           {!shown.length && <Empty>لا توجد موديلات مطابقة للحالة والبحث.</Empty>}
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted" aria-label="دليل الألوان">
             {loc === 'READY' ? (<>
@@ -210,6 +225,7 @@ export default function Stock() {
               <Key cls={{ DIRTY: 'bg-warn-bg border-warn-line', FACTORY: 'bg-info-bg border-info-line', SCRAP: 'bg-crit-bg border-crit-line', LOST: 'bg-lost-bg border-lost-bg' }[loc as 'DIRTY']}>{LOC_AR[loc]}</Key><Key cls="bg-grid border-line">صفر</Key>
             </>)}
           </div>
+          {pick && <MoveMany key={loc} d={d} loc={loc} skus={picked} onClear={() => setChosen(new Set())} onDetails={(id) => setSku(d.skuMap.get(id) ?? null)} />}
         </>
       )}
       </>}
