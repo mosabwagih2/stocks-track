@@ -20,7 +20,7 @@ export function rateParts(t: Taken, sku: string): RatePart[] {
 }
 
 /** how «سحب في اليوم» is worked out, for the column's heading */
-export const RATE_HOW: ReactNode = (
+const RateHow = () => (
   <div className="grid gap-1">
     <b>سحب في اليوم = لكل قناة: القطع اللي اتسحبت ÷ عدد الأيام، وبعدين مجموع القنوات</b>
     <span>• فيندور: قطع البيك أب آخر {VELOCITY_DAYS} أيام (الملغي مش محسوب)، والأيام من أول بيك أب في المدة لحد النهارده.</span>
@@ -29,8 +29,11 @@ export const RATE_HOW: ReactNode = (
     <span>الرقم بيتقرّب لأقرب رقم صحيح؛ لو في سحب أقل حاجة 1، ولو مفيش 0. الحسابات التانية (يكفي، التصنيع) بتستخدم الرقم قبل التقريب.</span>
   </div>
 );
-export const READY_HOW: ReactNode = <span>الجاهز = رصيد مكان «جاهز» دلوقتي من سجل الحركات: كل اللي دخل جاهز (توريد، مرتجع سليم، جرد) ناقص كل اللي خرج منه (شحن، توريد المحل، خروج أمازون ونون). الأوردرات المفتوحة لسه ما اتخصمتش منه.</span>;
-export const COVER_HOW: ReactNode = <span>يكفي = الجاهز ÷ سحب في اليوم (الرقم قبل التقريب)، ومقرّب لتحت. أقل من يوم يعني ممكن يخلص النهارده.</span>;
+export const RATE_HOW: ReactNode = <RateHow />;
+const ReadyHow = () => <span>الجاهز = رصيد مكان «جاهز» دلوقتي من سجل الحركات: كل اللي دخل جاهز (توريد، مرتجع سليم، جرد) ناقص كل اللي خرج منه (شحن، توريد المحل، خروج أمازون ونون). الأوردرات المفتوحة لسه ما اتخصمتش منه.</span>;
+export const READY_HOW: ReactNode = <ReadyHow />;
+const CoverHow = () => <span>يكفي = الجاهز ÷ سحب في اليوم (الرقم قبل التقريب)، ومقرّب لتحت. أقل من يوم يعني ممكن يخلص النهارده.</span>;
+export const COVER_HOW: ReactNode = <CoverHow />;
 
 /** an item's rate as a whole number, with the pieces and days of each channel on hover */
 export function RateCell({ t, sku, rate }: { t: Taken; sku: string; rate: number }) {
