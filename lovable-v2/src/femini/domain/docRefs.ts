@@ -7,6 +7,8 @@ export interface DocRef {
   code: string; waybill: string; ch?: Channel; items?: string[];
   /** the order is still in the system (live, not archived): it can be opened */
   live?: boolean;
+  /** the pictures taken of it when it came back (files on the server) */ photos?: number[];
+  /** recorded before the sales sheet said it came back */ early?: true;
   /** a customer return: what this order came back with, when it was marked */
   marks?: ReturnType<typeof orderMarks>;
 }
@@ -31,6 +33,7 @@ export function docRefs(s: Snap): Map<string, DocRef[]> {
     const m = out.get(no) ?? out.set(no, new Map()).get(no)!; const k = `${r.ch ?? ''}|${r.code || r.waybill}`; const was = m.get(k);
     if (!was) { m.set(k, r); return; }
     if (r.items) was.items = [...new Set([...(was.items ?? []), ...r.items])];
+    if (r.photos) was.photos = [...new Set([...(was.photos ?? []), ...r.photos])]; if (r.early) was.early = true;
     if (r.marks) was.marks = was.marks ? addMarks(was.marks, r.marks) : r.marks;   // two lines of one Amazon / noon order
   };
   const known = new Map<string, { o: Order; live: boolean }>();
@@ -48,7 +51,7 @@ export function docRefs(s: Snap): Map<string, DocRef[]> {
       }
     } else if (d.type === 'MKR' && d.hdr.mk) {
       const h = d.hdr as OpHdr;
-      for (const [ref, l] of Object.entries(h.mk!)) put(d.no, { code: l.order, waybill: '', ch: l.ch, items: l.code ? [l.code] : [], marks: orderMarks(l.lines, h.marks?.[ref], h.extras?.[ref]) });
+      for (const [ref, l] of Object.entries(h.mk!)) put(d.no, { code: l.order, waybill: '', ch: l.ch, items: l.code ? [l.code] : [], marks: orderMarks(l.lines, h.marks?.[ref], h.extras?.[ref]), ...(l.photo ? { photos: [l.photo] } : {}), ...(l.early ? { early: true as const } : {}) });
     } else if (d.type === 'MKR' && d.hdr.order) put(d.no, { code: String(d.hdr.order), waybill: '', ch: d.hdr.ch as Channel, items: d.hdr.code ? [String(d.hdr.code)] : [] });
   }
   for (const { o } of known.values()) { put(o.shipDoc, of(o.ref)); put(o.cancel?.doc, of(o.ref)); }

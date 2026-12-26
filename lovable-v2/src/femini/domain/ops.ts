@@ -25,7 +25,9 @@ export const GROUP_AR: Record<OpGroup, string> = { in: 'دخول', out: 'خرو�
 /** one input line. Fields used depend on the type: q (qty), rej (FRC rejected), r/d/x/exp (RTN), res (LOS) */
 export interface OpLine { sku: string; q: number; rej?: number; r?: number; d?: number; x?: number; exp?: number; res?: 'FOUND' | 'COMP' | 'OFF'; to?: string }
 /** one Amazon / noon line in a return: its order, its code and the pieces expected back with it */
-export interface MkLineRef { ch: Channel; order: string; code: string; lines: string[] }
+export interface MkLineRef { ch: Channel; order: string; code: string; lines: string[];
+  /** recorded by hand before the sales sheet said it is coming back */ early?: true;
+  /** the picture of the order as it arrived (a file on the server): a condition for an early one, except for the admin */ photo?: number }
 export interface OpHdr {
   /** a return of Amazon / noon orders, made in the same form as a customer return: `refs` are the lines that left (mkpost ids), and what each one is
    *  is kept here, so the return does not need the sheet again. Confirmed, it is an MKR document. */
@@ -141,6 +143,8 @@ export function effects(moves: OpMove[], b: Balances): { sku: string; ch: { loc:
 export const mkOrder = (ref: string, m: MkLineRef): Order => ({ ref, waybill: m.order, type: 'new', gov: MK_NAME[m.ch], total: 0, lines: m.lines, unmapped: [], pickupId: '', status: 'shipped' });
 /** an order of a return: an Amazon / noon line of its own, or one of the shop's */
 export const returnOrder = (h: Pick<OpHdr, 'mk'>, ref: string, get: (ref: string) => Order | undefined): Order | undefined => (h.mk ? (Object.hasOwn(h.mk, ref) ? mkOrder(ref, h.mk[ref]) : undefined) : get(ref));
+/** the orders of a return that cannot be sent yet: recorded before the sheet, with no picture */
+export const noPhoto = (h: Pick<OpHdr, 'mk' | 'refs'>): string[] => (h.refs ?? []).filter((r) => h.mk?.[r]?.early && !h.mk[r].photo);
 /** the number people know an order of a return by */
 export const returnCode = (h: Pick<OpHdr, 'mk'>, ref: string): string => h.mk?.[ref]?.order ?? ref;
 /**

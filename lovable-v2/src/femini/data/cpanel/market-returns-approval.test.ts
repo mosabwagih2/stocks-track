@@ -8,7 +8,8 @@ import { createServerBackend } from './backend';
 import { createFakeServer, type FakeUser } from './fake-server';
 import type { Boot } from './v3';
 import { addDays, cairoToday } from '@/femini/domain/dates';
-import { expectedReturns } from '@/femini/domain/market';
+import { earlyReturn, expectedReturns, notInSheetYet, postsByCode } from '@/femini/domain/market';
+import type { Snapshot } from '@/femini/domain/types';
 import type { OpHdr, OpLine } from '@/femini/domain/ops';
 import type { Repo } from '../repo';
 import { waitingItems } from '@/femini/domain/waiting';
@@ -112,5 +113,57 @@ describe('an Amazon / noon return is a customer return', () => {
     await m.r.reviewMarketReturn({ id: ID, ok: false, note: 'دول سليمين' });
     const w2 = as(m.srv.bootNow(), WORKER); await w2.r.submitReturn({ ...ret(), note: '' });   // now in the one form
     expect((await w2.r.snapshot()).mkposts[0].count).toMatchObject({ state: 'pending', draft: expect.any(String) });
+  });
+
+  // recorded by its number before the sheet says it came back
+  const line = (state: string) => ({ ch: 'AMAZON', order: '402-1', item: '1', sku: 'FC-X-L', qty: 1, state, status: state === 'back' ? 'Shipped - Returned to Seller' : 'Shipped', date: T }) as never;
+  const refund = [{ order: '402-1', sku: 'FC-X-L', qty: 1, type: 'C-Returns', tracking: 'T1', requested: '', reason: '' }];
+  const expected = (s: Snapshot) => expectedReturns([line('back')], refund, new Map(s.mkposts.map((p) => [p.id, p])));
+  const early = (photo?: number, marks: Marks = {}) => { const r = ret(marks); r.hdr.mk = { [ID]: { ...r.hdr.mk![ID], early: true, ...(photo ? { photo } : {}) } }; return r; };
+
+  it('by hand before the sheet: the warehouse needs the picture, the admin does not', async () => {
+    const a = await shipped(); const w = as(a.srv.bootNow(), WORKER);
+    await expect(w.r.submitReturn({ ...early(), note: '' })).rejects.toThrow(/لازم ترفع صورته/);
+    const id = await as(a.srv.bootNow(), WORKER).r.submitReturn({ ...early(7), note: '' }); expect(id).toBeTruthy();
+    const m = as(a.srv.bootNow(), ADMIN); await m.r.postOp({ type: 'RTN', ...early() }); expect((await at(m.r)).q).toEqual([20, 0, 0, 0]);
+  });
+
+  it('a manager who approves returns answers the admin’s own one without a picture, but cannot record one so', async () => {
+    const MANAGER: FakeUser = { id: 'u7', name: 'مدير', role: 'manager', perms: ['returns', 'retok'] };
+    const a = await shipped(); await expect(as(a.srv.bootNow(), MANAGER).r.postOp({ type: 'RTN', ...early() })).rejects.toThrow(/صورته/);
+    const id = await a.r.submitReturn({ ...early(), note: '' }); const m = as(a.srv.bootNow(), MANAGER);
+    await m.r.reviewReturn({ id, ok: true }); expect((await at(m.r)).q).toEqual([20, 0, 0, 0]);
+  });
+
+  it('then the sheet says it came back, as a return and as a refund: nothing is asked for again and nothing moves twice', async () => {
+    const a = await shipped(); const w = as(a.srv.bootNow(), WORKER); const id = await w.r.submitReturn({ ...early(7), note: '' });
+    let s = await w.r.snapshot(); const [wait] = expected(s); expect(wait.count).toMatchObject({ state: 'pending', draft: id });   // the sheet caught up while it waits: the same line, already in a return
+    await expect(as(w.srv.bootNow(), WORKER).r.submitReturn({ ...ret(), note: '' })).rejects.toThrow(/مستني/);
+    const m = as(w.srv.bootNow(), ADMIN); await m.r.reviewReturn({ id, ok: true }); s = await m.r.snapshot();
+    expect(s.mkposts[0].ret).toMatchObject({ how: 'received', doc: 'MKR-0001', early: true }); expect(expected(s)).toEqual([]);
+    // the sales sheet is read again: the line that left is not posted a second time either
+    expect(await m.r.postMarketShip({ ch: 'AMAZON', items: [{ id: ID, order: '402-1', item: '1', code: 'FC-X-L', date: T, qty: 1, pieces: [{ sku, qty: 2 }] }] })).toBeNull();
+    await expect(m.r.postOp({ type: 'RTN', ...ret() })).rejects.toThrow(/قبل كده/);
+    expect((await at(m.r)).q).toEqual([20, 0, 0, 0]); expect(s.docs.filter((x) => x.type === 'MKR')).toHaveLength(1);
+    expect(refsOf(s, 'MKR-0001')).toMatchObject([{ code: '402-1', photos: [7], early: true }]);
+    // until the sheet agrees it is listed, to be looked at
+    expect(notInSheetYet(s.mkposts, [line('out')], []).map((x) => [x.post.order, x.status])).toEqual([['402-1', 'Shipped']]);
+    expect(notInSheetYet(s.mkposts, [line('back')], [])).toEqual([]); expect(notInSheetYet(s.mkposts, [line('done')], refund)).toEqual([]);
+  });
+
+  it('two pages open on the same order: the second one is refused by the server, whatever it still shows', async () => {
+    const a = await shipped(); const boot0 = a.srv.bootNow();
+    const one = createMemoryRepo(createServerBackend(boot0, a.srv.transport)); const two = createMemoryRepo(createServerBackend(boot0, a.srv.transport)); await one.snapshot(); await two.snapshot();
+    await one.submitReturn({ ...early(7), note: '' });
+    await expect(two.submitReturn({ ...early(8), note: '' })).rejects.toThrow(/مستني موافقة|نفس البيانات/);
+    await expect(two.submitReturn({ ...early(8), note: '' })).rejects.toThrow(/مستني/);   // and once it has the news, by itself
+    const b = await shipped(); const boot1 = b.srv.bootNow(); const x = createMemoryRepo(createServerBackend(boot1, b.srv.transport)); const y = createMemoryRepo(createServerBackend(boot1, b.srv.transport)); await x.snapshot(); await y.snapshot();
+    await x.postOp({ type: 'RTN', ...early(7) }); await expect(y.postOp({ type: 'RTN', ...early(8) })).rejects.toThrow(); expect((await at(x)).q).toEqual([20, 0, 0, 0]);
+  });
+
+  it('a number is found with or without its dashes, by the order or by one line of it', async () => {
+    const a = await shipped(); const { mkposts } = await a.r.snapshot();
+    expect(['402-1', '4021', ' 402 1 '].map((c) => postsByCode(mkposts, c).length)).toEqual([1, 1, 1]); expect(postsByCode(mkposts, '999')).toEqual([]); expect(postsByCode(mkposts, '')).toEqual([]);
+    expect(earlyReturn(mkposts[0]).pieces).toEqual([{ sku, qty: 2 }]);
   });
 });

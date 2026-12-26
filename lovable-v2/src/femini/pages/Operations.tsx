@@ -14,8 +14,8 @@ import { LOCS, LOC_AR, LOC_COLOR, LOC_HINT, TYPE_AR, sortColors } from '@/femini
 import { docPieces, locTotal, qty } from '@/femini/domain/ledger';
 import { findByCode, skuLabel } from '@/femini/domain/orders';
 import { addDays, dmy } from '@/femini/domain/dates';
-import { buildOp, effects, GROUP_AR, KEPT_WHOLE, keptWhole, markOf, mkOrder, returnCode, returnOrder, MAY_GO_NEGATIVE, OPS, orderMarks, returnLines, type OpGroup, type OpHdr, type OpLine, type OpType, type ReturnExtra, type ReturnExtras, type ReturnMark, type ReturnMarks, type MkLineRef } from '@/femini/domain/ops';
-import { marketDrafts, MK_NAME, orderKey, type ExpectedReturn } from '@/femini/domain/market';
+import { buildOp, effects, GROUP_AR, KEPT_WHOLE, keptWhole, markOf, mkOrder, noPhoto, returnCode, returnOrder, MAY_GO_NEGATIVE, OPS, orderMarks, returnLines, type OpGroup, type OpHdr, type OpLine, type OpType, type ReturnExtra, type ReturnExtras, type ReturnMark, type ReturnMarks, type MkLineRef } from '@/femini/domain/ops';
+import { earlyReturn, marketDrafts, orderKey, postsByCode, type ExpectedReturn } from '@/femini/domain/market';
 import { useMarketData, useMarketView } from '@/femini/hooks/market';
 import { LostOrders } from '@/femini/components/LostOrders';
 import { returnCodesFromSheet } from '@/femini/domain/returnsSheet';
@@ -35,7 +35,7 @@ import { isOverdue } from '@/femini/domain/holds';
 import { useNavigate, useSearchParams } from '@/femini/router';
 import { cn, fmt } from '@/femini/cn';
 import { repo, serverEdition } from '@/femini/data';
-import { ApiError, opsApi, type Ticket } from '@/femini/data/cpanel/ops';
+import { ApiError, isAdminUser, opsApi, uploadReturnPhoto, type Ticket } from '@/femini/data/cpanel/ops';
 import { returnTicket } from '@/femini/domain/returnTicket';
 import { actor } from '@/femini/data/repo';
 import type { Derived } from '@/femini/hooks/data';
@@ -277,6 +277,19 @@ function ShortCell({ n, l, p, lost, on }: { n: number; l: number; p: number; los
   );
 }
 
+/** An order recorded before the sheet says it came back: why it is marked, and its picture (a must for the warehouse, up to the admin). */
+function EarlyPhoto({ line, busy, onFile }: { line: MkLineRef; busy: boolean; onFile: (f: File) => void }) {
+  return (
+    <div className={cn('grid gap-2 rounded-xl border p-3', line.photo ? 'border-line bg-surface' : 'border-warn bg-warn-bg')}>
+      <p className="text-sm"><b>الشيت لسه ما سجّلش المرتجع ده.</b> {line.photo ? 'هيتسجل دلوقتي، ولما الشيت يتحدّث مش هيتسجل تاني.' : isAdminUser() ? 'صورة الأوردر اختيارية ليك كأدمن.' : 'لازم ترفع صورة الأوردر عشان تبعته.'}</p>
+      <div className="flex flex-wrap items-start gap-3">
+        {line.photo && <Photo key={line.photo} path={`srvfile:${line.photo}`} zoom className="h-32 w-auto max-w-48 rounded-lg border border-line object-cover" />}
+        <div className="min-w-52 flex-1"><FileDrop accept="image/*" capture="environment" compact onFile={onFile} title={busy ? 'الصورة بتترفع…' : line.photo ? 'غيّر الصورة' : 'صوّر الأوردر أو اختار صورة'} /></div>
+      </div>
+    </div>
+  );
+}
+
 /** an expected Amazon / noon return as an order of the return: its pieces one by one, all sound until marked */
 const mkLine = (r: ExpectedReturn): MkLineRef => ({ ch: r.ch, order: r.order, code: r.code, lines: r.pieces.flatMap((p) => Array.from({ length: p.qty }, () => p.sku)) });
 
@@ -290,7 +303,7 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
   const ordOf = (ref: string) => returnOrder(hdr, ref, (r) => d.orderMap.get(r) ?? d.archivedOrders.get(r));
   const codeOf = (ref: string) => returnCode(hdr, ref);
   // a return of Amazon / noon orders: the same form, its orders are the returns their sheet says are coming
-  const mk = hdr.mk; const market = useMarketData(); const expected = useMarketView(d, market.data)?.returns;
+  const mk = hdr.mk; const market = useMarketData(); const seen = useMarketView(d, market.data)?.returns; const expected = seen ?? (market.isError ? [] : undefined);   // no sheet now: every order is recorded by hand
   const archivedDone = (ref: string) => d.snap.docs.find((x) => x.type === 'RTN' && x.status === 'done' && ((x.hdr.refs as string[] | undefined) ?? []).includes(ref))?.no;
   const label = (sku: string) => skuLabel(d.skuMap, sku);
   // every change goes through here: the lines of the operation are rebuilt from the orders, their marks, exchanges and extra pieces
@@ -299,18 +312,28 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
     set(() => returnLines(orders, newMarks, newExtras));
     setHdr({ ...hdr, ...(newMk ? { mk: newMk } : {}), refs: newRefs, marks: newMarks, extras: newExtras, sheets: newSheets, counted: false });
   };
-  const lookup = () => addCodes(code.split(/[\s,،]+/).filter(Boolean));
+  const lookup = () => { if (mk && !expected) { setMsg({ tone: 'crit', t: 'استنى لحظة: بجيب المرتجعات المتوقعة من شيت أمازون ونون…' }); return; } addCodes(code.split(/[\s,،]+/).filter(Boolean)); };
   // codes typed / pasted, or the orders found in an uploaded returns sheet: each one checked the same way
   const addCodes = (codes: string[], from?: string, info?: string, problem?: string, sheet?: File) => {
-    const added: string[] = []; const bad: string[] = [];
+    const added: string[] = []; const bad: string[] = []; const more: string[] = [];
     const newRefs = [...refs]; const newMk = mk && { ...mk }; const busy = mk ? marketDrafts((d.snap.drafts ?? []).filter((x) => x.id !== draftId)) : null;
     for (const c of newMk ? codes : []) {
-      const hits = (expected ?? []).filter((r) => r.id === c || orderKey(r.order) === orderKey(c));
-      if (!hits.length) { const p = (d.snap.mkposts ?? []).find((x) => x.ret && orderKey(x.order) === orderKey(c)); bad.push(p ? `${p.order}: اتسجل له مرتجع${p.ret!.doc ? ` (${p.ret!.doc})` : ''}` : `${c}: مش في المرتجعات المتوقعة`); continue; }
+      // the lines of the order: as the sheet says they are coming back, and the ones it says nothing of yet by hand (never the same line twice)
+      const own = postsByCode(d.snap.mkposts ?? [], c); const listed = new Map((expected ?? []).map((r) => [r.id, r]));
+      if (!own.length) { bad.push(`${c}: مش لاقي أوردر بالرقم ده خرج من المخزن. لو لسه خارج، استنى الشيت يسجل خروجه`); continue; }
+      const back = own.filter((p) => p.ret); const waits = own.filter((p) => p.wait && !p.ret);
+      if (back.length) bad.push(back[0].ret!.how === 'none' ? `${own[0].order}: اتقفل قبل كده «مش هيرجع»` : `${own[0].order}: اتسجل له مرتجع${back[0].ret!.doc ? ` (${back[0].ret!.doc})` : ''}`);
+      if (waits.length) bad.push(`${own[0].order}: لسه ما اتخصمش من المخزن (الرصيد لا يسمح). أكّد خروجه الأول`);
+      const known = own.filter((p) => listed.has(p.id)); const open = own.filter((p) => !p.ret && !p.wait);
+      // some lines are in the sheet's returns: those are what came back. None: the whole order, by hand
+      // the number again, once they are in: the rest of the order came too
+      const rest = known.length > 0 && known.every((p) => newRefs.includes(p.id)) ? open.filter((p) => !listed.has(p.id)) : [];
+      if (known.length && !rest.length && open.some((p) => !listed.has(p.id) && !newRefs.includes(p.id))) more.push(own[0].order);
+      const hits = (known.length ? (rest.length ? rest : known) : open).map((p) => listed.get(p.id) ?? earlyReturn(p));
       for (const r of hits) {
         if (newRefs.includes(r.id)) continue;
         if (busy!.has(r.id) || (r.count?.state === 'pending' && !r.count.draft)) { bad.push(`${r.order}: في مرتجع تاني لسه ما اتأكدش`); continue; }
-        newMk![r.id] = mkLine(r); newRefs.push(r.id); added.push(r.id);
+        newMk![r.id] = listed.has(r.id) ? mkLine(r) : { ...mkLine(r), early: true }; newRefs.push(r.id); added.push(r.id);
       }
     }
     for (const c of newMk ? [] : codes) {
@@ -327,7 +350,8 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
     // green: just how many orders and pieces were added; red only for a real problem (an order that can't be added, or returns the system doesn't know)
     const bits = [...bad, ...(problem ? [problem] : [])]; const tail = info ? ` ${info}` : '';
     const pieces = added.reduce((a, r) => a + ((newMk ? newMk[r]?.lines : ordOf(r)?.lines)?.length ?? 0), 0); const done = `اتضاف ${fmt(added.length)} أوردر · ${fmt(pieces)} قطعة`;
-    setMsg(bits.length ? { tone: 'crit', t: `${head}${added.length ? `${done} · ` : ''}${bits.join(' · ')}${tail}` } : added.length ? { tone: 'good', t: done } : from ? { tone: 'crit', t: `${head}كل الأوردرات المرتجعة اللي فيه متضافة قبل كده.${tail}` } : null);
+    const also = more.length ? ` · ${more.join('، ')}: فيه كود تاني الشيت لسه ما سجّلوش مرتجع. لو رجع معاه، اكتب الرقم مرة كمان` : '';
+    setMsg(bits.length ? { tone: 'crit', t: `${head}${added.length ? `${done} · ` : ''}${bits.join(' · ')}${also}${tail}` } : added.length ? { tone: 'good', t: done + also } : from ? { tone: 'crit', t: `${head}كل الأوردرات المرتجعة اللي فيه متضافة قبل كده.${tail}` } : null);
   };
   const readSheet = async (f: File) => {
     try {
@@ -357,6 +381,13 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
   });
   const taken = useRef(false);
   useEffect(() => { if (!take?.length || taken.current || !expected) return; taken.current = true; addCodes(take); });
+  // the picture of an order recorded before the sheet: on the server at once, for every line of that order
+  const [sending, setSending] = useState('');
+  const setPhoto = async (order: string, f: File) => {
+    setSending(order); setMsg(null);
+    try { const id = await uploadReturnPhoto(f, order); setHdr({ ...hdr, mk: Object.fromEntries(Object.entries(mk!).map(([k, l]) => [k, l.order === order ? { ...l, photo: id } : l])) }); } catch (e) { setMsg({ tone: 'crit', t: `الصورة ما اترفعتش: ${(e as Error).message}` }); }
+    setSending('');
+  };
   const setMark = (ref: string, sku: string, patch: ReturnMark) => {
     const cur = { ...(marks[ref]?.[sku] ?? {}), ...patch }; if (!cur.as) delete cur.as;
     rebuild(refs, { ...marks, [ref]: { ...(marks[ref] ?? {}), [sku]: cur } }, extras);
@@ -387,12 +418,12 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
       {!brief && <div className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-xl border border-line bg-lav p-3">
-        <Field label="البوليصة أو رقم الأوردر (تقدر تلصق أكتر من واحد)" className="grid-cols-[minmax(0,1fr)]">
-          <div className="flex flex-wrap gap-2"><input value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && lookup()} placeholder="امسح أو اكتب البوليصة" className="min-w-48 flex-1" /><Button variant="primary" onClick={lookup} disabled={!code.trim()}><Search className="size-4" /> لاقي الأوردر</Button></div>
+        <Field label={mk ? 'رقم الأوردر أو الفاتورة (تقدر تلصق أكتر من واحد)' : 'البوليصة أو رقم الأوردر (تقدر تلصق أكتر من واحد)'} className="grid-cols-[minmax(0,1fr)]">
+          <div className="flex flex-wrap gap-2"><input value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && lookup()} placeholder={mk ? 'امسح أو اكتب رقم الأوردر' : 'امسح أو اكتب البوليصة'} className="min-w-48 flex-1" /><Button variant="primary" onClick={lookup} disabled={!code.trim()}><Search className="size-4" /> لاقي الأوردر</Button></div>
         </Field>
         <FileDrop compact accept=".xlsx,.xls,.csv" onFile={(f) => void readSheet(f)} title="اسحب شيت المرتجعات هنا أو اضغط للاختيار" hint="Excel أو CSV فيه البوليصة أو رقم الأوردر في أي عمود" />
         {mk && !expected && <p className="text-xs text-muted">{market.error ? `شيت أمازون ونون مش متاح دلوقتي: ${(market.error as Error).message}` : 'بجيب المرتجعات المتوقعة من شيت أمازون ونون…'}</p>}
-        {mk && expected && !refs.length && <p className="text-xs text-muted">المتوقع يرجع دلوقتي {fmt(expected.length)} مرتجع. اكتب رقم الأوردر أو اختارهم من صفحة أمازون ونون.</p>}
+        {mk && expected && !refs.length && <p className="text-xs text-muted">المتوقع يرجع دلوقتي {fmt(expected.length)} مرتجع. ولو الأوردر وصل والشيت لسه ما سجّلوش، اكتب رقمه برضه وارفع صورته.</p>}
         {sheets.length > 0 && <div className="flex flex-wrap items-center gap-1.5 text-xs"><span className="text-muted">الشيت:</span>{sheets.map((s) => <Pill key={s} tone="info"><span className="inline-flex items-center gap-1"><FileText className="size-3" />{s}</span></Pill>)}</div>}
         {msg && <p className={cn('text-xs', msg.tone === 'crit' ? 'text-crit' : 'text-good')}>{msg.t}</p>}
       </div>}
@@ -426,17 +457,19 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
             const m = marks[ref] ?? {}; const ex = extras[ref] ?? [];
             const { cnt, md, mx, ml, mp, swaps, nEx, plain } = state.get(ref)!; const tk = tickets[ref];
             return (
-              <details key={ref} open={(tokens.length > 0 && shown.length <= 8) || (brief && refs.length === 1)} className={cn('group rounded-xl border bg-surface', sel?.on.has(ref) ? 'border-accent ring-1 ring-accent' : !plain || tk ? 'border-warn/50' : 'border-line')}>
+              <details key={ref} open={(tokens.length > 0 && shown.length <= 8) || (brief && refs.length === 1) || (!!mk?.[ref]?.early && !mk[ref].photo)} className={cn('group rounded-xl border bg-surface', sel?.on.has(ref) ? 'border-accent ring-1 ring-accent' : !plain || tk ? 'border-warn/50' : 'border-line')}>
                 <summary className="flex cursor-pointer flex-wrap items-center gap-2 p-3 text-sm marker:content-none">
                   {sel && <input type="checkbox" aria-label={`اختار ${codeOf(ref)}`} className="size-4" checked={sel.on.has(ref)} onClick={(e) => e.stopPropagation()} onChange={(e) => toggle(ref, e.target.checked)} />}
                   <ChevronDown className="size-4 shrink-0 text-muted transition group-open:rotate-180" />
                   <b className="font-mono"><bdi dir="ltr">{codeOf(ref)}</bdi></b><span className="font-mono text-xs text-muted"><bdi dir="ltr">{mk ? mk[ref]?.code : o.waybill}</bdi></span><span className="text-xs text-muted">· {o.gov} · {fmt(o.lines.length)} قطعة</span>
                   <span className="ms-auto flex flex-wrap items-center gap-1.5">
+                    {mk?.[ref]?.early && <Pill tone={mk[ref].photo ? 'info' : 'warn'}>{mk[ref].photo ? 'قبل الشيت · بصورة' : 'قبل الشيت · من غير صورة'}</Pill>}
                     {tk && <a href={`/tickets?q=${encodeURIComponent(codeOf(ref))}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}><Pill tone="warn">تذكرة {tk}</Pill></a>}
                     {plain ? <Pill tone="good">كله سليم</Pill> : <>{swaps > 0 && <Pill tone="info">رجع مختلف {swaps}</Pill>}{nEx > 0 && <Pill tone="info">قطع زيادة {nEx}</Pill>}{md > 0 && <Pill tone="warn">نضافة {md}</Pill>}{mx > 0 && <Pill tone="crit">هالك {mx}</Pill>}{ml > 0 && <Pill tone="info">مفقود {ml}</Pill>}{mp > 0 && <Pill tone="info">تسليم جزئي {mp}</Pill>}</>}
                   </span>
                 </summary>
                 <div className="grid gap-3 border-t border-line p-3">
+                  {mk?.[ref]?.early && <EarlyPhoto line={mk[ref]} busy={sending === mk[ref].order} onFile={(f) => void setPhoto(mk[ref].order, f)} />}
                   <TableWrap><table className="text-sm"><thead><tr>{['الصنف', 'القطع', 'سليم', 'نضافة', 'هالك', 'ما رجعش'].map((h) => <th key={h} className={th + ' !px-1 whitespace-nowrap'}>{h}</th>)}</tr></thead>
                     <tbody>{Object.entries(cnt).map(([sku, n]) => {
                       const { as, d: dd, x: xx, l: ll, p: pp } = markOf(sku, n, m[sku]);
@@ -558,8 +591,10 @@ export function OpForm({ d, type, draft, prefill, inbox, take, start, onMarket, 
   const [draftId, setDraftId] = useState(draft?.id);
   const from = SOURCE[type]?.(hdr);
   const name = (s: string) => skuLabel(d.skuMap, s);
+  const askedMk = draft?.hdr.review ? (draft.hdr as OpHdr).mk ?? {} : {};   // sent by the admin without a picture: not asked for again
   // a return with an order the customer kept whole can be neither sent nor confirmed (the same check is made when it is saved)
-  const noWhole = (x: ReturnType<typeof buildOp>, h: OpHdr) => { const all = type === 'RTN' ? (h.refs ?? []).filter((ref) => keptWhole(returnOrder(h, ref, (y) => d.orderMap.get(y) ?? d.archivedOrders.get(y))?.lines ?? [], h.marks?.[ref], h.extras?.[ref])) : []; return all.length ? { ...x, ok: false, err: [KEPT_WHOLE(all.map((y) => returnCode(h, y))), ...x.err] } : x; };
+  const noWhole = (x: ReturnType<typeof buildOp>, h: OpHdr) => { const all = type === 'RTN' ? (h.refs ?? []).filter((ref) => keptWhole(returnOrder(h, ref, (y) => d.orderMap.get(y) ?? d.archivedOrders.get(y))?.lines ?? [], h.marks?.[ref], h.extras?.[ref])) : []; const bare = h.mk && !isAdminUser() ? noPhoto(h).filter((y) => !(askedMk[y] && !askedMk[y].photo)) : [];
+    const why = [...(all.length ? [KEPT_WHOLE(all.map((y) => returnCode(h, y)))] : []), ...(bare.length ? [`لازم صورة للأوردر: ${[...new Set(bare.map((y) => returnCode(h, y)))].join('، ')} (الشيت لسه ما سجّلوش مرتجع)`] : [])]; return why.length ? { ...x, ok: false, err: [...why, ...x.err] } : x; };
   const r = noWhole(buildOp(type, { ...hdr, hasPhoto: !!photo }, lines, d.snap.balances, date, d.today, name), hdr);
   const eff = effects(r.moves, d.snap.balances);
   const total = r.moves.reduce((a, m) => a + m.qty, 0) / (type === 'SWP' ? 2 : 1);

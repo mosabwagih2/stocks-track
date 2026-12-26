@@ -530,7 +530,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
         const at = new Date().toISOString(); const last = (h.reviewNotes ?? []).filter((x) => x.text).at(-1)?.text ?? '';
         for (const ref of h.refs ?? []) {
           const p = openMarketReturn(ref); const own = buildOp('RTN', { refs: [ref], counted: true }, returnLines([{ ref, lines: h.mk![ref].lines }], h.marks, h.extras), bal(), date, today, (s) => s);
-          p.ret = { how: 'received', doc: no, at, by: actor(), pieces: own.moves.map((m) => ({ sku: m.sku, qty: m.qty, to: m.to })), note: last }; delete p.count;
+          p.ret = { how: 'received', doc: no, at, by: actor(), pieces: own.moves.map((m) => ({ sku: m.sku, qty: m.qty, to: m.to })), note: last, ...(h.mk![ref].early ? { early: true as const } : {}) }; delete p.count;
         }
       }
       S.docs.push({ no, type: as, date, by: actor(), status: 'done', hdr: { ...keep, pieces, moves: r.moves.map((m) => ({ sku: m.sku, qty: m.qty, from: m.from, to: m.to })) }, lines: r.moves.map((m) => ({ sku: m.sku, qty: m.qty })), attachment });

@@ -388,7 +388,8 @@ export interface MkPost {
   wait?: { at: string };
   /** it waited before it was confirmed (when it started waiting) */
   waited?: string;
-  ret?: { how: 'received' | 'none'; doc: string | null; at: string; by: string; pieces: (PieceQty & { to: string })[]; note: string } | null;
+  ret?: { how: 'received' | 'none'; doc: string | null; at: string; by: string; pieces: (PieceQty & { to: string })[]; note: string;
+    /** recorded by hand before the sheet said it came back; when the sheet does, nothing more is asked for it */ early?: true } | null;
   /** the warehouse counted the return that came back and it waits for someone who approves returns («retok»); nothing has
    *  moved yet. Rejected, it goes back to the warehouse with the reason. Gone once the return is received or closed. */
   count?: MkCount | null;
@@ -623,4 +624,16 @@ export function marketDrafts(drafts: { id: string; type: string; hdr: Record<str
     for (const ref of (x.hdr.refs as string[] | undefined) ?? []) out.set(ref, { id: x.id, state: r?.state ?? 'draft', by: r?.by ?? '', why: r?.state === 'rejected' ? [...r.notes].reverse().find((n) => n.kind === 'reject')?.text ?? '' : '' });
   }
   return out;
+}
+
+/** an order that left and is not back, as a return to record before the sheet says so: all its pieces */
+export const earlyReturn = (p: MkPost): ExpectedReturn => ({ id: p.id, ch: p.ch, order: p.order, code: p.code, kind: 'rto', qty: p.qty, of: p.qty, pieces: p.pieces, status: '', date: '', reason: '', count: p.count ?? null });
+/** the lines a typed number means: an order's, or one line's own */
+export const postsByCode = (posts: MkPost[], code: string): MkPost[] => { const k = orderKey(code); if (!k) return []; const own = posts.filter((p) => orderKey(p.order) === k); return own.length ? own : posts.filter((p) => p.id === code || orderKey(p.item) === k); };
+
+export interface EarlyOne { post: MkPost; /** what the sheet says of it now ('' when it has no such line) */ status: string }
+/** The returns recorded by hand that the sheet still does not call returned: to look at when it takes long (a wrong number, or a refund never opened). */
+export function notInSheetYet(posts: MkPost[], lines: MkLine[], refunds: RefundRow[]): EarlyOne[] {
+  const by = new Map(lines.map((l) => [postId(l.ch, l.item), l])); const asked = new Set(refunds.map((r) => `${r.order}|${r.sku}`));
+  return posts.filter((p) => p.ret?.early && p.ret.how === 'received').flatMap((p) => { const l = by.get(p.id); return l && (l.state === 'back' || (p.ch === 'AMAZON' && asked.has(`${l.order}|${l.sku}`))) ? [] : [{ post: p, status: l?.status ?? '' }]; }).sort((a, b) => a.post.ret!.at.localeCompare(b.post.ret!.at));
 }

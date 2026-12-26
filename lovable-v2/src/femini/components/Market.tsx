@@ -1,13 +1,13 @@
 import { approvesReturns, seesMoney } from '@/femini/access';
 import { useMemo, useState, type ReactNode } from 'react';
-import { Check, Minus, PackageCheck, Plus, RefreshCw, Search, ShieldCheck, Undo2, X } from 'lucide-react';
+import { Check, ChevronDown, Minus, PackageCheck, Plus, RefreshCw, Search, ShieldCheck, Undo2, X } from 'lucide-react';
 import type { Derived } from '@/femini/hooks/data';
 import { mkTaken, useAct } from '@/femini/hooks/data';
 import { RateCell, RATE_HOW, READY_HOW, COVER_HOW, coverTip } from './RateTip';
 import { canPostMarket, MARKET_DAYS, MarketNotSet, useMarketData, useMarketView } from '@/femini/hooks/market';
 import { repo } from '@/femini/data';
 import { useNavigate } from '@/femini/router';
-import { channelCounts, marketDrafts, MK_NAME, orderKey, MK_STATE_AR, RETURN_KIND_AR, piecesOf, propose, recipeId, stockFrom, titleIssues, titlePieces, type Channel, type MkLine, type ExpectedReturn, type MkPost, type Recipe, type RecipeLine, type Unconfirmed } from '@/femini/domain/market';
+import { channelCounts, notInSheetYet, postsByCode, marketDrafts, MK_NAME, orderKey, MK_STATE_AR, RETURN_KIND_AR, piecesOf, propose, recipeId, stockFrom, titleIssues, titlePieces, type Channel, type MkLine, type ExpectedReturn, type MkPost, type Recipe, type RecipeLine, type Unconfirmed } from '@/femini/domain/market';
 import { skuCode, skuLabel } from '@/femini/domain/orders';
 import { addDays, dayDiff, dmy, timeCairo } from '@/femini/domain/dates';
 import { MarketOrdersCard } from './MarketOrders';
@@ -256,7 +256,10 @@ function ReturnsCard({ d, returns }: { d: Derived; returns: ExpectedReturn[] }) 
   const stand = (r: ExpectedReturn) => inDraft.get(r.id) ?? (older(r) ? { id: '', state: older(r)!.state, by: older(r)!.by, why: [...older(r)!.notes].reverse().find((n) => n.kind === 'reject')?.text ?? '' } : null);
   const waits = (r: ExpectedReturn) => stand(r)?.state === 'pending';
   const free = (r: ExpectedReturn) => { const w = stand(r); return !w || (!w.id && w.state !== 'pending'); };   // can go in a new return
-  const key = orderKey(q);
+  const key = orderKey(q); const mk = useMarketData();
+  // a number typed here that is an order that left and is not in the list: straight to its return
+  const hand = key.length > 3 && !returns.some((r) => orderKey(r.order).includes(key)) ? postsByCode(d.snap.mkposts ?? [], q).filter((p) => !p.ret && !p.wait && !inDraft.has(p.id)) : [];
+  const early = useMemo(() => (mk.data ? notInSheetYet(d.snap.mkposts ?? [], mk.data.lines, mk.data.refunds) : []), [d.snap.mkposts, mk.data]);
   const list = returns.filter((r) => (ch === 'ALL' || r.ch === ch) && (!key || orderKey(r.order).includes(key)))
     .sort((a, b) => Number(waits(b)) - Number(waits(a)));   // the counted ones first, then the newest day first (expectedReturns)
   const pending = returns.filter(waits).length; const chosen = returns.filter((r) => on.has(r.id) && free(r));
@@ -286,6 +289,15 @@ function ReturnsCard({ d, returns }: { d: Derived; returns: ExpectedReturn[] }) 
           {!w?.id && (approver || !mine) && <Button size="sm" variant="ghost" title="مش هيرجع" onClick={(e) => { e.stopPropagation(); setClose(r); }}><X className="size-4" /></Button>}</div></td>
       </tr>; })}
     </tbody></table></TableWrap> : <Empty>{key ? 'مفيش مرتجع مستني بالرقم ده.' : 'مفيش مرتجعات مستنية.'}</Empty>}
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-lav p-3">
+      <span className="min-w-52 flex-1 text-sm"><b>الأوردر وصل والشيت لسه ما سجّلوش؟</b> سجّله برقمه وارفع صورته. لما الشيت يتحدّث مش هيتسجل تاني.</span>
+      <Button onClick={() => nav(`/operations?op=RTN&mk=${hand.length ? encodeURIComponent(hand.map((p) => p.id).join(',')) : '1'}`)}><PackageCheck className="size-4" />{hand.length ? `سجّل ${hand[0].order}` : 'سجّل مرتجع برقمه'}</Button>
+    </div>
+    {early.length > 0 && <details className="group mt-3 rounded-xl border border-line">
+      <summary className="flex cursor-pointer items-center gap-2 p-3 text-sm font-semibold marker:content-none"><ChevronDown className="size-4 text-muted transition group-open:rotate-180" />اتسجلوا بإيدكم والشيت لسه ما أكّدهمش ({fmt(early.length)})</summary>
+      <ul className="grid divide-y divide-line border-t border-line px-3">{early.map(({ post: p, status }) => { const days = Math.max(0, dayDiff(p.ret!.at.slice(0, 10), d.today)); return (
+        <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">{chPill(p.ch)}<bdi dir="ltr" className="font-mono text-xs">{p.order}</bdi><span className="text-muted">{p.ret!.doc} · <bdi>{p.ret!.by}</bdi></span><span className="text-xs text-muted">الشيت: {status ? <bdi dir="ltr">{status}</bdi> : 'مش فيه'}</span><span className="ms-auto">{days >= 7 ? <Pill tone="warn">من {days} يوم</Pill> : <span className="text-xs text-muted">{days ? `من ${days} يوم` : 'النهارده'}</span>}</span></li>); })}</ul>
+    </details>}
     {review && <ReviewReturnSheet d={d} r={review} onClose={() => setReview(null)} />}
     {close && <CloseReturnSheet r={close} onClose={() => setClose(null)} />}
   </Card>;
