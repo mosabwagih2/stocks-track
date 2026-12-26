@@ -5,10 +5,9 @@ export { english, say, tr, searchable, type Lang } from './tr';
 /** «ar» or «en», kept for a year. A cookie, not localStorage: the server makes the sign-in page and the page's direction from it. */
 const COOKIE = 'femini_lang';
 export const chosenLang = (): Lang => (/(?:^|;\s*)femini_lang=en(?:;|$)/.test(document.cookie) ? 'en' : 'ar');
-/** Changes the language and opens the same page in it (a fresh load, so nothing made in the old language stays on screen). */
-export function setLang(lang: Lang) {
+/** keeps the chosen language (live.ts changes the page) */
+export function keepLang(lang: Lang) {
   document.cookie = `${COOKIE}=${lang}; path=/; max-age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
-  location.reload();
 }
 
 /** the locale dates and numbers are written in: Latin digits in both languages */

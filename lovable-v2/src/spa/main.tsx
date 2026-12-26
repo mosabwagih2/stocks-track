@@ -5,7 +5,8 @@
  */
 import '../styles.css';
 import { tr } from '@/femini/i18n';
-import { StrictMode, useEffect, type ComponentType } from 'react';
+import { useShownLang } from '@/femini/i18n/live';
+import { Fragment, StrictMode, useEffect, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Link, Outlet, RouterProvider, createRootRoute, createRoute, createRouter, redirect } from '@tanstack/react-router';
@@ -53,8 +54,10 @@ function Failed({ error }: { error: unknown }) {
   return <div className="grid min-h-[50vh] place-items-center text-center"><div><h1 className="text-xl font-semibold">الصفحة ما اتفتحتش</h1><p className="mt-2 text-sm text-muted">{String((error as Error)?.message ?? error)}</p>{(error as Error)?.stack ? <details className="mx-auto mt-3 max-w-2xl text-start text-xs text-muted"><summary className="cursor-pointer">التفاصيل (ابعتها للدعم)</summary><pre dir="ltr" className="mt-2 overflow-auto whitespace-pre-wrap rounded-lg border p-2 select-all">{location.pathname}{'\n'}{String((error as Error).stack).split('\n').slice(0, 12).join('\n')}</pre></details> : null}<button className="mt-4 rounded-lg border px-4 py-2" onClick={() => location.reload()}>حدّث الصفحة</button></div></div>;
 }
 
+/** drawn again from the start when the language changes: no part of the page keeps a text of the old one */
+function App() { return <Fragment key={useShownLang()}><ToastProvider><Shell><Outlet /></Shell></ToastProvider></Fragment>; }
 const root = createRootRoute({
-  component: () => <ToastProvider><Shell><Outlet /></Shell></ToastProvider>,
+  component: App,
   notFoundComponent: NotFound,
   errorComponent: Failed,
 });
