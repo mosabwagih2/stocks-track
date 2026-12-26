@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { FilePen, FileSpreadsheet, MessageSquare, Save, Search, PackageCheck, PackageX, PackageOpen, Plus, Send, Trash2 } from 'lucide-react';
 import { useAct, useDerived, type Derived } from '@/femini/hooks/data';
 import { repo, serverEdition } from '@/femini/data';
@@ -12,6 +12,7 @@ import { cn, fmt } from '@/femini/cn';
 import { cairoDay, dmy, timeCairo } from '@/femini/domain/dates';
 import { modelOfItem, skuLabel } from '@/femini/domain/orders';
 import { DELIVERY_AR, DELIVERY_TONE, deliveryDiff, deliveryLabel, deliveryNumbers, deliveryPieceRows, deliveryStats, pcs, type DeliveryLine, type DeliveryStatus, type FactoryDelivery } from '@/femini/domain/delivery';
+import { findStock } from '@/femini/domain/stock';
 import { actor } from '@/femini/data/repo';
 import { deliveriesExcel } from '@/femini/components/deliveriesExcel';
 import { DeliveryTemplate } from '@/femini/components/DeliveryTemplate';
@@ -215,9 +216,10 @@ function DraftRow({ d, x, onOpen }: { d: Derived; x: FactoryDelivery; onOpen: ()
 
 /**
  * The factory writes what it sent. The newest line is on top; a number can be cleared and typed again (an empty one is
- * not sent). What is written can be saved as a draft that anyone who sends deliveries can carry on.
+ * not sent). What is written can be saved as a draft that anyone who sends deliveries can carry on. The search over the lines
+ * only shows less of them, to see what is already written: the totals, the draft and what is sent are always all of them.
  */
-function NewDelivery({ d, draft, onClose }: { d: Derived; draft: FactoryDelivery | null; onClose: () => void }) {
+export function NewDelivery({ d, draft, onClose }: { d: Derived; draft: FactoryDelivery | null; onClose: () => void }) {
   const act = useAct();
   // a quantity while it is typed: '' is a cleared box
   const [lines, setLines] = useState<{ sku: string; q: number | '' }[]>(() => (draft ? draft.lines.map((l) => ({ ...l })) : []));
@@ -229,12 +231,20 @@ function NewDelivery({ d, draft, onClose }: { d: Derived; draft: FactoryDelivery
   const saving = useRef<Promise<unknown>>(Promise.resolve());
   const [saved, setSaved] = useState(() => JSON.stringify([draft?.lines ?? [], draft?.note ?? '']));
   const [busy, setBusy] = useState(false);
+  const [q, setQ] = useState('');
+  // matched against the whole catalog, not the lines alone: «XL» is that size even when only 2XL is written, so it says «not written»
+  const hits = useMemo(() => {
+    if (!q.trim()) return null;
+    const gone = lines.filter((l) => !d.skuMap.has(l.sku)).map((l) => ({ id: l.sku, model: '', color: '', size: '', minAlert: 0 }));
+    return new Set(findStock([...d.snap.skus, ...gone], q, (m) => d.modelMap.get(m)?.name ?? '').map((k) => k.id));
+  }, [d, q, lines]);
+  const shown = hits ? lines.filter((l) => hits.has(l.sku)) : lines;
   const filled = lines.filter((l): l is DeliveryLine => typeof l.q === 'number' && l.q > 0);
   const empty = lines.length - filled.length;
   const total = pcs(filled);
   const dirty = JSON.stringify([filled, note]) !== saved;
-  // an item added again goes back on top with the pieces added
-  const add = (sku: string, q: number) => setLines((ls) => { const was = ls.find((l) => l.sku === sku); return [{ sku, q: (typeof was?.q === 'number' ? was.q : 0) + q }, ...ls.filter((l) => l.sku !== sku)]; });
+  // an item added again goes back on top with the pieces added; the search is emptied so the line just added is always seen
+  const add = (sku: string, n: number) => { setQ(''); setLines((ls) => { const was = ls.find((l) => l.sku === sku); return [{ sku, q: (typeof was?.q === 'number' ? was.q : 0) + n }, ...ls.filter((l) => l.sku !== sku)]; }); };
   const send = async () => {
     setBusy(true);
     await saving.current;
@@ -268,9 +278,18 @@ function NewDelivery({ d, draft, onClose }: { d: Derived; draft: FactoryDelivery
       <div className="grid gap-4">
         {draft && <Alert tone="info">مسودة آخر حفظ لها {timeCairo(draft.at)} · {draft.by}. لما تبعتها بتاخد رقم وتتسجل باسمك النهارده.</Alert>}
         <VariantPicker d={d} onAdd={add} emptyQty />
-        {lines.length ? <TableWrap><table className="text-sm"><thead><tr><th className={th}>الصنف</th><th className={th}>العدد</th><th className={th} /></tr></thead>
-          <tbody>{lines.map((l, i) => (
-            <tr key={l.sku} className={i === 0 ? 'bg-accent-soft/40' : ''}><td className={td}>{skuLabel(d.skuMap, l.sku)}</td>
+        {lines.length > 0 && <div className="grid gap-1.5">
+          <label className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 focus-within:border-accent">
+            <Search className="size-4 shrink-0 text-muted" />
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث في اللي ضفته: موديل، لون، مقاس… (مثلًا: 1328 موف)" aria-label="ابحث في الأصناف اللي ضفتها" className="w-full border-0 bg-transparent p-0 shadow-none outline-none focus:shadow-none focus:ring-0"
+              onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.preventDefault(); e.stopPropagation(); setQ(''); } }} />
+          </label>
+          {hits && shown.length > 0 && <p role="status" className="px-1 text-xs text-muted">ظاهر <b className="num text-ink">{fmt(shown.length)}</b> من {fmt(lines.length)} صنف · <b className="num text-ink">{fmt(shown.reduce((a, l) => a + (l.q || 0), 0))}</b> قطعة</p>}
+        </div>}
+        {lines.length ? !shown.length ? <p role="status" className="rounded-xl border border-line bg-surface px-3 py-6 text-center text-sm text-muted">«{q.trim()}» مش موجود في اللي ضفته.</p>
+          : <TableWrap><table className="text-sm"><thead><tr><th className={th}>الصنف</th><th className={th}>العدد</th><th className={th} /></tr></thead>
+          <tbody>{shown.map((l) => (
+            <tr key={l.sku} className={l === lines[0] ? 'bg-accent-soft/40' : ''}><td className={td}>{skuLabel(d.skuMap, l.sku)}</td>
               <td className={td}><input type="number" min={1} inputMode="numeric" value={l.q} placeholder="العدد" aria-label="العدد" className={cn('w-20 text-center', l.q === '' && 'border-warn')}
                 onChange={(e) => { const v = e.target.value.trim(); const q: number | '' = v === '' ? '' : Math.max(0, Math.floor(+v || 0)) || ''; setLines((ls) => ls.map((y) => (y.sku === l.sku ? { ...y, q } : y))); }} /></td>
               <td className={td}><Button size="sm" variant="ghost" aria-label="حذف" onClick={() => setLines((ls) => ls.filter((y) => y.sku !== l.sku))}><Trash2 className="size-4" /></Button></td></tr>))}</tbody></table></TableWrap>

@@ -33,7 +33,7 @@ export const skuPrefix = (model: string) => model.replace(/[^A-Za-z0-9_.-]/g, '_
  * code, a variant or what is saved. A colour is matched by its Arabic name (أ/إ/آ, ى and ة spelt either way) or its code.
  */
 const COLOR_FIRST = [['اسود', 'BLK'], ['احمر', 'RED'], ['رمادي', 'GRY'], ['ابيض', 'WHT'], ['بيج', 'BEG']];
-const normColor = (c: string) => c.trim().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').toUpperCase();
+export const normColor = (c: string) => c.trim().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').toUpperCase();
 export const colorRank = (c: string): number => { const n = normColor(c); const i = COLOR_FIRST.findIndex((x) => x.some((y) => normColor(y) === n)); return i < 0 ? COLOR_FIRST.length : i; };
 export const colorCmp = (a: string, b: string): number => colorRank(a) - colorRank(b);
 /** a copy of `colors` in the shown order */

@@ -1,5 +1,6 @@
 import type { Balances, Sku } from './types';
 import { qty } from './ledger';
+import { normColor } from './constants';
 
 export interface Cell { ready: number; demand: number; velocity: number; cover: number | null; level: '' | 'warn' | 'crit'; surplus: boolean }
 
@@ -27,12 +28,15 @@ export function coverLabel(c: Pick<Cell, 'ready' | 'velocity'>, estimated = fals
 }
 
 /**
- * The items a typed code means, for the quick balance panel: every word (or part between dashes) must be in the item's code or
- * its Arabic color. A word that is exactly a model, a color or a size counts as that alone, so «XL» does not bring 2XL.
+ * The items a typed code means, for the quick balance panel and the search in a new delivery: every word (or part between
+ * dashes), in any order, must be in the item's code, its Arabic color, its size or, when `nameOf` is given, its model's name.
+ * A word that is exactly one of their words counts as that alone, so «XL» does not bring 2XL. Arabic is matched however it is
+ * spelt (أ/إ/آ, ى, ة), like the colours.
  */
-export function findStock(skus: Sku[], q: string): Sku[] {
-  const words = q.trim().toLowerCase().split(/[\s\-·]+/).filter(Boolean); if (!words.length) return [];
-  const parts = skus.map((k) => [...k.id.toLowerCase().split('-'), k.model.toLowerCase(), k.color.toLowerCase(), k.size.toLowerCase()]);
+export function findStock(skus: Sku[], q: string, nameOf?: (model: string) => string): Sku[] {
+  const split = (s: string) => normColor(s).split(/[\s\-·]+/).filter(Boolean);
+  const words = split(q); if (!words.length) return [];
+  const parts = skus.map((k) => split(`${k.id} ${k.model} ${k.color} ${k.size} ${nameOf?.(k.model) ?? ''}`));
   const whole = new Set(words.filter((w) => parts.some((p) => p.includes(w))));
   return skus.filter((_, i) => words.every((w) => (whole.has(w) ? parts[i].includes(w) : parts[i].some((p) => p.includes(w)))));
 }
