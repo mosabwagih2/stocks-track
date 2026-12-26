@@ -1,13 +1,13 @@
 import { approvesReturns, seesMoney } from '@/femini/access';
 import { useMemo, useState, type ReactNode } from 'react';
-import { Check, ChevronDown, Minus, PackageCheck, Plus, RefreshCw, Search, ShieldCheck, Undo2, X } from 'lucide-react';
+import { Check, Copy, Minus, PackageCheck, Plus, RefreshCw, Search, ShieldCheck, Undo2, X } from 'lucide-react';
 import type { Derived } from '@/femini/hooks/data';
 import { mkTaken, useAct } from '@/femini/hooks/data';
 import { RateCell, RATE_HOW, READY_HOW, COVER_HOW, coverTip } from './RateTip';
 import { canPostMarket, MARKET_DAYS, MarketNotSet, useMarketData, useMarketView } from '@/femini/hooks/market';
 import { repo } from '@/femini/data';
 import { useNavigate } from '@/femini/router';
-import { channelCounts, didItComeBack, notInSheetYet, marketDrafts, MK_NAME, orderKey, MK_STATE_AR, RETURN_KIND_AR, piecesOf, propose, recipeId, stockFrom, titleIssues, titlePieces, type BackAnswer, type BackState, type Channel, type MkLine, type ExpectedReturn, type MkPost, type Recipe, type RecipeLine, type Unconfirmed } from '@/femini/domain/market';
+import { channelCounts, didItComeBack, notInSheetYet, marketDrafts, MK_NAME, orderKey, MK_STATE_AR, RETURN_KIND_AR, piecesOf, propose, recipeId, stockFrom, titleIssues, titlePieces, type BackAnswer, type BackState, type EarlyOne, type Channel, type MkLine, type ExpectedReturn, type MkPost, type Recipe, type RecipeLine, type Unconfirmed } from '@/femini/domain/market';
 import { skuCode, skuLabel } from '@/femini/domain/orders';
 import { addDays, cairoDay, dayDiff, dmy, timeCairo } from '@/femini/domain/dates';
 import { MarketOrdersCard } from './MarketOrders';
@@ -15,6 +15,7 @@ import { MarketShort } from './MarketShort';
 import { fmt } from '@/femini/cn';
 import { LOC_AR } from '@/femini/domain/constants';
 import { AnswerBar, RequestNotes } from './AnswerBar';
+import { useToast } from './toast';
 import { Alert, Button, Card, Empty, Field, Pill, Sheet, TableWrap, Tip, th, td } from './ui';
 import { Thumb } from './Thumb';
 import { ItemCard } from './DetailSheets';
@@ -96,6 +97,8 @@ export function MarketView({ d, from, to, order }: { d: Derived; from: string; t
   const act = useAct();
   const mk = useMarketData();
   const v = useMarketView(d, mk.data);
+  const early = useMemo(() => (mk.data ? notInSheetYet(d?.snap.mkposts ?? [], mk.data.lines, mk.data.refunds) : []), [d?.snap.mkposts, mk.data]);
+  const manual = useMemo(() => new Set(early.map((x) => `${x.post.ch}|${x.post.order}`)), [early]);
   const [open, setOpen] = useState<{ ch: Channel; family: string } | null>(null);
   const [item, setItem] = useState<string | null>(null);
   const [all, setAll] = useState(false);
@@ -147,6 +150,7 @@ export function MarketView({ d, from, to, order }: { d: Derived; from: string; t
       <ChannelsCard lines={mk.data.lines} from={from} to={to} recipes={v.recipes} />
       <MovesCard d={d} posts={[...v.posts.values()]} waiting={v.ship.waiting.length} waitingOld={(() => { const f = stockFrom(d.snap.archivedPickups); return f ? v.ship.waiting.filter((l) => l.date < f).length : 0; })()} ready={v.ship.ready.length} missing={v.ship.missing} stale={v.stale.length} />
       <ReturnsCard d={d} returns={v.returns} />
+      <ManualReturns d={d} early={early} />
 
 
       <Card title={all ? `كل القطع اللي اتطلبت من أمازون ونون (${fmt(v.rows.length)})` : `القطع اللي هتنقص (${fmt(v.short.length)})`}
@@ -167,7 +171,7 @@ export function MarketView({ d, from, to, order }: { d: Derived; from: string; t
         {v.noSize.length > 0 && <Alert className="mt-3">{v.noSize.length} سطر الكود بتاعه من غير مقاس (زي <span dir="ltr" className="font-mono">{v.noSize[0].sku}</span>)، مش داخلين في الحساب.</Alert>}
       </Card>
 
-      <MarketOrdersCard d={d} recipes={v.recipes} first={order} />
+      <MarketOrdersCard d={d} recipes={v.recipes} first={order} manual={manual} />
 
       <Card title={`التركيبات المتأكدة (${fmt(recipes.length)})`} hint="⚠ = اتأكدت بعكس اسم المنتج على المنصة">
         {recipes.length ? <TableWrap maxHeight="22rem"><table className="text-sm"><thead><tr>{['الكود', 'القناة', 'القطع', 'أكدها', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>
@@ -264,7 +268,6 @@ function ReturnsCard({ d, returns }: { d: Derived; returns: ExpectedReturn[] }) 
   const [num, setNum] = useState(''); const [said, setSaid] = useState<{ a: BackAnswer | null; q: string } | null>(null);
   const recordNow = (a: BackAnswer) => nav(`/operations?op=RTN&mk=${encodeURIComponent(((x) => (x.length ? x : a.open))(a.open.filter((id) => returns.some((r) => r.id === id))).join(','))}`);
   const recordTyped = () => { const a = ask(num); if (a?.open.length) recordNow(a); else setSaid({ a, q: num.trim() }); };
-  const early = useMemo(() => (mk.data ? notInSheetYet(d.snap.mkposts ?? [], mk.data.lines, mk.data.refunds) : []), [d.snap.mkposts, mk.data]);
   const list = returns.filter((r) => (ch === 'ALL' || r.ch === ch) && (!key || orderKey(r.order).includes(key)))
     .sort((a, b) => Number(waits(b)) - Number(waits(a)));   // the counted ones first, then the newest day first (expectedReturns)
   const pending = returns.filter(waits).length; const chosen = returns.filter((r) => on.has(r.id) && free(r));
@@ -303,20 +306,38 @@ function ReturnsCard({ d, returns }: { d: Derived; returns: ExpectedReturn[] }) 
       </div>
       {said && (said.a ? <BackAnswerBox a={said.a} /> : <p role="alert" className="text-sm text-crit">مش لاقي أوردر بالرقم <bdi dir="ltr" className="font-mono">{said.q}</bdi>. اكتب الرقم كامل، ولو لسه خارج استنى الشيت يسجل خروجه.</p>)}
     </form>
-    {early.length > 0 && <details className="group mt-3 rounded-xl border border-line">
-      <summary className="flex cursor-pointer items-center gap-2 p-3 text-sm font-semibold marker:content-none"><ChevronDown className="size-4 text-muted transition group-open:rotate-180" />اتسجلوا بإيدكم والشيت لسه ما أكّدهمش ({fmt(early.length)})</summary>
-      <ul className="grid divide-y divide-line border-t border-line px-3">{early.map(({ post: p, status }) => { const days = Math.max(0, dayDiff(p.ret!.at.slice(0, 10), d.today)); return (
-        <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">{chPill(p.ch)}<bdi dir="ltr" className="font-mono text-xs">{p.order}</bdi><span className="text-muted">{p.ret!.doc} · <bdi>{p.ret!.by}</bdi></span><span className="text-xs text-muted">الشيت: {status ? <bdi dir="ltr">{status}</bdi> : 'مش فيه'}</span><span className="ms-auto">{days >= 7 ? <Pill tone="warn">من {days} يوم</Pill> : <span className="text-xs text-muted">{days ? `من ${days} يوم` : 'النهارده'}</span>}</span></li>); })}</ul>
-    </details>}
     {review && <ReviewReturnSheet d={d} r={review} onClose={() => setReview(null)} />}
     {close && <CloseReturnSheet r={close} onClose={() => setClose(null)} />}
+  </Card>;
+}
+
+/**
+ * Returns recorded by hand that the sheet still does not call returned: here until it does, to follow up with Amazon / noon.
+ * Nothing to do in the stock: they are in it already.
+ */
+function ManualReturns({ d, early }: { d: Derived; early: EarlyOne[] }) {
+  const toast = useToast(); if (!early.length) return null;
+  const orders = [...new Set(early.map((x) => x.post.order))];
+  const copy = async () => { try { await navigator.clipboard.writeText(orders.join('\n')); toast(`اتنسخ ${fmt(orders.length)} رقم أوردر`); } catch { toast('مقدرتش أنسخ'); } };
+  return <Card title={`مرتجع يدوي، والشيت لسه ما سجّلوش (${fmt(orders.length)})`} hint="تابعهم مع أمازون ونون. أول ما الشيت يسجّل الأوردر مرتجع بيختفي من هنا لوحده" action={<Button size="sm" onClick={() => void copy()}><Copy className="size-4" />انسخ الأرقام</Button>}>
+    <TableWrap maxHeight="24rem"><table className="text-sm"><thead><tr>{['القناة', 'الأوردر', 'الكود', 'اتسجل رجوعه', 'المستند', 'الشيت بيقول', 'من إمتى'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>
+      {early.map(({ post: p, status }) => { const day = cairoDay(p.ret!.at); const days = Math.max(0, dayDiff(day, d.today)); return <tr key={p.id}>
+        <td className={td}>{chPill(p.ch)}</td>
+        <td className={td}><bdi dir="ltr" className="whitespace-nowrap font-mono text-xs">{p.order}</bdi></td>
+        <td className={td}><bdi dir="ltr" className="whitespace-nowrap font-mono text-xs">{p.code}</bdi></td>
+        <td className={td + ' whitespace-nowrap'}>{dmy(day)} · <bdi>{p.ret!.by}</bdi></td>
+        <td className={td}><bdi dir="ltr" className="whitespace-nowrap font-mono text-xs">{p.ret!.doc}</bdi></td>
+        <td className={td}>{status ? <bdi dir="ltr" className="text-xs">{status}</bdi> : 'مش فيه'}</td>
+        <td className={td}><Pill tone={days >= 7 ? 'warn' : 'neutral'}>{days ? `من ${days} يوم` : 'النهارده'}</Pill></td>
+      </tr>; })}
+    </tbody></table></TableWrap>
   </Card>;
 }
 
 /** «did it come back?» answered in a line, with who recorded it, when and what came back; recording it is another button, never the answer itself */
 const backSays = (s: BackState): [string, 'good' | 'warn' | 'crit' | 'info' | 'neutral'] => ({
   back: ['رجع واتسجل', 'good'], part: ['جزء منه رجع واتسجل', 'warn'], closed: ['اتقفل: مش هيرجع', 'neutral'], pending: ['وصل ومستني موافقة المدير', 'warn'], draft: ['مرتجعه بيتسجل ولسه ما خلصش', 'warn'],
-  expected: ['الشيت بيقول راجع، ولسه ما اتسجلش وصوله', 'info'], out: ['لسه ما رجعش', 'neutral'], blocked: ['لسه ما اتخصمش من المخزن (الرصيد لا يسمح)', 'crit'], left: ['خرج ولسه ما اتخصمش من المخزن', 'warn'], unsent: ['لسه ما خرجش من المخزن', 'neutral'], cancelled: ['اتلغى وما خرجش', 'neutral'],
+  expected: ['الشيت بيقول راجع، ولسه ما اتسجلش وصوله', 'info'], out: ['لسه ما رجعش', 'neutral'], blocked: ['لسه ما اتخصمش من المخزن (الرصيد لا يسمح)', 'crit'], left: ['خرج ولسه ما اتخصمش من المخزن', 'warn'], unsent: ['الشيت بيقول لسه ما خرجش', 'neutral'], cancelled: ['اتلغى وما خرجش', 'neutral'],
 } as Record<BackState, [string, 'good' | 'warn' | 'crit' | 'info' | 'neutral']>)[s];
 function BackAnswerBox({ a, onRecord }: { a: BackAnswer; onRecord?: () => void }) {
   const [text, tone] = backSays(a.state); const rets = [...new Map(a.posts.filter((p) => p.ret).map((p) => [`${p.ret!.doc}|${p.ret!.at}`, p.ret!])).values()];

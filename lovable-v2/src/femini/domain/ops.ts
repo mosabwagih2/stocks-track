@@ -27,7 +27,8 @@ export interface OpLine { sku: string; q: number; rej?: number; r?: number; d?: 
 /** one Amazon / noon line in a return: its order, its code and the pieces expected back with it */
 export interface MkLineRef { ch: Channel; order: string; code: string; lines: string[];
   /** recorded by hand before the sales sheet said it is coming back */ early?: true;
-  /** the picture of the order as it arrived (a file on the server): a condition for an early one, except for the admin */ photo?: number }
+  /** the picture of the order as it arrived (a file on the server): a condition for an early one, except for the admin */ photo?: number;
+  /** the sheet does not even say it left: what goes out of the stock (or is noted as out before the count) with the return, once */ out?: { item: string; date: string; qty: number; pieces: { sku: string; qty: number }[] } }
 export interface OpHdr {
   /** a return of Amazon / noon orders, made in the same form as a customer return: `refs` are the lines that left (mkpost ids), and what each one is
    *  is kept here, so the return does not need the sheet again. Confirmed, it is an MKR document. */

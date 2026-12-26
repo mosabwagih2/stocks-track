@@ -78,7 +78,7 @@ export function createServerBackend(boot: Boot, transport: Transport = httpTrans
     if (o.type === 'pickup') return ['pickup', o.id];
     if (o.type === 'order') return ['order', o.ref];
     if (o.type === 'settle') return ['doc', o.id];   // a settlement sheet is kept as a document file under its number
-    const d = [...m.rows.docs.values()].find((r) => (r as { no?: string }).no === o.no) as { id: string } | undefined;
+    const all = [...m.rows.docs.values()] as { id: string; no?: string }[]; const d = all.find((r) => r.no === o.no) ?? all.find((r) => String(r.id) === o.no);   // a draft has no number: its id
     return d ? ['doc', String(d.id)] : null;
   };
   async function flushFiles() {

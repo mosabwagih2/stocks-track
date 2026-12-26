@@ -8,7 +8,7 @@ import { createServerBackend } from './backend';
 import { createFakeServer, type FakeUser } from './fake-server';
 import type { Boot } from './v3';
 import { addDays, cairoToday } from '@/femini/domain/dates';
-import { didItComeBack, earlyReturn, expand, expectedReturns, marketDrafts, marketDayFlow, marketDemand, marketShippers, marketWindow, notInSheetYet, postsByCode, recordedPieces } from '@/femini/domain/market';
+import { didItComeBack, earlyReturn, exitOf, expand, linesByCode, toShip, expectedReturns, marketDrafts, marketDayFlow, marketDemand, marketShippers, marketWindow, notInSheetYet, postsByCode, recordedPieces } from '@/femini/domain/market';
 import { plannerHistory } from '@/femini/domain/planner';
 import type { Snapshot } from '@/femini/domain/types';
 import { returnKind, splitReturn, type OpHdr, type OpLine } from '@/femini/domain/ops';
@@ -187,7 +187,7 @@ describe('an Amazon / noon return is a customer return', () => {
     const say = (st: string, code = '402-1') => didItComeBack(code, s.mkposts, [line(st)], expectedReturns([line(st)], [], new Map(s.mkposts.map((p) => [p.id, p]))), marketDrafts(s.drafts ?? []));
     expect(say('out')).toMatchObject({ state: 'out', order: '402-1', sheet: ['Shipped'], open: [ID] }); expect(say('back')).toMatchObject({ state: 'expected', open: [ID] }); expect(say('out', '4021')?.state).toBe('out');
     expect(say('out', '999')).toBeNull(); expect(say('out', '')).toBeNull();
-    expect(didItComeBack('402-1', [], [line('pending')], [], new Map())).toMatchObject({ state: 'unsent', open: [] }); expect(didItComeBack('402-1', [], [line('cancel')], [], new Map())?.state).toBe('cancelled'); expect(didItComeBack('402-1', [], [line('out')], [], new Map())?.state).toBe('left');
+    expect(didItComeBack('402-1', [], [line('pending')], [], new Map())).toMatchObject({ state: 'unsent', open: [ID] }); expect(didItComeBack('402-1', [], [line('cancel')], [], new Map())?.state).toBe('cancelled'); expect(didItComeBack('402-1', [], [line('out')], [], new Map())?.state).toBe('left');
     expect((await at(a.r)).q).toEqual(at0.q);
     const w = as(a.srv.bootNow(), WORKER); const id = await w.r.submitReturn({ ...early(7), note: '' }); s = await w.r.snapshot(); expect(say('out')).toMatchObject({ state: 'pending', open: [] });
     const m = as(w.srv.bootNow(), ADMIN); await m.r.reviewReturn({ id, ok: true }); s = await m.r.snapshot(); expect(say('out')).toMatchObject({ state: 'back', open: [] }); expect(say('back')?.state).toBe('back');
@@ -227,5 +227,37 @@ describe('an Amazon / noon return is a customer return', () => {
     const { a, h } = await both(); await a.r.saveDraft({ type: 'RTN', date: T, hdr: h.hdr as never, lines: [] }); const s = await a.r.snapshot();
     expect(s.drafts).toHaveLength(1); expect([...marketDrafts(s.drafts ?? []).keys()]).toEqual([ID]);
     expect(splitReturn({ refs: ['A1'], mk: {} })).toEqual([{ refs: ['A1'] }]); expect(returnKind(h.hdr)).toBe('both');
+  });
+
+  // the sheet is so late that it still says the order has not left
+  const N = 'AMAZON|9'; const unsent = (date = T, qty = 2): Parameters<Repo['postOp']>[0] => ({ type: 'RTN', date: T, lines: [], hdr: { refs: [N], counted: true, marks: { [N]: { [sku]: { d: 1 } } }, mk: { [N]: { ch: 'AMAZON', order: '402-9', code: 'FC-X-L', lines: Array.from({ length: qty }, () => sku), early: true, photo: 7, out: { item: '9', date, qty: 1, pieces: [{ sku, qty }] } } } } });
+  const nine = (state: string) => ({ ch: 'AMAZON', order: '402-9', item: '9', sku: 'FC-X-L', family: 'FC-X', size: 'L', qty: 1, state, status: state === 'pending' ? 'Pending - Waiting for Pick Up' : 'Shipped', date: T }) as never;
+  it('an order the sheet still calls waiting comes back: it goes out and in together, once, whatever the sheet says later', async () => {
+    const a = await shipped(); expect((await at(a.r)).q).toEqual([18, 0, 0, 0]); await a.r.postOp(unsent()); let { s, q } = await at(a.r);
+    expect(q).toEqual([17, 1, 0, 0]);   // nothing added: two went out, one came back sound and one to clean
+    expect(s.docs.filter((x) => ['MKS', 'MKR'].includes(x.type)).map((x) => [x.type, x.hdr.auto])).toEqual([['MKS', true], ['MKS', false], ['MKR', undefined]]);
+    const p = s.mkposts.find((x) => x.id === N)!; expect(p).toMatchObject({ order: '402-9', ret: { doc: 'MKR-0001', early: true } });
+    expect(notInSheetYet(s.mkposts, [nine('pending')], []).map((x) => [x.post.order, x.status])).toEqual([['402-9', 'Pending - Waiting for Pick Up']]);
+    for (const st of ['out', 'back']) expect(toShip([nine(st)], new Map(), new Set(s.mkposts.map((x) => x.id)), () => true)).toEqual({ ready: [], waiting: [], missing: [] });
+    expect(expectedReturns([nine('back')], [], new Map(s.mkposts.map((x) => [x.id, x])))).toEqual([]); expect(notInSheetYet(s.mkposts, [nine('back')], [])).toEqual([]);
+    await expect(a.r.postOp(unsent())).rejects.toThrow(/قبل كده/); ({ s, q } = await at(a.r)); expect(q).toEqual([17, 1, 0, 0]);
+  });
+
+  it('sent by the warehouse it waits; the sheet may call it shipped meanwhile, and it still goes out once', async () => {
+    const a = await shipped(); const w = as(a.srv.bootNow(), WORKER); const id = await w.r.submitReturn({ ...unsent(), note: '' }); let s = await w.r.snapshot();
+    expect((await at(w.r)).q).toEqual([18, 0, 0, 0]); expect(didItComeBack('402-9', s.mkposts, [nine('pending')], [], marketDrafts(s.drafts ?? []))).toMatchObject({ state: 'pending', open: [] });
+    await expect(as(w.srv.bootNow(), WORKER).r.submitReturn({ ...unsent(), note: '' })).rejects.toThrow(/مستني/);
+    const m = as(w.srv.bootNow(), ADMIN); await m.r.postMarketShip({ ch: 'AMAZON', items: [{ id: N, order: '402-9', item: '9', code: 'FC-X-L', date: T, qty: 1, pieces: [{ sku, qty: 2 }] }] }); expect((await at(m.r)).q).toEqual([16, 0, 0, 0]);
+    await m.r.reviewReturn({ id, ok: true }); expect((await at(m.r)).q).toEqual([17, 1, 0, 0]); s = await m.r.snapshot(); expect(s.docs.filter((x) => x.type === 'MKS')).toHaveLength(2);
+  });
+
+  it('when the stock cannot take its exit nothing is recorded, and the reason is said', async () => {
+    const a = await shipped(); await expect(a.r.postOp(unsent(T, 40))).rejects.toThrow(/الرصيد لا يسمح/); const { s, q } = await at(a.r); expect(q).toEqual([18, 0, 0, 0]); expect(s.mkposts).toHaveLength(1);
+    expect(didItComeBack('402-9', [], [nine('pending')], [], new Map())).toMatchObject({ state: 'unsent', open: [N] }); expect(linesByCode([nine('pending')], N)).toHaveLength(1); expect(exitOf(nine('cancel'), new Map(), () => true)).toBeNull();
+  });
+
+  it('the sheet of a return sent for approval is kept, under its draft', async () => {
+    const a = await shipped(); const w = as(a.srv.bootNow(), WORKER); const id = await w.r.submitReturn({ ...early(7), note: '', sheets: [new File(['a,b'], 'مرتجعات 20-12.csv')] });
+    expect(w.srv.files.map((f) => [f.kind, f.ownerId])).toEqual([['doc_file', id]]);
   });
 });

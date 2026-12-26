@@ -15,7 +15,7 @@ import { docPieces, locTotal, qty } from '@/femini/domain/ledger';
 import { findByCode, skuLabel } from '@/femini/domain/orders';
 import { addDays, dmy } from '@/femini/domain/dates';
 import { buildOp, effects, GROUP_AR, KEPT_WHOLE, keptWhole, markOf, mkOrder, noPhoto, returnCode, returnKind, splitReturn, returnOrder, MAY_GO_NEGATIVE, OPS, orderMarks, returnLines, type OpGroup, type OpHdr, type OpLine, type OpType, type ReturnExtra, type ReturnExtras, type ReturnMark, type ReturnMarks, type MkLineRef } from '@/femini/domain/ops';
-import { didItComeBack, earlyReturn, marketDrafts, postsByCode, type ExpectedReturn } from '@/femini/domain/market';
+import { postId, type MkPost, didItComeBack, earlyReturn, exitOf, linesByCode, marketDrafts, stockFrom, postsByCode, type ExpectedReturn } from '@/femini/domain/market';
 import { MarketNotSet, useMarketData, useMarketView } from '@/femini/hooks/market';
 import { LostOrders } from '@/femini/components/LostOrders';
 import { returnCodesFromSheet } from '@/femini/domain/returnsSheet';
@@ -259,10 +259,10 @@ function ShortCell({ n, l, p, lost, on }: { n: number; l: number; p: number; los
 }
 
 /** An order recorded before the sheet says it came back: why it is marked, and its picture (a must for the warehouse, up to the admin). */
-function EarlyPhoto({ line, busy, onFile }: { line: MkLineRef; busy: boolean; onFile: (f: File) => void }) {
+function EarlyPhoto({ line, before, busy, onFile }: { line: MkLineRef; /** of a day before the stock count */ before: boolean; busy: boolean; onFile: (f: File) => void }) {
   return (
     <div className={cn('grid gap-2 rounded-xl border p-3', line.photo ? 'border-line bg-surface' : 'border-warn bg-warn-bg')}>
-      <p className="text-sm"><b>الشيت لسه ما سجّلش المرتجع ده.</b> {line.photo ? 'هيتسجل دلوقتي، ولما الشيت يتحدّث مش هيتسجل تاني.' : isAdminUser() ? 'صورة الأوردر اختيارية ليك كأدمن.' : 'لازم ترفع صورة الأوردر عشان تبعته.'}</p>
+      <p className="text-sm"><b>{line.out ? 'الشيت لسه كاتب إن الأوردر ده ما خرجش.' : 'الشيت لسه ما سجّلش المرتجع ده.'}</b> {line.out && (before ? 'ده من قبل الجرد، فالقطع هتدخل المخزون من غير ما يتخصم خروجها. ' : 'هنسجّل خروجه ورجوعه مع بعض، فالرصيد مش هيزيد. ')}{line.photo ? 'هيتسجل دلوقتي، ولما الشيت يتحدّث مش هيتسجل تاني.' : isAdminUser() ? 'صورة الأوردر اختيارية ليك كأدمن.' : 'لازم ترفع صورة الأوردر عشان تبعته.'}</p>
       <div className="flex flex-wrap items-start gap-3">
         {line.photo && <Photo key={line.photo} path={`srvfile:${line.photo}`} zoom className="h-32 w-auto max-w-48 rounded-lg border border-line object-cover" />}
         <div className="min-w-52 flex-1"><FileDrop accept="image/*" capture="environment" compact onFile={onFile} title={busy ? 'الصورة بتترفع…' : line.photo ? 'غيّر الصورة' : 'صوّر الأوردر أو اختار صورة'} /></div>
@@ -308,15 +308,18 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
   const addCodes = (codes: string[], from?: string, info?: string, problem?: string, sheet?: File) => {
     const added: string[] = []; const bad: string[] = []; const more: string[] = [];
     const newRefs = [...refs]; const newMk = { ...mk }; const busy = marketDrafts((d.snap.drafts ?? []).filter((x) => x.id !== draftId));
-    const listed = new Map(expected.map((r) => [r.id, r]));
+    const listed = new Map(expected.map((r) => [r.id, r])); const posted = new Set((d.snap.mkposts ?? []).map((p) => p.id)); const recipes = new Map((d.snap.recipes ?? []).map((r) => [r.id, r])); const outs = new Map<string, MkLineRef['out']>();
     for (const c of codes) {
       const live = findByCode(d.snap.orders, c); const o = live ?? shopOrder(c);
       const own = o ? [] : postsByCode(d.snap.mkposts ?? [], c);
-      if (!o && !own.length) {   // Amazon / noon: known to their sheet, and not out of our stock
+      // lines of the order the sheet has not called shipped yet (it is late): their exit is recorded with the return
+      const waitingLines = o ? [] : linesByCode(market.data?.lines ?? [], c).filter((l) => l.state !== 'cancel' && !posted.has(postId(l.ch, l.item)));
+      const exits = waitingLines.flatMap((l) => { const x = exitOf(l, recipes, (id) => d.skuMap.has(id)); if (!x) bad.push(`${l.order}: الكود ${l.sku} لسه ما اتحددش جواه إيه. أكّده من صفحة أمازون ونون الأول`); return x ? [x] : []; });
+      if (!o && !own.length && !exits.length) {
         const a = didItComeBack(c, [], market.data?.lines ?? [], [], new Map());
-        bad.push(a ? `${a.order}: ${a.state === 'cancelled' ? 'اتلغى وما خرجش' : a.state === 'left' ? 'خرج ولسه ما اتخصمش من المخزن' : 'لسه ما خرجش من المخزن'}` : `${c}: مش لاقيه في فيندور ولا أمازون ولا نون`); continue;
+        if (!waitingLines.length) bad.push(a ? `${a.order}: اتلغى وما خرجش` : `${c}: مش لاقيه في فيندور ولا أمازون ولا نون`); continue;
       }
-      if (locked && locked !== (o ? 'shop' : 'mk')) { bad.push(`${o?.ref ?? own[0].order}: سجّله في مرتجع جديد. المرتجع المفتوح ده ${locked === 'mk' ? 'لأمازون ونون' : 'لفيندور'} بس`); continue; }
+      if (locked && locked !== (o ? 'shop' : 'mk')) { bad.push(`${o?.ref ?? own[0]?.order ?? exits[0].line.order}: سجّله في مرتجع جديد. المرتجع المفتوح ده ${locked === 'mk' ? 'لأمازون ونون' : 'لفيندور'} بس`); continue; }
       if (o) {
         if (!live) { const prev = archivedDone(o.ref); if (prev) { bad.push(`${o.ref}: اتسجل له مرتجع (${prev})`); continue; } }   // archived: a reference, it only needs not to be returned already
         else if (o.status !== 'shipped') { bad.push(`${o.ref}: ${o.status === 'open' ? 'لسه ما اتشحنش' : 'ملغي'}`); continue; }
@@ -328,7 +331,8 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
       const back = own.filter((p) => p.ret); const waits = own.filter((p) => p.wait && !p.ret);
       if (back.length) bad.push(back[0].ret!.how === 'none' ? `${own[0].order}: اتقفل قبل كده «مش هيرجع»` : `${own[0].order}: اتسجل له مرتجع${back[0].ret!.doc ? ` (${back[0].ret!.doc})` : ''}`);
       if (waits.length) bad.push(`${own[0].order}: لسه ما اتخصمش من المخزن (الرصيد لا يسمح). أكّد خروجه الأول`);
-      const known = own.filter((p) => listed.has(p.id)); const open = own.filter((p) => !p.ret && !p.wait);
+      const known = own.filter((p) => listed.has(p.id)); const open: Pick<MkPost, 'id' | 'ch' | 'order' | 'code' | 'qty' | 'pieces' | 'count'>[] = [...own.filter((p) => !p.ret && !p.wait), ...exits.map((x) => ({ id: x.id, ch: x.line.ch, order: x.line.order, code: x.line.sku, qty: x.line.qty, pieces: x.pieces }))];
+      for (const x of exits) outs.set(x.id, { item: x.line.item, date: x.line.date, qty: x.line.qty, pieces: x.pieces });
       // some lines are in the sheet's returns: those are what came back. None: the whole order, by hand
       // the number again, once they are in: the rest of the order came too
       const rest = known.length > 0 && known.every((p) => newRefs.includes(p.id)) ? open.filter((p) => !listed.has(p.id)) : [];
@@ -337,7 +341,7 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
       for (const r of hits) {
         if (newRefs.includes(r.id)) continue;
         if (busy.has(r.id) || (r.count?.state === 'pending' && !r.count.draft)) { bad.push(`${r.order}: في مرتجع تاني لسه ما اتأكدش`); continue; }
-        newMk[r.id] = listed.has(r.id) ? mkLine(r) : { ...mkLine(r), early: true }; newRefs.push(r.id); added.push(r.id);
+        newMk[r.id] = listed.has(r.id) ? mkLine(r) : { ...mkLine(r), early: true, ...(outs.has(r.id) ? { out: outs.get(r.id) } : {}) }; newRefs.push(r.id); added.push(r.id);
       }
     }
     rebuild(newRefs, marks, extras, sheet && added.length && !sheets.includes(sheet.name) ? [...sheets, sheet.name] : sheets, newMk); setCode(''); if (sheet && added.length) onSheet(sheet);
@@ -464,7 +468,7 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
                   </span>
                 </summary>
                 <div className="grid gap-3 border-t border-line p-3">
-                  {mk?.[ref]?.early && <EarlyPhoto line={mk[ref]} busy={sending === mk[ref].order} onFile={(f) => void setPhoto(mk[ref].order, f)} />}
+                  {mk?.[ref]?.early && <EarlyPhoto line={mk[ref]} before={(mk[ref].out?.date ?? '') < stockFrom(d.snap.archivedPickups)} busy={sending === mk[ref].order} onFile={(f) => void setPhoto(mk[ref].order, f)} />}
                   <TableWrap><table className="text-sm"><thead><tr>{['الصنف', 'القطع', 'سليم', 'نضافة', 'هالك', 'ما رجعش'].map((h) => <th key={h} className={th + ' !px-1 whitespace-nowrap'}>{h}</th>)}</tr></thead>
                     <tbody>{Object.entries(cnt).map(([sku, n]) => {
                       const { as, d: dd, x: xx, l: ll, p: pp } = markOf(sku, n, m[sku]);
@@ -591,7 +595,10 @@ export function OpForm({ d, type, draft, prefill, inbox, take, start, card, onDo
   const noWhole = (x: ReturnType<typeof buildOp>, h: OpHdr) => { const all = type === 'RTN' ? (h.refs ?? []).filter((ref) => keptWhole(returnOrder(h, ref, (y) => d.orderMap.get(y) ?? d.archivedOrders.get(y))?.lines ?? [], h.marks?.[ref], h.extras?.[ref])) : []; const bare = h.mk && !isAdminUser() ? noPhoto(h).filter((y) => !(askedMk[y] && !askedMk[y].photo)) : [];
     const why = [...(all.length ? [KEPT_WHOLE(all.map((y) => returnCode(h, y)))] : []), ...(bare.length ? [`لازم صورة للأوردر: ${[...new Set(bare.map((y) => returnCode(h, y)))].join('، ')} (الشيت لسه ما سجّلوش مرتجع)`] : [])]; return why.length ? { ...x, ok: false, err: [...why, ...x.err] } : x; };
   const r = noWhole(buildOp(type, { ...hdr, hasPhoto: !!photo }, lines, d.snap.balances, date, d.today, name), hdr);
-  const eff = effects(r.moves, d.snap.balances);
+  // an order the late sheet never said left goes out and comes back together: what is shown is what really changes
+  const withExits = (h: OpHdr, moves: typeof r.moves) => { const cut = stockFrom(d.snap.archivedPickups); const posted = new Set((d.snap.mkposts ?? []).map((p) => p.id));
+    return [...(h.refs ?? []).flatMap((ref) => { const x = h.mk?.[ref]?.out; return x && !posted.has(ref) && !(cut && x.date < cut) ? x.pieces.map((p) => ({ ...p, from: 'READY' as const, to: 'EXT_CH' as const, note: '' })) : []; }), ...moves]; };
+  const eff = effects(withExits(hdr, r.moves), d.snap.balances).filter((x) => x.ch.length);
   const total = r.moves.reduce((a, m) => a + m.qty, 0) / (type === 'SWP' ? 2 : 1);
   // a ticket for each order of a customer return that came back with a problem, opened as soon as the return is counted (and
   // by the approver for the orders they choose). An order that already has an open ticket keeps that one. Tickets move no stock.
@@ -703,7 +710,7 @@ export function OpForm({ d, type, draft, prefill, inbox, take, start, card, onDo
   const saveDraft = async () => { const id = await act(() => repo.saveDraft({ id: draftId, type, date, hdr: (review ? { ...hdr, review } : hdr) as Record<string, unknown>, lines: lines as unknown as Record<string, unknown>[] }), 'اتحفظت المسودة'); if (id) setDraftId(id); };
   if (card) {
     const sent = isSwp && swapReview?.state === 'pending' && !swapApprover && !editing;   // the user's own request: what was sent, until they ask to change it
-    const shown = partial ? rPick : r; const list = partial ? effects(rPick.moves, d.snap.balances) : eff; const said = isRtn ? review : swapReview;
+    const shown = partial ? rPick : r; const list = partial ? effects(withExits(mine.hdr, rPick.moves), d.snap.balances).filter((x) => x.ch.length) : eff; const said = isRtn ? review : swapReview;
     const body = <>
       <RequestNotes notes={said?.notes} />
       {shown.err.map((e) => <Alert key={e} tone="crit">{e}</Alert>)}

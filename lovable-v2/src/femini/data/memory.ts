@@ -153,6 +153,12 @@ export function createMemoryRepo(backend?: Backend): Repo {
     p.ret = { how: 'received', doc: no, at, by: actor(), pieces: rows, note }; delete p.count;
     save(); return { doc: no, pieces: total };
   };
+  /** orders of a return that the late sheet never said left: their exit is recorded first, in the same action, so the pieces are not added to a stock they never left */
+  const exitsFirst = async (h: OpHdr) => {
+    const out = (h.refs ?? []).flatMap((ref) => { const l = h.mk![ref]; return l?.out && !(S.mkposts ?? []).some((x) => x.id === ref) ? [{ id: ref, ch: l.ch, order: l.order, code: l.code, ...l.out }] : []; });
+    for (const ch of [...new Set(out.map((x) => x.ch))]) await api.postMarketShip({ ch, items: out.filter((x) => x.ch === ch), hand: true });
+    const short = out.filter((x) => (S.mkposts ?? []).find((p) => p.id === x.id)?.wait); if (short.length) fail(`الأوردر ${[...new Set(short.map((x) => x.order))].join('، ')}: الشيت لسه ما سجّلش خروجه، والرصيد لا يسمح نسجّل خروجه قبل رجوعه. ظبّط رصيد القطع الأول.`);
+  };
   /** the lines of a return, made again from its orders and their marks */
   const returnPart = (h: OpHdr): OpLine[] => returnLines((h.refs ?? []).map((ref) => returnOrder(h, ref, (r) => S.orders.find((o) => o.ref === r) ?? (S.archivedPickups ?? []).flatMap((a) => a.orders).find((o) => o.ref === r)) ?? fail(`الأوردر ${ref} مش موجود`)).map((o) => ({ ref: o.ref, lines: o.lines })), h.marks, h.extras);
   /** a return recorded the way it was before 26-12-2026 (one line, no marks): the pieces it held, each marked where it went */
@@ -182,7 +188,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
   const marketLines = (h: OpHdr): OpLine[] => {
     const skus = new Set(allSkus().map((k) => k.id));
     const orders = (h.refs ?? []).map((ref) => {
-      const p = openMarketReturn(ref); const l = h.mk?.[ref]; if (!l || l.order !== p.order || !l.lines.length) return fail(`المرتجع ${p.order} ناقص بياناته. افتحه تاني من صفحة أمازون ونون.`);
+      const l = h.mk?.[ref]; const p = l?.out && !(S.mkposts ?? []).some((x) => x.id === ref) ? { order: l.order } : openMarketReturn(ref); if (!l || l.order !== p.order || !l.lines.length) return fail(`المرتجع ${p.order} ناقص بياناته. افتحه تاني من صفحة أمازون ونون.`);
       const bad = [...l.lines, ...(h.extras?.[ref] ?? []).map((e) => e.sku), ...Object.values(h.marks?.[ref] ?? {}).map((m) => m.as ?? '')].find((s) => s && !skus.has(s)); if (bad) fail(`الصنف ${bad} مش في الكتالوج`);
       return { ref, lines: l.lines };
     });
@@ -506,7 +512,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const today = cairoToday(); const skuMap = new Map(allSkus().map((k) => [k.id, k]));
       const h = { ...hdr, hasPhoto: !!photo };
       const mk = type === 'RTN' && !!h.mk;   // Amazon / noon: the same return, on their lines; its document is an MKR
-      if (mk) lines = marketLines(h);
+      if (mk) { await exitsFirst(h); lines = marketLines(h); }
       if (type === 'RTN') {
         for (const ref of mk ? [] : h.refs ?? []) {
           const o = S.orders.find((x) => x.ref === ref);
@@ -657,7 +663,8 @@ export function createMemoryRepo(backend?: Backend): Repo {
       if (hdr.mk) {
         lines = marketLines(hdr); const other = marketDrafts((S.drafts ?? []).filter((y) => y.id !== id));
         for (const ref of hdr.refs ?? []) {
-          const p = openMarketReturn(ref); const w = other.get(ref);
+          const w = other.get(ref); if (!(S.mkposts ?? []).some((x) => x.id === ref) && hdr.mk![ref]?.out) { if (w?.state === 'pending') fail(`المرتجع ${hdr.mk![ref].order} جرده ${w.by} ومستني موافقة المدير`); continue; }
+          const p = openMarketReturn(ref);
           if (p.count?.state === 'pending' || w?.state === 'pending') fail(`المرتجع ${p.order} جرده ${p.count?.by ?? w?.by ?? ''} ومستني موافقة المدير`);
         }
       }
@@ -1002,7 +1009,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       if (last.from === today) r.versions[r.versions.length - 1] = { ...v, from: today }; else r.versions.push({ ...v, from: today });
       save(); return 'changed';
     },
-    async postMarketShip({ ch, items }) {
+    async postMarketShip({ ch, items, hand }) {
       const today = cairoToday(); unlocked(today);
       S.mkposts ??= [];
       const done = new Set(S.mkposts.map((p) => p.id));
@@ -1029,9 +1036,9 @@ export function createMemoryRepo(backend?: Backend): Repo {
       if (!fits.length) { save(); return { doc: '', lines: old.length, pieces: 0, waiting: short.length }; }
       const lines = sumPieces(fits.map((x) => x.pieces));
       const no = docNo('MKS');
-      post(lines.map((l) => ({ date: today, sku: l.sku, qty: l.qty, from: 'READY' as const, to: 'EXT_CH' as const, type: 'MKS', doc: no, by: actor(), note: `خروج ${MK_NAME[ch]} من شيت المبيعات` })));
+      post(lines.map((l) => ({ date: today, sku: l.sku, qty: l.qty, from: 'READY' as const, to: 'EXT_CH' as const, type: 'MKS', doc: no, by: actor(), note: hand ? `خروج ${MK_NAME[ch]} اتسجل مع مرتجعه: ${[...new Set(fits.map((x) => x.order))].join('، ')}` : `خروج ${MK_NAME[ch]} من شيت المبيعات` })));
       const total = lines.reduce((a, l) => a + l.qty, 0);
-      S.docs.push({ no, type: 'MKS', date: today, by: actor(), status: 'done', hdr: { ch, auto: true, orders: new Set(fits.map((x) => x.order)).size, sheetLines: fits.length, pieces: total, moves: lines.map((l) => ({ sku: l.sku, qty: l.qty, from: 'READY', to: 'EXT_CH' })) }, lines, attachment: null });
+      S.docs.push({ no, type: 'MKS', date: today, by: actor(), status: 'done', hdr: { ch, auto: !hand, orders: new Set(fits.map((x) => x.order)).size, sheetLines: fits.length, pieces: total, moves: lines.map((l) => ({ sku: l.sku, qty: l.qty, from: 'READY', to: 'EXT_CH' })) }, lines, attachment: null });
       for (const x of fits) S.mkposts.push({ id: x.id, ch, order: x.order, item: x.item, code: x.code, date: x.date, qty: x.qty, pieces: x.pieces, doc: no, at, ret: null });
       save(); return { doc: no, lines: fits.length, pieces: total, waiting: short.length };
     },

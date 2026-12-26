@@ -63,6 +63,10 @@ export function InboxCard({ d }: { d: Derived }) {
     await refresh();
   }
 
+  // closed by itself: someone uploaded the same sheet by hand (Inbox::closeUploaded); it can be brought back
+  const byHand = list.filter((x) => x.status === 'done' && !x.doneBy && x.result.startsWith('اترفع بإيد')).slice(0, 10);
+  const back = async (it: InboxItem) => { await actInbox(it.id, 'reopen').catch((e) => window.alert(String((e as Error).message))); await refresh(); };
+
   // a notice links to /?inbox=<id>: that sheet opens by itself, once
   const linked = useRef(false);
   useEffect(() => {
@@ -104,6 +108,8 @@ export function InboxCard({ d }: { d: Derived }) {
               );
             })}
           </ScrollList>
+          {byHand.length > 0 && <details className="mt-3 text-sm"><summary className="cursor-pointer text-muted">اتقفلوا لوحدهم لأنهم اترفعوا بإيد ({fmt(byHand.length)})</summary>
+            <ul className="grid divide-y divide-line pt-2">{byHand.map((it) => <li key={it.id} className="flex flex-wrap items-center gap-2 py-1.5"><span className="min-w-0 flex-1 truncate" dir="auto">{it.fileName}</span><span className="num text-xs text-muted">{it.result.split(' · ')[1] ?? ''}</span><Button size="sm" variant="ghost" onClick={() => void back(it)}>رجّعه</Button></li>)}</ul></details>}
         </Card>
       )}
       {open && (open.kind === 'pickup' || open.kind === 'scan') && <UploadSheet d={d} mode={open.kind} file={open.file} date={sent(open.it)} onDone={done} onClose={() => setOpen(null)} />}

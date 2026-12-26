@@ -118,6 +118,36 @@ ok('a packer (no «cancel») does not see the cancel request', !in_array($cxlId,
 [$s, $j] = $admin->call('POST', '/api/inbox', ['action' => 'done', 'id' => $cxlId, 'result' => 'اتلغى gc8988']);
 ok('the admin closes the cancel request', $s === 200 && $j['item']['status'] === 'done', $j);
 $n = (int)Database::value("SELECT COUNT(*) FROM notices WHERE kind = 'inbox'");
+// a sheet uploaded by hand leaves the inbox by itself: the same content, or for returns a return that names it
+$csv = "ref,wb\nhand1,1\n";
+[$s, $j] = $hook(['slot' => 'ops', 'msg_id' => 'HAND-1', 'sent_at' => gmdate('c')], content: $csv);
+$h1 = (int)($j['id'] ?? 0);
+[$s, $j] = $hook(['slot' => 'returns', 'msg_id' => 'HAND-2', 'file_name' => 'مرتجعات Femini G 20-12-2026.csv', 'sent_at' => gmdate('c', time() - 60)], content: "a,b\nr2,2\n");
+$h2 = (int)($j['id'] ?? 0);
+[$s, $j] = $hook(['slot' => 'returns', 'msg_id' => 'HAND-3', 'file_name' => 'مرتجعات Femini G 20-12-2026.csv', 'sent_at' => gmdate('c', time() + 3600)], content: "a,b\nr3,3\n");
+$h3 = (int)($j['id'] ?? 0);
+$st = static fn(int $id): array => Database::one('SELECT status, result, done_by FROM inbox WHERE id = ?', [$id]) ?? [];
+$admin->call('GET', '/api/inbox');
+ok('(setup) three sheets wait', $h1 && $h2 && $h3 && $st($h1)['status'] === 'new' && $st($h2)['status'] === 'new', [$st($h1), $st($h2)]);
+$sha = (string)Database::value('SELECT f.sha256 FROM inbox i JOIN files f ON f.id = i.file_id WHERE i.id = ?', [$h1]);
+Database::run("INSERT INTO docs (id, doc_no, type, status, on_date, payload, gone, ord, rev) VALUES ('hd1', 'SCN-H1', 'SCN', 'reversed', UTC_DATE(), '{}', 0, 900001, 0), ('hd2', NULL, 'RTN', 'draft', UTC_DATE(), ?, 0, 900002, 0)",
+    [json_encode(['id' => 'hd2', 'hdr' => ['sheets' => ['مرتجعات Femini G 20-12-2026 (1).csv'], 'review' => ['state' => 'pending', 'at' => gmdate('c')]]], JSON_UNESCAPED_UNICODE)]);
+Database::run("INSERT INTO files (kind, owner_type, owner_id, orig_name, mime, size_bytes, sha256, path, uploaded_by, uploaded_at) VALUES ('scan', 'doc', 'hd1', 'x (1).csv', 'text/csv', 1, ?, 'x', 'x', UTC_TIMESTAMP())", [$sha]);
+$admin->call('GET', '/api/inbox');
+ok('a reversed scan does not answer its sheet', $st($h1)['status'] === 'new', $st($h1));
+ok('a return sent with a sheet of that name closes the one that came before it', $st($h2)['status'] === 'done' && str_starts_with($st($h2)['result'], 'اترفع بإيد'), $st($h2));
+ok('and not one that came after', $st($h3)['status'] === 'new', $st($h3));
+Database::run("UPDATE docs SET status = 'done' WHERE id = 'hd1'");
+$admin->call('GET', '/api/inbox');
+ok('the same file kept with a scan closes it, with the document', $st($h1)['status'] === 'done' && $st($h1)['result'] === 'اترفع بإيد · SCN-H1', $st($h1));
+[$s, $j] = $admin->call('POST', '/api/inbox', ['action' => 'done', 'id' => $h1, 'result' => 'SCN-H1 · 5']);
+ok('the page that opened it says what it became', $s === 200 && $st($h1)['result'] === 'SCN-H1 · 5', $j);
+$admin->call('POST', '/api/inbox', ['action' => 'reopen', 'id' => $h2]);
+$admin->call('GET', '/api/inbox');
+ok('one brought back stays', $st($h2)['status'] === 'new', $st($h2));
+Database::run("DELETE FROM docs WHERE id IN ('hd1', 'hd2')");
+Database::run("DELETE FROM files WHERE owner_id = 'hd1'");
+Database::run('DELETE FROM inbox WHERE id IN (?, ?, ?)', [$h1, $h2, $h3]);
 ok('a notice for the scan, none for the settlement', $n >= 1 && (int)Database::value("SELECT COUNT(*) FROM notices WHERE kind = 'inbox' AND dedupe = ?", ['inbox:' . $stlId]) === 0, $n);
 
 require __DIR__ . '/features-ops.php';
