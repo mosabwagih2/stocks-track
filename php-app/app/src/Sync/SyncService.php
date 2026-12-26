@@ -64,6 +64,7 @@ final class SyncService
             if (!$this->trustActors) {
                 $this->checkMovesBelongToDocs($ctx, $rules);
                 $this->checkShopReceipts($rules->shopEvents);
+                $this->checkFixedReceipts($rules->fixedReceipts);
             }
 
             if ($ctx->conflicts) {
@@ -111,6 +112,14 @@ final class SyncService
                         Tickets::create($this->user, ['type' => $extra ? 'wrong' : 'lost', 'section' => 'delivery', 'title' => 'فرق في التوريد ' . $label($row), 'refs' => '', 'follow' => 'factory', 'owner' => $owner,
                             'text' => $body], true);
                     }
+                } elseif ($kind === 'fix') {
+                    // the warehouse objects: the factory answers
+                    Notify::send(array_values(array_diff(Notify::usersWith('fdsend'), [$me])), 'delivery', 'اعتراض على التوريد ' . $label($row) . ' من ' . $who . ' · مستني موافقتك',
+                        trim((string)$note['note'] . "\n" . self::fixText((array)($row['recv']['lines'] ?? []), (array)$note['lines'])), '/deliveries');
+                } elseif ($kind === 'fixok') {
+                    Notify::send($both, 'delivery', 'المصنع وافق على تعديل التوريد ' . $label($row) . ' (' . $who . ')', self::fixText((array)$note['was'], (array)$note['lines']), '/deliveries');
+                } elseif ($kind === 'fixno') {
+                    Notify::send($both, 'delivery', 'المصنع رفض الاعتراض على التوريد ' . $label($row) . ' (' . $who . ')', (string)$note['reply']['text'], '/deliveries');
                 } elseif ($kind === 'note' && is_array($note)) {
                     Notify::send($both, 'delivery', 'ملاحظة على التوريد ' . $label($row) . ' من ' . $who, (string)($note['text'] ?? ''), '/deliveries');
                 }
@@ -118,6 +127,19 @@ final class SyncService
         } catch (\Throwable $e) {
             error_log('delivery notices: ' . $e->getMessage());   // a notice never stops a save
         }
+    }
+
+    /** What an objection changes: «BR1-RED-L: 4 ← 0». */
+    private static function fixText(array $was, array $now): string
+    {
+        $m = [];
+        foreach ($was as $l) { $m[(string)$l['sku']][0] = ($m[(string)$l['sku']][0] ?? 0) + (int)$l['q']; }
+        foreach ($now as $l) { $m[(string)$l['sku']][1] = ($m[(string)$l['sku']][1] ?? 0) + (int)$l['q']; }
+        $out = [];
+        foreach ($m as $sku => $v) {
+            if (($v[0] ?? 0) !== ($v[1] ?? 0)) { $out[] = "{$sku}: " . ($v[0] ?? 0) . ' ← ' . ($v[1] ?? 0); }
+        }
+        return implode("\n", $out);
     }
 
     /** What came against what was sent, as lines a person reads: «BR1-RED-L: بعت 4، جه 2 (ناقص 2)». */
@@ -302,6 +324,20 @@ final class SyncService
             if ($type === 'HLD' && isset($ctx->holds[$doc])) {
                 continue;
             }
+            // the difference of an objection the factory agreed to: with that delivery only, on the receipt's own day
+            if (Rules::isFixDoc((string)$doc)) {
+                $no = substr((string)$doc, 0, -strlen(Rules::FIX_DOC));
+                $row = Database::one('SELECT type, status, on_date FROM docs WHERE doc_no = ? AND gone = 0', [$no]);
+                if ($type !== 'RCV' || !isset($rules->fixedReceipts[$no]) || $row === null || $row['type'] !== 'RCV' || $row['status'] !== 'done') {
+                    throw $fail('تعديل الاستلام بيتسجل مع موافقة المصنع بس');
+                }
+                foreach ($dates as $d) {
+                    if ($d !== $row['on_date']) {
+                        throw $fail('تاريخ الحركة مش تاريخ المستند');
+                    }
+                }
+                continue;   // its quantities: checkFixedReceipts
+            }
             // a reversal files its counter-moves under "<no> (عكس)" and flips the document to "reversed"
             $isRev = str_ends_with($doc, ' (عكس)');
             // what arrived at the shop different from what was sent moves under "<no> (استلام)", with the answer to that supply only
@@ -335,6 +371,23 @@ final class SyncService
                 $this->checkReversalMirrorsOriginal($no, $doc, $fail);
             } elseif ($type === 'SWP') {
                 $this->checkSwapMatchesRequest($doc, (array)json_decode($row['payload'], true), $fail);
+            }
+        }
+    }
+
+    /** An agreed objection: what entered the stock with the receipt and its corrections is exactly what stands as received. */
+    private function checkFixedReceipts(array $fixed): void
+    {
+        foreach ($fixed as $no => $x) {
+            $net = [];
+            foreach (Database::all('SELECT sku, to_loc, SUM(q) AS q FROM moves WHERE doc IN (?, ?) GROUP BY sku, to_loc', [(string)$no, $no . Rules::FIX_DOC]) as $r) {
+                $net[$r['sku']] = ($net[$r['sku']] ?? 0) + ($r['to_loc'] === 'READY' ? 1 : -1) * (int)$r['q'];
+            }
+            foreach ($x['recv']['lines'] as $l) {
+                $net[$l['sku']] = ($net[$l['sku']] ?? 0) - $l['q'];
+            }
+            if (array_filter($net)) {
+                throw new HttpError(409, 'bad_receipt', "حركات التعديل $no مش زي اللي المصنع وافق عليه.");
             }
         }
     }

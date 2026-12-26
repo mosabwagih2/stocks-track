@@ -1,6 +1,7 @@
+import { answersFix, canObject, FixForm, FixHistory, FixPanel } from '@/femini/components/DeliveryFix';
 import { searchable } from '@/femini/i18n';
 import { useMemo, useRef, useState } from 'react';
-import { FilePen, FileSpreadsheet, MessageSquare, Save, Search, PackageCheck, PackageX, PackageOpen, Plus, Send, Trash2 } from 'lucide-react';
+import { FilePen, FileSpreadsheet, MessageSquare, PencilLine, Save, Search, PackageCheck, PackageX, PackageOpen, Plus, Send, Trash2 } from 'lucide-react';
 import { useAct, useDerived, type Derived } from '@/femini/hooks/data';
 import { repo, serverEdition } from '@/femini/data';
 import { can } from '@/femini/data/cpanel/ops';
@@ -56,11 +57,12 @@ export default function Deliveries() {
   const [tplOpen, setTplOpen] = useState(false);
   const [q, setQ] = useState('');
   const [card, setCard] = useState<CardKey | null>(null);
+  const [fixOf, setFixOf] = useState<string | null>(null);
   const { range, setRange, label } = useRangeParam(d?.today);
   if (error) return <ErrorBox error={error} />;
   if (isLoading || !d || !range) return <Spinner />;
   const every = [...(d.snap.deliveries ?? [])].sort((a, b) => b.at.localeCompare(a.at));
-  const nos = deliveryNumbers(every);
+  const nos = deliveryNumbers(every); const fixing = every.find((x) => x.id === fixOf);
   const first = every.reduce((f, x) => (x.day < f ? x.day : f), d.today);
   // the period and the search pick the deliveries; the cards and the state tabs count those, the tab narrows the list
   // the deliveries of the period that the search finds; `pieces` keeps only the lines it finds (the cards count those)
@@ -74,6 +76,9 @@ export default function Deliveries() {
   // a delivery number in the sheet: show that delivery alone in the list
   const openRef = (ref: string) => { setCard(null); setFilter('all'); setQ(ref); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   const drafts = d.snap.deliveryDrafts ?? [];
+  // open objections stay in front whatever the period or the search: the factory's to answer first, then the ones that wait or came back
+  const objections = every.filter((x) => x.fix).sort((a, b) => Number(answersFix(b)) - Number(answersFix(a)));
+  const toAnswer = objections.filter(answersFix).length;
   return (
     <div className="grid gap-4">
       <PageHead title="توريدات المصنع" sub="المصنع بيكتب اللي بعته، والمخزن بيستلم. اللي اتستلم بس هو اللي بيدخل المخزون.">
@@ -90,6 +95,10 @@ export default function Deliveries() {
       {canSend() && drafts.length > 0 && <Card title={`مسودات (${fmt(drafts.length)})`} hint="توريدات اتكتبت ولسه ما اتبعتتش. بتظهر لكل اللي بيبعتوا توريدات؛ كمّل من مكان ما وقفت أو امسحها.">
         <ul className="grid gap-2">{drafts.map((x) => <DraftRow key={x.id} d={d} x={x} onOpen={() => setNewOpen(x)} />)}</ul>
       </Card>}
+      {objections.length > 0 && <Card title={toAnswer ? `اعتراضات مستنية موافقتك (${fmt(toAnswer)})` : `اعتراضات المخزن (${fmt(objections.length)})`} hint="المخزن استلم التوريد ولقى فيه غلط. المخزون بيتعدّل لما المصنع يوافق.">
+        <ul className="grid gap-3">{objections.map((x) => <li key={x.id} className="grid gap-2"><span className="flex flex-wrap items-center gap-2 text-sm"><b className="font-mono">{deliveryLabel(nos.get(x.id))}</b><span className="text-muted">{dmy(x.day)} · بعته {x.by}</span></span><FixPanel d={d} x={x} onAgain={() => setFixOf(x.id)} /></li>)}</ul>
+      </Card>}
+      {fixing && <FixForm d={d} x={fixing} no={nos.get(fixing.id)} onClose={() => setFixOf(null)} />}
       {!canSend() && canReceive() && <Alert tone="info">التوريد بيكتبه المصنع. إنت بتستلمه بس: «استلمت كله»، أو «استلمت مع تعديل» واكتب التعديل، أو «ما استلمتش».</Alert>}
       <label className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2">
         <Search className="size-4 text-muted" />
@@ -98,7 +107,7 @@ export default function Deliveries() {
       <Seg<Filter> label="فلتر التوريدات" value={filter} onChange={setFilter} options={[
         ['all', `الكل (${fmt(all.length)})`], ['sent', `${DELIVERY_AR.sent} (${fmt(count('sent'))})`], ['full', `${DELIVERY_AR.full} (${fmt(count('full'))})`],
         ['partial', `${DELIVERY_AR.partial} (${fmt(count('partial'))})`], ['none', `${DELIVERY_AR.none} (${fmt(count('none'))})`]]} />
-      {shown.length ? shown.map((x) => <DeliveryCard key={x.id} d={d} x={x} no={nos.get(x.id)} />)
+      {shown.length ? shown.map((x) => <DeliveryCard key={x.id} d={d} x={x} no={nos.get(x.id)} onObject={() => setFixOf(x.id)} />)
         : <Card><Empty>{every.length ? (q.trim() ? 'مفيش توريدات بالبحث ده في الفترة دي.' : all.length ? 'مفيش توريدات بالحالة دي.' : `مفيش توريدات في ${label}.`) : canSend() ? 'لسه مفيش توريدات. دوس «توريد جديد» واكتب اللي بعته.' : 'لسه المصنع ما بعتش توريدات.'}</Empty></Card>}
       {tplOpen && <DeliveryTemplate d={d} onClose={() => setTplOpen(false)} />}
       {newOpen && <NewDelivery key={newOpen === true ? 'new' : newOpen.id} d={d} draft={newOpen === true ? null : newOpen} onClose={() => setNewOpen(false)} />}
@@ -109,7 +118,7 @@ export default function Deliveries() {
   );
 }
 
-function DeliveryCard({ d, x, no }: { d: Derived; x: FactoryDelivery; no?: number }) {
+function DeliveryCard({ d, x, no, onObject }: { d: Derived; x: FactoryDelivery; no?: number; onObject: () => void }) {
   const act = useAct();
   const [recv, setRecv] = useState<null | 'full' | 'partial' | 'none'>(null);
   const [note, setNote] = useState('');
@@ -119,7 +128,7 @@ function DeliveryCard({ d, x, no }: { d: Derived; x: FactoryDelivery; no?: numbe
     <section className={cn('fade-up grid gap-3 rounded-2xl border border-s-4 border-line bg-surface p-4 shadow-card', EDGE[x.status])}>
       <div className="flex flex-wrap items-center gap-2">
         <b className="font-mono text-lg">{deliveryLabel(no)}</b>
-        <Pill tone={DELIVERY_TONE[x.status]}>{DELIVERY_AR[x.status]}</Pill>
+        <Pill tone={DELIVERY_TONE[x.status]}>{DELIVERY_AR[x.status]}</Pill>{x.fix && <Pill tone={x.fix.state === 'pending' ? 'warn' : 'crit'}>{x.fix.state === 'pending' ? 'عليه اعتراض' : 'الاعتراض اترفض'}</Pill>}
         <span className="text-sm text-muted">{dmy(x.day)} · {timeCairo(x.at)} · بعته {x.by}</span>
         <span className="ms-auto text-sm">بعت <b className="font-mono">{fmt(pcs(x.lines))}</b> قطعة{x.recv ? <> · اتستلم <b className="font-mono">{fmt(pcs(x.recv.lines))}</b></> : null}</span>
       </div>
@@ -131,6 +140,8 @@ function DeliveryCard({ d, x, no }: { d: Derived; x: FactoryDelivery; no?: numbe
           <tr key={sku}><td className={td}>{skuLabel(d.skuMap, sku)}{!sent && <span className="ms-1.5 text-xs text-warn">(ما اتبعتش)</span>}</td><td className={td + ' font-mono'}>{fmt(sent)}</td>
             {x.recv && <><td className={cn(td, 'font-mono', diff !== 0 && 'font-semibold')}>{fmt(g)}</td><td className={cn(td, 'font-mono', diff < 0 ? 'text-crit' : diff > 0 ? 'text-warn' : 'text-muted')}>{diff ? (diff > 0 ? `+${fmt(diff)}` : fmt(diff)) : '·'}</td></>}</tr>); })}</tbody></table></TableWrap>
       {x.recv && <p className="text-xs text-muted">ردّ المخزن: {x.recv.by} · {dmy(cairoDay(x.recv.at))} {timeCairo(x.recv.at)}{x.recv.doc ? ` · مستند ${x.recv.doc}` : ''}</p>}
+      <FixHistory d={d} x={x} />
+      {canObject(x) && <div><Button size="sm" variant="ghost" title="لقيت غلط بعد الاستلام؟ اكتب اللي وصل فعلًا والمصنع يوافق" onClick={onObject}><PencilLine className="size-4" /> اعترض على التوريد</Button></div>}
       {x.status === 'sent' && (canReceive() || canSend()) && (
         <div className="flex flex-wrap gap-2">
           {canReceive() && (serverEdition && x.by === actor() ? <span className="text-xs text-muted">إنت اللي بعته، فحد تاني من المخزن هو اللي يأكد استلامه.</span> : <>

@@ -1,3 +1,4 @@
+import { pcs } from '@/femini/domain/delivery';
 import { useMemo, type ReactNode } from 'react';
 import { dmy } from '@/femini/domain/dates';
 import { ArrowLeft, Store } from 'lucide-react';
@@ -138,12 +139,14 @@ export function DocDetails({ d, doc, onClose, onOpen, actions, footer, link, car
   const byName = useMemo(() => new Map(diff ? d.snap.skus.map((k) => [`${k.model}|${k.color}|${k.size}`, k.id]) : []), [diff, d.snap.skus]);
   const skuAt = (model: string) => (color: string, size: string) => byName.get(`${model}|${color}|${size}`);
   const sentTotal = diff ? [...diff.sent.values()].reduce((a, q) => a + q, 0) : total;
+  const mended = doc.type === 'RCV' ? (d.snap.deliveries ?? []).find((x) => x.recv?.doc === doc.no && x.fixes?.length) : undefined;
   const reversed = doc.status === 'reversed'; const shop = !!card && (doc.type === 'SHP' || doc.type === 'SRT'); const varieties = new Set(pieces.filter((p) => p.qty).map((p) => p.sku)).size; const state = doc.type === 'SHP' ? supplyState(doc) : null;
   return (
     <Sheet onClose={onClose} wide={!shop} card={shop} footer={footer} title={<span className="flex flex-wrap items-center gap-2">{TYPE_AR[doc.type] ?? doc.type}<span className="num text-base font-normal text-muted">{doc.no}</span>{state ? <Pill tone={SUPPLY_TONE[state]}>{SUPPLY_AR[state]}</Pill> : reversed ? <Pill>معكوسة</Pill> : <Pill tone="good">مؤكدة</Pill>}</span>}>
       {state === 'none' ? <Alert tone="crit">التوريد ده ما وصلش المحل، والقطع رجعت للجاهز.{shopReceipt(doc)?.note ? ` السبب: ${shopReceipt(doc)!.note}` : ''}</Alert>
         : reversed && <Alert>العملية دي اتعكست: القطع رجعت مكانها. التفاصيل في السجل تحت.</Alert>}
 
+      {mended && <Alert tone="info">الاستلام ده اتعدّل بعد كده بموافقة المصنع. القطع تحت زي ما اتستلمت أول مرة، والمتسجل دلوقتي {fmt(pcs(mended.recv!.lines))} قطعة. التفاصيل في صفحة توريدات المصنع.</Alert>}
       {shop ? <ShopTop d={d} doc={doc} pieces={total} sent={sentTotal} varieties={varieties} models={models.length} link={link} /> : <section aria-label="الملخص" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {facts(d, doc, total, varieties).map(([k, v]) => (
           <div key={k} className="grid content-start gap-1 rounded-xl border border-line bg-surface px-3.5 py-2.5"><span className="text-xs text-muted">{k}</span><span className="min-w-0 break-words text-sm text-ink">{v}</span></div>

@@ -1,3 +1,4 @@
+import { deliveryDiff } from './delivery';
 import { SUPPLY_AR, shopReceipt, supplyState } from './shop';
 import type { Doc, Order, Snapshot } from './types';
 import { TYPE_AR } from './constants';
@@ -14,7 +15,7 @@ import { cairoDay } from './dates';
 export type LogKind = 'create' | 'supply' | 'order' | 'file' | 'deliver' | 'reverse' | 'link';
 export interface LogEntry { at: string; by: string; kind: LogKind; label: string; detail: string; qty?: number; ref?: string; type?: string }
 
-type Snap = Pick<Snapshot, 'moves' | 'supplyLog' | 'supplies' | 'orders' | 'archivedPickups' | 'files' | 'docs'>;
+type Snap = Pick<Snapshot, 'moves' | 'supplyLog' | 'supplies' | 'orders' | 'archivedPickups' | 'files' | 'docs'> & Partial<Pick<Snapshot, 'deliveries'>>;
 
 /** short state names, as in the ledger */
 const SHORT: Record<string, string> = { READY: 'جاهز', DIRTY: 'نظافة', FACTORY: 'المصنع', SCRAP: 'هالك', LOST: 'مفقود', EXT_OPEN: 'افتتاحي', EXT_FACTORY: 'المصنع', EXT_CH: 'العميل', EXT_SHOP: 'المحل', EXT_ADJ: 'جرد', EXT_OFF: 'شطب', EXT_COMP: 'اتعوّض', EXT_HOLD: 'هولد' };
@@ -68,6 +69,10 @@ export function docLog(s: Snap, doc: Doc): LogEntry[] {
   const got = doc.type === 'SHP' ? shopReceipt(doc) : null; const sent = doc.lines.reduce((a, l) => a + l.qty, 0);
   if (got) out.push({ at: got.at, by: got.by, kind: 'deliver', label: SUPPLY_AR[supplyState(doc)], detail: [got.kind === 'partial' ? `وصل ${got.lines.reduce((a, l) => a + l.q, 0)} من ${sent}` : '', got.note].filter(Boolean).join(' · ') });
   else if (doc.hdr.deliveredAt) out.push({ at: String(doc.hdr.deliveredAt), by: String(doc.hdr.deliveredBy ?? ''), kind: 'deliver', label: 'اتسلم للمحل', detail: '' });
+
+  // a receipt corrected after the warehouse's objection: what changed, and who agreed
+  for (const f of doc.type === 'RCV' ? (s.deliveries ?? []).find((x) => x.recv?.doc === doc.no)?.fixes ?? [] : [])
+    out.push({ at: f.ok.at, by: f.ok.by, kind: 'deliver', label: 'اتعدّل بعد اعتراض المخزن', detail: deliveryDiff(f.was, f.lines).slice(0, 4).map((x) => `${x.sku}: ${x.sent} ← ${x.got}`).join('، ') });
 
   for (const x of s.docs) {
     if (x.no === doc.no) continue;

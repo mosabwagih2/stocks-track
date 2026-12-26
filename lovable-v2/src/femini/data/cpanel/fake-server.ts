@@ -8,6 +8,7 @@ import { balancesFromMoves, shortfalls } from '@/femini/domain/ledger';
 import { COLLS, type Boot, type Coll, type ServerFile } from './v3';
 import type { PullResult, PushReply, Transport } from './backend';
 import { cairoToday } from '@/femini/domain/dates';
+import { fixDoc, isFixDoc } from '@/femini/domain/delivery';
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const LOCATIONS = ['READY', 'DIRTY', 'FACTORY', 'SCRAP', 'LOST', 'EXT_CH', 'EXT_SHOP', 'EXT_FACTORY', 'EXT_OPEN', 'EXT_ADJ', 'EXT_OFF', 'EXT_HOLD', 'EXT_COMP'];
@@ -77,7 +78,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
       // SyncService::push: after a restore, a page opened before it must reload first
       if (epoch && body.epoch !== epoch) throw new HttpError(409, 'restored', 'البيانات اترجعت من نسخة احتياطية. الصفحة هتتحدّث؛ أعد العملية بعدها.');
       const since = Math.max(0, Number(body.since) || 0); const prev = rev; const nrev = prev + 1; const today = cairoToday();
-      const conflicts: unknown[] = []; let changed = 0; const newMoves: Row[] = []; const pushedOrders: Row[] = []; const pushedHolds = new Set<string>(); const shopAnswers = new Map<string, Row>();
+      const conflicts: unknown[] = []; let changed = 0; const newMoves: Row[] = []; const pushedOrders: Row[] = []; const pushedHolds = new Set<string>(); const shopAnswers = new Map<string, Row>(); const fixAnswers = new Map<string, Row>();
       const openDay = (_date: string) => {};   // closing a day records its report only: it refuses nothing (Rules.php)
       const actorField = (by: unknown, old: unknown) => { if (by == null || by === old) return; if (by !== user.name && !['النظام', 'تلقائي'].includes(String(by))) throw new HttpError(403, 'forged_actor', 'اسم المنفّذ لازم يكون اسمك.'); };
       // moves
@@ -85,7 +86,9 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
         const type = String(m.type ?? '');
         if (!MOVE_TYPES.includes(type)) throw new HttpError(422, 'bad_move', `نوع حركة غير معروف: ${type}`);
         if (type === 'OPN') { if (user.role !== 'admin' && user.role !== 'manager') throw new HttpError(403, 'forbidden', 'OPN admin'); }
-        else if (type === 'SWP') { if (user.role !== 'admin' && user.role !== 'manager' && !can('swap')) throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بتبديل المقاس.'); }   // Rules::checkMove: either side, approval in checkSwapDoc else need(type === 'RTN' || type === 'MKR' ? 'retok' : DOC_PERM[type]);   // Rules::checkMove: a return (shop or Amazon / noon) moves stock once approved
+        else if (type === 'SWP') { if (user.role !== 'admin' && user.role !== 'manager' && !can('swap')) throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بتبديل المقاس.'); }   // Rules::checkMove: either side, approval in checkSwapDoc 
+        else if (type === 'RCV' && isFixDoc(String(m.doc)) && can('fdsend')) { /* the factory agrees to an objection: checked with the delivery below */ }
+        else need(type === 'RTN' || type === 'MKR' ? 'retok' : DOC_PERM[type]);   // Rules::checkMove: a return (shop or Amazon / noon) moves stock once approved
         if (!/^\d{4}-\d{2}-\d{2}$/.test(String(m.date))) throw new HttpError(422, 'bad_move', 'تاريخ الحركة غلط.');
         if (type !== 'OPN') openDay(m.date);
         for (const f of ['from', 'to']) if (!LOCATIONS.includes(m[f])) throw new HttpError(422, 'bad_move', `مكان الحركة غلط: ${m[f]}`);
@@ -115,7 +118,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
           if (name === 'docs') checkDoc(row, old, { need, can, actorField, openDay, user, shopAnswered: (r) => shopAnswers.set(String(r.no), r), docs: () => [...R.docs.values()].map((e) => ({ ...JSON.parse(e.payload), _gone: e.gone })), hasDelivery: (k) => (body.coll?.fdel?.up ?? []).some((r: Row) => String(r.id) === k) || (R.fdel.has(k) && !R.fdel.get(k)!.gone && JSON.parse(R.fdel.get(k)!.payload).status !== 'draft') });
           else if (name === 'orders') { if (!['scan', 'cancel', 'returns', 'pickup', 'receive'].some(can)) throw new HttpError(403, 'forbidden', 'orders'); pushedOrders.push(JSON.parse(payload)); }
           else if (name === 'pickups') need('pickup');
-          else checkRows(name, row, old, { need, can, actorField, today });
+          else checkRows(name, row, old, { need, can, actorField, today, user, fixed: (r) => fixAnswers.set(String(r.recv.doc), r) });
           if (name === 'holds') pushedHolds.add(key);
           map.set(key, { payload, gone: false, rev: nrev, ord: ex ? ex.ord : nextOrd++ }); changed++;
         }
@@ -127,7 +130,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
           else if (name === 'orders') { if (!['scan', 'cancel', 'returns', 'pickup', 'receive'].some(can)) throw new HttpError(403, 'forbidden', 'orders'); }
           else if (name === 'pickups') need('pickup');
           else if (name.startsWith('f_')) { if (!can('mrp')) throw new HttpError(403, 'forbidden', 'دورك مش بيسمح بالإجراء ده.'); throw new HttpError(409, 'immutable', 'بيانات المصنع مبتتمسحش، بتتأرشف.'); }   // SyncService::applyColl
-          else checkRows(name, old, old, { need, can, actorField, today });
+          else checkRows(name, old, old, { need, can, actorField, today, user, fixed: () => {} });
           map.set(key, { ...ex, gone: true, rev: nrev }); changed++;
         }
       }
@@ -157,6 +160,12 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
         const type = Object.keys(types)[0]; const dates = types[type];
         if (type === 'CXL') { if (pushedOrders.some((o) => o.st === 'cx' && o.cx?.doc === doc)) continue; throw failM('مفيش أوردر ملغي بالرقم ده'); }
         if (type === 'HLD' && pushedHolds.has(doc)) continue;   // a hold's return / write-off: its hold record is updated in this push
+        if (isFixDoc(doc)) {   // the difference of an objection the factory agreed to: on the receipt's own day, its quantities below
+          const no = doc.slice(0, -fixDoc('').length); const r = [...R.docs.values()].filter((x) => !x.gone).map((x) => JSON.parse(x.payload)).find((x) => x.no === no);
+          if (type !== 'RCV' || !fixAnswers.has(no) || r?.type !== 'RCV' || r.status !== 'done') throw failM('تعديل الاستلام بيتسجل مع موافقة المصنع بس');
+          if (dates.some((dt) => dt !== r.date)) throw failM('تاريخ الحركة مش تاريخ المستند');
+          continue;
+        }
         const isRev = doc.endsWith(' (عكس)'); const isFix = doc.endsWith(' (استلام)'); const no = isRev ? doc.slice(0, -' (عكس)'.length) : isFix ? doc.slice(0, -' (استلام)'.length) : doc;
         if (isFix && (type !== 'SHP' || !shopAnswers.has(no))) throw failM('فرق الاستلام بيتسجل مع الرد على التوريد بس');
         const ent = [...R.docs.values()].find((x) => !x.gone && JSON.parse(x.payload).no === no);
@@ -179,6 +188,12 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
           const orig = sum(no);
           for (const [k, q] of Object.entries(sum(doc))) { const [sku, f, t] = k.split('|'); const mir = `${sku}|${t}|${f}`; if (q <= 0 || !(mir in orig) || q > orig[mir]) throw failM('حركة العكس لازم تكون عكس حركة من المستند الأصلي ومش أكتر منها'); }
         }
+      }
+      for (const [no, x] of fixAnswers) {   // SyncService::checkFixedReceipts: what entered the stock is what was agreed
+        const net: Record<string, number> = {};
+        for (const m of M) if (m.doc === no || m.doc === fixDoc(no)) net[m.sku] = (net[m.sku] ?? 0) + (m.to === 'READY' ? m.q : -m.q);
+        for (const l of x.recv.lines as Row[]) net[l.sku] = (net[l.sku] ?? 0) - l.q;
+        if (Object.values(net).some((v) => v !== 0)) throw new HttpError(409, 'bad_receipt', `حركات التعديل ${no} مش زي اللي المصنع وافق عليه.`);
       }
       for (const [no, d] of shopAnswers) {   // SyncService::checkShopReceipts: the stock out equals what arrived
         const net: Record<string, number> = {};
@@ -317,7 +332,40 @@ function archivedShipping(row: Row, old: Row | null, x: { need: (p: string) => v
   if (!ok) throw new HttpError(403, 'forbidden', 'دورك بيسمح بشحن أوردرات البيك أب القديم بس، مش بتعديله.');
 }
 
-function checkRows(coll: string, row: Row, old: Row | null, x: { need: (p: string) => void; can: (p: string) => boolean; actorField: (b: unknown, o: unknown) => void; today: string }) {
+type RowRules = { need: (p: string) => void; can: (p: string) => boolean; actorField: (b: unknown, o: unknown) => void; today: string; user: FakeUser; fixed: (r: Row) => void };
+/** Rules::checkDeliveryFix. True: the factory agreed, and what stands as received changed with it. */
+function deliveryFix(row: Row, old: Row, x: RowRules): boolean {
+  const was = old.fix ?? null, now = row.fix ?? null; const before = (old.fixes ?? []) as Row[], after = (row.fixes ?? []) as Row[];
+  if (encode(was) === encode(now) && encode(before) === encode(after)) return false;
+  const bad = (m: string) => new HttpError(422, 'bad_delivery', m); const frozen = (m: string) => new HttpError(409, 'immutable', m);
+  const text = (t: unknown) => typeof t === 'string' && !!t.trim() && t.length <= 500;
+  const other = () => { x.need('fdsend'); if (was?.by === x.user.name) throw new HttpError(403, 'same_person', 'اللي قدّم الاعتراض ما ينفعش يوافق عليه؛ المصنع هو اللي يرد.'); };
+  if (encode(before) !== encode(after)) {
+    if (after.length !== before.length + 1 || encode(after.slice(0, -1)) !== encode(before) || now || was?.state !== 'pending') throw frozen('الاعتراض ده اترد عليه أو اتسحب.');
+    other(); const f = after[after.length - 1]; x.actorField(f.ok?.by, null);
+    const same = f.by === was.by && f.at === was.at && f.note === was.note && encode(f.lines) === encode(was.lines) && encode(f.was) === encode(old.recv?.lines) && !!f.ok?.by;
+    const sum = (ls: Row[]) => { const m: Record<string, number> = {}; for (const l of ls) m[l.sku] = (m[l.sku] ?? 0) + l.q; return encode(Object.entries(m).sort(([a], [b]) => (a < b ? -1 : 1))); };
+    if (!same || encode(row.recv) !== encode({ ...old.recv, lines: was.lines }) || row.status !== (sum(row.lines) === sum(was.lines) ? 'full' : 'partial')) throw bad('الموافقة لازم تكون على اللي المخزن كتبه بالظبط.');
+    x.fixed(row); return true;
+  }
+  if (row.status === 'sent' && !now) return false;   // the receipt is undone: its open objection goes with it
+  if (old.status !== row.status || encode(old.recv ?? null) !== encode(row.recv ?? null)) throw frozen('التوريد اتستلم قبل كده.');
+  if (!now) { x.need('receive'); return false; }   // taken back
+  if (now.state === 'pending') {
+    x.need('receive'); if (now.by !== x.user.name) throw new HttpError(403, 'forged_actor', 'اسم المنفّذ لازم يكون اسمك.');
+    if (!['full', 'partial'].includes(old.status) || !old.recv?.doc) throw bad('الاعتراض بيبقى على توريد المخزن استلمه.');
+    if (!text(now.note) || now.reply || !Array.isArray(now.lines) || !now.lines.length || now.lines.some((l: Row) => typeof l?.sku !== 'string' || !Number.isInteger(l.q) || l.q < 1)) throw bad('الاعتراض ناقص أو غلط.');
+    return false;
+  }
+  if (now.state === 'rejected' && was?.state === 'pending') {
+    other(); x.actorField(now.reply?.by, null);
+    if (!text(now.reply?.text) || !now.reply?.by || encode({ ...now, state: 'pending', reply: undefined }) !== encode(was)) throw bad('الاعتراض ناقص أو غلط.');
+    return false;
+  }
+  throw bad('الاعتراض ناقص أو غلط.');
+}
+
+function checkRows(coll: string, row: Row, old: Row | null, x: RowRules) {
   if (['sup_log', 'closes', 'f_mmoves', 'f_pay', 'f_spay', 'f_wt', 'f_wpay'].includes(coll)) x.actorField(row.by, old?.by);
   // the factory (المصنع / MRP), Rules::checkRows: needs «mrp» (صفحة التصنيع); material moves and payments are written once (a
   // payment may only be archived)
@@ -339,6 +387,7 @@ function checkRows(coll: string, row: Row, old: Row | null, x: { need: (p: strin
   // production orders: the system makes them from the browser of whoever runs the day (pickup); the factory (mfg) only moves the
   // state and adds notes. A new order, or new lines, needs pickup (Rules::checkMfg)
   // Rules::checkDelivery: the factory writes what it sent, the warehouse answers once, both add notes under their own name
+  // checkDeliveryFix: the warehouse objects to what it received, somebody else at the factory agrees or refuses
   else if (coll === 'fdel') {
     if (!['sent', 'full', 'partial', 'none', 'draft'].includes(String(row.status))) throw new HttpError(422, 'bad_delivery', 'status');
     if (!Array.isArray(row.lines) || !row.lines.length) throw new HttpError(422, 'bad_delivery', 'empty');
@@ -356,7 +405,8 @@ function checkRows(coll: string, row: Row, old: Row | null, x: { need: (p: strin
     if (row.status === 'draft') throw new HttpError(409, 'immutable', 'back to draft');
     const core = (r: Row) => encode([r.id, r.no ?? null, r.by, r.day, r.lines, r.note]);
     if (core(old) !== core(row)) { x.need('fdsend'); if (old.status !== 'sent' || row.status !== 'sent') throw new HttpError(409, 'immutable', 'received'); }
-    if (old.status !== row.status || encode(old.recv ?? null) !== encode(row.recv ?? null)) {
+    if (!deliveryFix(row, old, x) && (old.status !== row.status || encode(old.recv ?? null) !== encode(row.recv ?? null))) {
+      if (row.status === 'sent' && (old.fixes?.length || row.fix)) throw new HttpError(409, 'immutable', 'fixed');
       x.need('receive'); if (!(old.status === 'sent' || row.status === 'sent')) throw new HttpError(409, 'immutable', 'twice');
       if (row.status !== 'sent') { x.actorField(row.recv?.by, old.recv?.by); if (row.recv?.by === row.by) throw new HttpError(403, 'forbidden', 'اللي بعت التوريد ما ينفعش يأكد استلامه؛ حد تاني من المخزن يأكده.'); }
     }

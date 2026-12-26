@@ -720,7 +720,7 @@ function ReturnActions({ d, doc, onEdit }: { d: Derived; doc: Doc; onEdit: (draf
 /** A receipt recorded by mistake is undone: its pieces go back out on its own day and it stays in the ledger as «معكوس». */
 function ReceiveActions({ d, doc }: { d: Derived; doc: Doc }) {
   const act = useAct(); const [ask, setAsk] = useState(false); const [busy, setBusy] = useState(false);
-  if (doc.status !== 'done') return null;
+  if (doc.status !== 'done' || (d.snap.deliveries ?? []).some((x) => x.recv?.doc === doc.no && x.fixes?.length)) return null;   // corrected with the factory's agreement: another objection, not a reversal
   return (
     <div className="grid gap-3 rounded-xl border border-line bg-lav p-3">
       {!ask

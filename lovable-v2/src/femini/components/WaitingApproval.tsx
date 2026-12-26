@@ -1,5 +1,6 @@
+import { FixPanel } from '@/femini/components/DeliveryFix';
 import { useState } from 'react';
-import { ClipboardCheck, ExternalLink, RotateCcw, Shuffle } from 'lucide-react';
+import { ClipboardCheck, ExternalLink, PackageOpen, RotateCcw, Shuffle } from 'lucide-react';
 import type { Derived } from '@/femini/hooks/data';
 import { useMarketData, useMarketView } from '@/femini/hooks/market';
 import { serverEdition } from '@/femini/data';
@@ -12,7 +13,7 @@ import { fmt } from '@/femini/cn';
 import { fmtDateTime } from '@/femini/data/cpanel/ops';
 import type { Waiting } from '@/femini/domain/waiting';
 
-const ICON = { RTN: RotateCcw, MKR: RotateCcw, SWP: Shuffle } as const;
+const ICON = { RTN: RotateCcw, MKR: RotateCcw, SWP: Shuffle, FDF: PackageOpen } as const;
 
 /**
  * One request in a card over the page: who asked, what changes, and the answer in its foot. After an answer it
@@ -23,7 +24,7 @@ function RequestCard({ d, x, onAnswered, onClose }: { d: Derived; x: Waiting; on
   const top = (
     <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
       <span className="me-auto text-sm text-muted">من <b className="text-ink"><bdi>{x.by}</bdi></b> · <bdi dir="ltr">{fmtDateTime(x.at)}</bdi></span>
-      <Button size="sm" variant="ghost" onClick={() => nav(x.link)}><ExternalLink className="size-4" /> {x.kind === 'MKR' ? 'افتح صفحة أمازون ونون' : 'افتح صفحة العمليات'}</Button>
+      <Button size="sm" variant="ghost" onClick={() => nav(x.link)}><ExternalLink className="size-4" /> {x.kind === 'MKR' ? 'افتح صفحة أمازون ونون' : x.kind === 'FDF' ? 'افتح توريدات المصنع' : 'افتح صفحة العمليات'}</Button>
     </div>);
   const gone = <Sheet card title={x.title} onClose={onClose}>{top}<Alert tone="info">الطلب ده مش مستني دلوقتي: اترد عليه أو اتشال.</Alert></Sheet>;
   if (x.kind === 'MKR') {
@@ -31,6 +32,10 @@ function RequestCard({ d, x, onAnswered, onClose }: { d: Derived; x: Waiting; on
     if (!p || p.ret || p.count?.state !== 'pending') return gone;
     const r: CountedReturn = v?.returns.find((e) => e.id === x.key) ?? { id: p.id, ch: p.ch, order: p.order, code: p.code, qty: p.qty, of: p.qty, pieces: [], status: '', date: '', reason: '', count: p.count };
     return <ReviewReturnSheet d={d} r={r} card top={top} onClose={onClose} onAnswered={() => onAnswered(x.key)} />;
+  }
+  if (x.kind === 'FDF') {
+    const del = (d.snap.deliveries ?? []).find((m) => m.id === x.key);
+    return del?.fix ? <Sheet card="wide" title={x.title} onClose={onClose}>{top}<FixPanel d={d} x={del} onAnswered={() => onAnswered(x.key)} /></Sheet> : gone;
   }
   const draft = (d.snap.drafts ?? []).find((m) => m.id === x.key);
   if (!draft) return gone;
@@ -53,7 +58,7 @@ export function WaitingApproval({ d }: { d: Derived }) {
     </button>); };
   return (
     <>
-      {(todo.length > 0 || mine.length > 0) && <Card title={todo.length ? `مستني موافقتك (${fmt(todo.length)})` : `طلباتك (${fmt(mine.length)})`} hint={todo.length ? 'المرتجعات وتبديل المقاس اللي مستنيين ردّك. دوس على أي واحد تراجعه وتوافق عليه هنا.' : undefined} fold="waiting">
+      {(todo.length > 0 || mine.length > 0) && <Card title={todo.length ? `مستني موافقتك (${fmt(todo.length)})` : `طلباتك (${fmt(mine.length)})`} hint={todo.length ? 'المرتجعات وتبديل المقاس واعتراضات التوريد اللي مستنيين ردّك. دوس على أي واحد تراجعه وتوافق عليه هنا.' : undefined} fold="waiting">
         {todo.length > 0 && <ScrollList>{todo.map((x) => row(x, true))}</ScrollList>}
         {todo.length > 0 && mine.length > 0 && <p className="mt-3 mb-2 flex items-center gap-1.5 text-xs text-muted"><ClipboardCheck className="size-3.5" /> طلباتك ({fmt(mine.length)})</p>}
         {mine.length > 0 && <ScrollList>{mine.map((x) => row(x, false))}</ScrollList>}

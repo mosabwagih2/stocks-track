@@ -942,7 +942,8 @@ final class Pages
             }
             $m['shipped'] += $x['to'] === 'EXT_CH' && $x['type'] !== 'MKS' ? $x['q'] : ($x['from'] === 'EXT_CH' && $x['type'] === 'SCN' ? -$x['q'] : 0);
             $m['returned'] += $x['type'] === 'RTN' && str_starts_with($x['from'], 'EXT_') && $x['to'] !== 'LOST' ? $x['q'] : 0;
-            $m['received'] += $x['type'] === 'RCV' && $x['to'] === 'READY' ? $x['q'] : 0;
+            // less what an objection to a receipt took back out (domain/reports.ts)
+            $m['received'] += $x['type'] === 'RCV' ? ($x['to'] === 'READY' ? $x['q'] : (str_ends_with((string)$x['doc'], ' (تعديل)') ? -$x['q'] : 0)) : 0;
             $m['amazonNoonShipped'] += $x['type'] === 'MKS' && $x['to'] === 'EXT_CH' ? $x['q'] : 0;
             $m['amazonNoonReturned'] += $x['type'] === 'MKR' && $x['from'] === 'EXT_CH' ? $x['q'] : 0;
         }

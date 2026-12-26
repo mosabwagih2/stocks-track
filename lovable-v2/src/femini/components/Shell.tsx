@@ -1,3 +1,4 @@
+import { answersFix } from './DeliveryFix';
 import { LangSwitch } from './LangSwitch';
 import logo from '@/femini/assets/femini-logo.png';
 import { approvesReturns, canSwap, seesActivity, seesCollections, seesFactory, swapSide, seesPlanner } from '@/femini/access';
@@ -139,6 +140,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     badge['/late'] = d.late.length;
     if (serverEdition) badge['/tickets'] = openTickets;
     if (!serverEdition || can('receive')) badge['/deliveries'] = (d.snap.deliveries ?? []).filter((x) => x.status === 'sent').length;   // deliveries waiting to be received
+    badge['/deliveries'] = (badge['/deliveries'] ?? 0) + (d.snap.deliveries ?? []).filter(answersFix).length;   // objections waiting for the factory's answer
     if (serverEdition) badge['/mfg'] = d.snap.mfg.some((o) => o.id === mfgId(d.today) && o.status === 'new') ? 1 : 0;   // today's order, not started yet
     badge['/stock'] = d.snap.skus.filter((s) => qty(d.snap.balances, s.id, 'READY') < 0).length;
   }
