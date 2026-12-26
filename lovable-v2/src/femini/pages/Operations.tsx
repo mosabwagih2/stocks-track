@@ -105,9 +105,9 @@ function Stepper({ v, on, min = 0, max, label, tight }: { v: number; on: (n: num
   const clamp = (n: number) => Math.max(min, max === undefined ? n : Math.min(max, n));
   return (
     <span className="inline-flex items-center overflow-hidden rounded-lg border border-line2">
-      <button type="button" aria-label={`${label} -`} className={cn(tight ? 'px-1' : 'px-2', 'py-1.5 hover:bg-lav')} onClick={() => on(clamp(v - 1))}><Minus className="size-3.5" /></button>
-      <input type="number" min={min} max={max} value={v} aria-label={label} className={cn(tight ? 'w-7 px-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none' : 'w-14', 'rounded-none border-0 py-1 text-center')} onChange={(e) => on(clamp(Math.floor(+e.target.value || 0)))} />
-      <button type="button" aria-label={`${label} +`} disabled={max !== undefined && v >= max} className={cn(tight ? 'px-1' : 'px-2', 'py-1.5 hover:bg-lav disabled:opacity-40')} onClick={() => on(clamp(v + 1))}><Plus className="size-3.5" /></button>
+      <button type="button" aria-label={`${label} -`} className={cn(tight ? 'px-1.5 md:px-1' : 'px-2', 'py-1.5 hover:bg-lav')} onClick={() => on(clamp(v - 1))}><Minus className="size-3.5" /></button>
+      <input type="number" min={min} max={max} value={v} aria-label={label} className={cn(tight ? 'w-8 px-0 md:w-6 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none' : 'w-14', 'rounded-none border-0 py-1 text-center')} onChange={(e) => on(clamp(Math.floor(+e.target.value || 0)))} />
+      <button type="button" aria-label={`${label} +`} disabled={max !== undefined && v >= max} className={cn(tight ? 'px-1.5 md:px-1' : 'px-2', 'py-1.5 hover:bg-lav disabled:opacity-40')} onClick={() => on(clamp(v + 1))}><Plus className="size-3.5" /></button>
     </span>
   );
 }
@@ -360,18 +360,18 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
                   </span>
                 </summary>
                 <div className="grid gap-3 border-t border-line p-3">
-                  <TableWrap><table className="text-sm"><thead><tr>{['الصنف', 'القطع', 'سليم', 'نضافة', 'هالك', 'مفقود', 'تسليم جزئي'].map((h) => <th key={h} className={th + ' !px-1.5 whitespace-nowrap'}>{h}</th>)}</tr></thead>
+                  <TableWrap><table className="text-sm"><thead><tr>{['الصنف', 'القطع', 'سليم', 'نضافة', 'هالك', 'مفقود', 'تسليم جزئي'].map((h) => <th key={h} className={th + ' !px-1 whitespace-nowrap'}>{h}</th>)}</tr></thead>
                     <tbody>{Object.entries(cnt).map(([sku, n]) => {
                       const { as, d: dd, x: xx, l: ll, p: pp } = markOf(sku, n, m[sku]);
                       return <tr key={sku} className={lineHit(ref, sku) ? 'bg-accent/10' : ''}>
-                        <td className={td + ' !px-1.5'}>{label(sku)}{as && <div className="text-xs font-medium text-accent">رجع: {label(as)}</div>}<div className="-ms-2">{as
+                        <td className={td + ' !px-1'}>{label(sku)}{as && <div className="text-xs font-medium text-accent">رجع: {label(as)}</div>}<div className="-ms-2">{as
                           ? <Button size="sm" variant="ghost" onClick={() => setMark(ref, sku, { as: '' })}>رجّعه زي الأصل</Button>
-                          : <Button size="sm" variant="ghost" title="العميل بعت صنف أو مقاس تاني غير اللي في الأوردر" onClick={() => setPick(pick?.ref === ref && pick.sku === sku ? null : { ref, sku })}><ArrowLeftRight className="size-4" /> رجع صنف تاني</Button>}</div></td><td className={td + ' !px-1.5 font-mono tabular-nums'}>{n}</td>
-                        <td className={td + ' !px-1.5'}><b className="num text-good">{n - dd - xx - ll - pp}</b></td>
-                        <td className={td + ' !px-1.5'}><Stepper tight v={dd} max={n - xx - ll - pp} on={(v) => setMark(ref, sku, { d: v })} label="نضافة" /></td>
-                        <td className={td + ' !px-1.5'}><Stepper tight v={xx} max={n - dd - ll - pp} on={(v) => setMark(ref, sku, { x: v })} label="هالك" /></td>
-                        <td className={td + ' !px-1.5'}>{as ? <span className="text-muted">—</span> : <Stepper tight v={ll} max={n - dd - xx - pp} on={(v) => setMark(ref, sku, { l: v })} label="مفقود" />}</td>
-                        <td className={td + ' !px-1.5'} title="قطع العميل أخدها ودفع تمنها: مش راجعة ومش مفقودة"><Stepper tight v={pp} max={n - dd - xx - ll} on={(v) => setMark(ref, sku, { p: v })} label="تسليم جزئي" /></td></tr>;
+                          : <Button size="sm" variant="ghost" title="العميل بعت صنف أو مقاس تاني غير اللي في الأوردر" onClick={() => setPick(pick?.ref === ref && pick.sku === sku ? null : { ref, sku })}><ArrowLeftRight className="size-4" /> رجع صنف تاني</Button>}</div></td><td className={td + ' !px-1 font-mono tabular-nums'}>{n}</td>
+                        <td className={td + ' !px-1'}><b className="num text-good">{n - dd - xx - ll - pp}</b></td>
+                        <td className={td + ' !px-1'}><Stepper tight v={dd} max={n - xx - ll - pp} on={(v) => setMark(ref, sku, { d: v })} label="نضافة" /></td>
+                        <td className={td + ' !px-1'}><Stepper tight v={xx} max={n - dd - ll - pp} on={(v) => setMark(ref, sku, { x: v })} label="هالك" /></td>
+                        <td className={td + ' !px-1'}>{as ? <span className="text-muted">—</span> : <Stepper tight v={ll} max={n - dd - xx - pp} on={(v) => setMark(ref, sku, { l: v })} label="مفقود" />}</td>
+                        <td className={td + ' !px-1'} title="قطع العميل أخدها ودفع تمنها: مش راجعة ومش مفقودة"><Stepper tight v={pp} max={n - dd - xx - ll} on={(v) => setMark(ref, sku, { p: v })} label="تسليم جزئي" /></td></tr>;
                     })}</tbody></table></TableWrap>
                   {ex.length > 0 && <TableWrap><table className="text-sm"><thead><tr>{['قطعة زيادة رجعت مع الأوردر', 'القطع', 'سليم', 'نضافة', 'هالك', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
                     <tbody>{ex.map((e) => { const upd = (patch: Partial<ReturnExtra>) => setExtras(ref, ex.map((y) => (y.sku === e.sku ? { ...y, ...patch } : y))); const dd = e.d ?? 0, xx = e.x ?? 0; return (

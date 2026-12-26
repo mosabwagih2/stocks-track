@@ -9,7 +9,7 @@ interface U { id: string; name: string; role: string; perms: string[] }
 
 const TYPES = { return: 'مرتجع', shipping: 'مشكلة شحن', lost: 'قطعة مفقودة', damaged: 'قطعة تالفة', wrong: 'قطعة غلط', customer: 'طلب عميل', other: 'حاجة تانية' };
 const SECTIONS = { return: 'مرتجع عملاء', delivery: 'توريد المصنع', shop: 'توريد المحل', market: 'أمازون ونون', order: 'أوردر فيندور', other: 'عام' };
-/** Tickets::sectionOf */
+/** Tickets::sectionOf (the server knows a noon order from the orders kept from the sheet; here by its shape) */
 const sectionOf = (t: Json) => { const title = String(t.title ?? ''); const refs = (t.refs ?? []) as string[];
   return title.startsWith('فرق في توريد المحل') ? 'shop' : title.startsWith('فرق في التوريد') ? 'delivery' : refs.some((r) => /^(\d{3}-\d{7}-\d{7}|N[A-Z]{2,5}\d{8,}[A-Z0-9-]*)$/.test(r)) ? 'market' : t.type === 'return' ? 'return' : refs.length ? 'order' : 'other'; };
 const FOLLOW = { courier: 'شركة الشحن', warehouse: 'المخزن', factory: 'المصنع', cs: 'خدمة العملاء', shop: 'المحل', other: 'مكان تاني' };

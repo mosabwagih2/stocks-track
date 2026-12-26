@@ -29,11 +29,23 @@ final class Tickets
         return match (true) {
             str_starts_with($title, 'فرق في توريد المحل') => 'shop',
             str_starts_with($title, 'فرق في التوريد') => 'delivery',
-            (bool)preg_match('/(^| )(\d{3}-\d{7}-\d{7}|N[A-Z]{2,5}\d{8,}[A-Z0-9-]*)( |$)/', $refs) => 'market',
+            self::hasMarketOrder($refs) => 'market',
             $type === 'return' => 'return',
             $refs !== '' => 'order',
             default => 'other',
         };
+    }
+
+    /** Is one of the codes an Amazon / noon order? Amazon's by its shape, noon's (and any other) by the orders kept from the sheets; a noon line is its order and «-1». */
+    private static function hasMarketOrder(string $refs): bool
+    {
+        if (preg_match('/(^| )\d{3}-\d{7}-\d{7}( |$)/', $refs)) {
+            return true;
+        }
+        // Vendoor's own codes and waybills (ED1234, 23959877) are never looked up
+        $ask = array_filter(explode(' ', $refs), static fn($r) => $r !== '' && !preg_match('/^([A-Z]{2}\d{1,5}|\d+)$/', $r));
+        $ask = array_values(array_unique(array_merge($ask, array_map(static fn($r) => (string)preg_replace('/-\d+$/', '', $r), $ask))));
+        return $ask && Database::value("SELECT 1 FROM mk_orders WHERE ch IN ('AMAZON','NOON') AND order_id IN (" . implode(',', array_fill(0, count($ask), '?')) . ') LIMIT 1', $ask) !== null;
     }
 
     public static function manager(array $user): bool

@@ -22,4 +22,12 @@ describe('Amazon / noon orders with their story', () => {
     expect(t).toContain('احمر'); expect(t).not.toContain('السيستم شاف'); expect(t).not.toContain('الكود FC-BR1 اتأكد');
     vi.unstubAllGlobals();
   });
+  it('one order asked for by the address (from an operation or the ledger) opens at once', async () => {
+    const fetch = vi.fn(async (u: string) => new Response(JSON.stringify(u.includes('/orders/') ? { ok: true, order: full } : { ok: true, orders: [] })));
+    vi.stubGlobal('fetch', fetch);
+    render(<QueryClientProvider client={new QueryClient()}><MarketOrdersCard d={d} recipes={new Map()} first="NOON|NEG9" /></QueryClientProvider>);
+    await waitFor(() => expect(document.body.textContent).toContain('اتسلّم للعميل'));
+    expect(fetch.mock.calls.some(([u]) => u.endsWith('/api/market/orders/NOON/NEG9'))).toBe(true);
+    vi.unstubAllGlobals();
+  });
 });
