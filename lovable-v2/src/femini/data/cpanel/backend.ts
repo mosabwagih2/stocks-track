@@ -42,8 +42,10 @@ const httpTransport = (csrf: string): Transport => ({
     return r.json();
   },
   async push(body) {
-    let r: Response;
-    try { r = await fetch('/api/sync/push', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify(body) }); }
+    let r: Response; const sent = JSON.stringify(body);
+    // a page being hidden or closed (a draft kept on the way out): the browser finishes the request after it, up to 64 KB
+    const keepalive = typeof document !== 'undefined' && document.visibilityState === 'hidden' && new Blob([sent]).size < 60_000;
+    try { r = await fetch('/api/sync/push', { method: 'POST', credentials: 'same-origin', ...(keepalive ? { keepalive } : {}), headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: sent }); }
     catch { return { ok: false, status: 0, error: 'offline', message: 'مفيش اتصال بالسيرفر؛ العملية ما اتسجلتش. جرّب تاني.' }; }
     const data = await r.json().catch(() => ({}));
     if (r.status === 401) location.href = '/';
