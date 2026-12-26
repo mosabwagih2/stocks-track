@@ -1,3 +1,4 @@
+import { say, typedWord } from '@/femini/i18n';
 import { swapsFromScan } from '@/femini/access';
 import { nextPickupLabel, usedPickupSheet } from '@/femini/domain/sheetNames';
 import { DateField } from '@/femini/components/DateField';
@@ -67,7 +68,7 @@ function RestoreOrder({ code, onDone }: { code: string; onDone: () => void }) {
       </> : <>
         <Field label="للتأكيد اكتب كلمة «استعادة»"><input value={word} onChange={(e) => setWord(e.target.value)} autoFocus autoComplete="off" /></Field>
         <div className="flex gap-2">
-          <Button variant="danger" disabled={word.trim() !== 'استعادة'} onClick={async () => { const r = await act(() => repo.restoreOrder(code).then(() => true), 'تمت استعادة الأوردر'); if (r) onDone(); }}>استعادة {code}</Button>
+          <Button variant="danger" disabled={!typedWord(word, 'استعادة')} onClick={async () => { const r = await act(() => repo.restoreOrder(code).then(() => true), 'تمت استعادة الأوردر'); if (r) onDone(); }}>استعادة {code}</Button>
           <Button onClick={() => { setStep(0); setWord(''); }}>إلغاء</Button>
         </div>
       </>}
@@ -198,7 +199,7 @@ export function UploadSheet({ d, mode: m0, onClose, manualRefs, date, file, onDo
             : <Field label="اسم الموظف (الذي سجّل الإسكان)"><input list="emps" value={emp} onChange={(e) => setEmp(e.target.value)} placeholder="مثال: عبدالله" /><span className="text-xs text-muted">سجّل دخول من الإعدادات عشان الاسم يتاخد من حسابك.</span></Field>}
           <datalist id="emps">{[...new Set(d.snap.orders.map((o) => o.shippedBy).filter(Boolean) as string[])].map((e) => <option key={e} value={e} />)}</datalist>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Kpi label="سكان في الملف" value={scan.scans} /><Kpi label="أوردر جديد" value={scan.matched.length} sub={`${fmt(pcs(scan.matched))} قطعة ستُخصم`} tone="good" />
+            <Kpi label="سكان في الملف" value={scan.scans} /><Kpi label={say('أوردر جديد', 'New orders')} value={scan.matched.length} sub={`${fmt(pcs(scan.matched))} قطعة ستُخصم`} tone="good" />
             <Kpi label="سُجّل مسبقًا" value={scan.already.length} tone={scan.already.length ? 'warn' : undefined} /><Kpi label="كود غير معروف" value={scan.unknown.length} tone={scan.unknown.length ? 'crit' : undefined} />
           </div>
           {said && (said.day > d.today
@@ -228,7 +229,7 @@ export function UploadSheet({ d, mode: m0, onClose, manualRefs, date, file, onDo
       )}
       {mode === 'pickup' && pickup && (
         <>
-          <div className="grid grid-cols-3 gap-3"><Kpi label="أوردر جديد" value={pickup.orders.length} sub={`${fmt(pickup.orders.reduce((a, o) => a + o.lines.length, 0))} قطعة`} tone="good" /><Kpi label="مكرر (موجود)" value={pickup.duplicates.length} tone={pickup.duplicates.length ? 'warn' : undefined} /><Kpi label="أوردرات فيها أصناف غير مرتبطة" value={pickup.orders.filter((o) => o.unmapped.length).length} sub={`${new Set(pickup.orders.flatMap((o) => o.unmapped).map(lineText)).size} صنف مختلف`} tone={pickup.orders.some((o) => o.unmapped.length) ? 'crit' : 'good'} /></div>
+          <div className="grid grid-cols-3 gap-3"><Kpi label={say('أوردر جديد', 'New orders')} value={pickup.orders.length} sub={`${fmt(pickup.orders.reduce((a, o) => a + o.lines.length, 0))} قطعة`} tone="good" /><Kpi label="مكرر (موجود)" value={pickup.duplicates.length} tone={pickup.duplicates.length ? 'warn' : undefined} /><Kpi label="أوردرات فيها أصناف غير مرتبطة" value={pickup.orders.filter((o) => o.unmapped.length).length} sub={`${new Set(pickup.orders.flatMap((o) => o.unmapped).map(lineText)).size} صنف مختلف`} tone={pickup.orders.some((o) => o.unmapped.length) ? 'crit' : 'good'} /></div>
           {pickup.orders.some((o) => o.unmapped.length) && <Alert tone="warn">
             <b>فيه أصناف في البيك أب مش مربوطة بالكتالوج.</b> اربطها من هنا قبل الاستيراد، وبعد الحفظ البيك أب بيتطابق من تاني لوحده. ولو استوردت من غير ربط، الأوردرات دي بتتعلّم «كود غير مربوط» وبتتربط لما تضيف الصنف.
             <LinkLines d={d} lines={pickup.orders.flatMap((o) => o.unmapped)} />

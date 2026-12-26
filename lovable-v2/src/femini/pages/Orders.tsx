@@ -1,3 +1,4 @@
+import { searchable } from '@/femini/i18n';
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { seesCollections } from '@/femini/access';
 import { useSearchParams } from '@/femini/router';
@@ -68,7 +69,7 @@ export default function Orders() {
       if (f === 'paid' && (o.status !== 'shipped' || o.returned || !d.collected.has(o.ref))) return false;
       if (f === 'returned' && !o.returned) return false;
       if (f === 'bad' && !o.unmapped.length) return false;
-      return !s || o.ref.toLowerCase().includes(s) || o.waybill.includes(s) || o.gov.includes(s);
+      return !s || o.ref.toLowerCase().includes(s) || o.waybill.includes(s) || searchable(o.gov).toLowerCase().includes(s);
     });
   }, [d, f, pk, dq]);
 

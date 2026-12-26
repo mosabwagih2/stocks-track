@@ -1,3 +1,4 @@
+import { english, tr } from '@/femini/i18n';
 import { useId, useState } from 'react';
 import { cn } from '@/femini/cn';
 import { COLOR_NAMES, colorsOf, dotBackground, knownSpelling, UNKNOWN_DOT } from '@/femini/domain/colors';
@@ -18,17 +19,20 @@ export function PickDot({ background, start, label, onPick, className }: { backg
   );
 }
 
+/** «Black» typed in the English version is the colour the catalog already calls «اسود»: one colour, one name for everyone. */
+const ownName = (typed: string, known: string[]) => { const t = typed.trim().toLowerCase(); return (english() && t && [...known, ...COLOR_NAMES].find((c) => tr(c).toLowerCase() === t)) || typed; };
+
 /** Adds a colour by its name: the dot fills by itself as the name is typed (Arabic or English); a click on it picks another. */
 export function AddColor({ known, onAdd }: { known: string[]; onAdd: (name: string, hex?: string) => void }) {
   const [name, setName] = useState(''); const [pick, setPick] = useState<string | null>(null); const list = useId(); const hint = useId();
-  const v = knownSpelling(name, known); const said = colorsOf(v); const listed = known.includes(v);
+  const v = knownSpelling(ownName(name, known), known); const said = colorsOf(v); const listed = known.includes(v);
   const background = pick ?? (listed ? swatchOf(v) : said.length ? dotBackground(said) : UNKNOWN_DOT);
   const add = () => { if (!v) return; onAdd(v, pick ?? undefined); setName(''); setPick(null); };
   return (
     <div className="grid min-w-0 gap-1">
       <div className="flex min-w-0 items-center gap-2">
         <input className="min-w-0 flex-1" list={list} aria-label="لون جديد" aria-describedby={hint} value={name} onChange={(e) => { setName(e.target.value); setPick(null); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} placeholder="اكتب اسم اللون" />
-        <datalist id={list}>{[...new Set([...known, ...COLOR_NAMES])].map((c) => <option key={c} value={c} />)}</datalist>
+        <datalist id={list}>{[...new Set([...known, ...COLOR_NAMES])].map((c) => <option key={c} value={tr(c)} />)}</datalist>
         <PickDot className="size-9" background={background} start={pick ?? said[0] ?? UNKNOWN_DOT} label="غيّر لون الدايرة" onPick={setPick} />
         <Button size="sm" disabled={!v} onClick={add}>+ لون</Button>
       </div>

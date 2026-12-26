@@ -50,7 +50,8 @@ export function useSwipeMenu(menu: boolean, setMenu: (v: boolean) => void, nav: 
       const dx = e.touches[0].clientX - s.x, dy = e.touches[0].clientY - s.y;
       if (Math.abs(dx) < LOCK && Math.abs(dy) < LOCK) return;
       // opening wants the finger going left (dx < 0); closing, going right; and clearly sideways, else it is a scroll
-      const right = menu ? dx > 0 : dx < 0;
+      const fwd = document.documentElement.dir === 'ltr' ? -dx : dx;   // the English menu sits on the left: everything mirrored
+      const right = menu ? fwd > 0 : fwd < 0;
       if (!right || Math.abs(dx) < RATIO * Math.abs(dy)) { s.mode = 'off'; return; }
       if (Math.abs(dx) < GO) return;
       // far enough: the menu opens (or closes) exactly as the menu button does it, with the same animation

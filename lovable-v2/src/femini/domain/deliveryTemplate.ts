@@ -18,12 +18,15 @@ export function templateRows(skus: Sku[], lines: Line[], sizes: string[]): strin
     .map((k) => [skuCode(k), k.model, k.color, k.size]);
 }
 
+/** the two columns a template downloaded in English has under their English names */
+const HEAD_EN: Record<string, string> = { 'item code': TEMPLATE_HEAD[0], quantity: TEMPLATE_HEAD[4] };
+
 export interface TemplateRead { lines: { sku: string; q: number }[]; unknown: string[]; bad: string[]; noHead: boolean }
 
 /** Reads a filled template: the header row is found by its «كود الصنف» and «الكمية» columns, wherever it is. */
 export function readTemplate(aoa: unknown[][], skus: Iterable<Sku>): TemplateRead {
   const known = new Map<string, string>(); for (const k of skus) { known.set(k.id, k.id); known.set(skuCode(k), k.id); }   // a template from before a model was renamed still reads
-  const cell = (v: unknown) => toLatinDigits(String(v ?? '')).trim();
+  const cell = (v: unknown) => { const t = toLatinDigits(String(v ?? '')).trim(); return HEAD_EN[t.toLowerCase()] ?? t; };
   const h = aoa.findIndex((r) => Array.isArray(r) && r.some((c) => cell(c) === TEMPLATE_HEAD[0]) && r.some((c) => cell(c) === TEMPLATE_HEAD[4]));
   if (h < 0) return { lines: [], unknown: [], bad: [], noHead: true };
   const ci = aoa[h].findIndex((c) => cell(c) === TEMPLATE_HEAD[0]); const qi = aoa[h].findIndex((c) => cell(c) === TEMPLATE_HEAD[4]);

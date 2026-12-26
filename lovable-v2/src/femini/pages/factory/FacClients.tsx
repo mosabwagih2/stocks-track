@@ -2,6 +2,7 @@
  * العملاء والحسابات: the factory's clients and each one's account statement: deliveries at the order's piece price (owed),
  * payments and discounts (paid), the balance after each line, and the open orders not delivered yet.
  */
+import { say } from '@/femini/i18n';
 import { useState } from 'react';
 import { Archive, Plus, Printer, Wallet } from 'lucide-react';
 import { PageHead } from '@/femini/components/PageHead';
@@ -40,7 +41,7 @@ export default function FacClients() {
       {!rows.length ? <Empty>لسه مفيش عملاء.</Empty> : (
         <TableWrap>
           <table className="w-full border-collapse text-sm">
-            <thead><tr><th className={th}>العميل</th><th className={th}>التليفون</th><th className={th}>أوامر مفتوحة</th>{money$ && <><th className={th}>اتسلم بقيمة</th><th className={th}>اتدفع</th><th className={th}>الرصيد</th><th className={th}>متأخر</th></>}</tr></thead>
+            <thead><tr><th className={th}>العميل</th><th className={th}>التليفون</th><th className={th}>أوامر مفتوحة</th>{money$ && <><th className={th}>اتسلم بقيمة</th><th className={th}>اتدفع</th><th className={th}>{say('الرصيد', 'Balance')}</th><th className={th}>متأخر</th></>}</tr></thead>
             <tbody>
               {rows.map(({ c, s }) => (
                 <tr key={c.id} className="cursor-pointer transition hover:bg-lav/50" onClick={() => setOpen(c)}>
@@ -94,7 +95,7 @@ const [amt, setAmt] = useState(''); const [kind, setKind] = useState<PayKind>('p
           <>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <Kpi label="عليه (تسليمات)" value={money(s.dr)} /><Kpi label="دفع" value={money(s.cr)} />
-              <Kpi label="الرصيد" value={money(s.bal)} tone={s.bal > 0 ? 'warn' : 'good'} /><Kpi label="أوامر لسه ما اتسلمتش" value={money(s.openValue)} />
+              <Kpi label={say('الرصيد', 'Balance')} value={money(s.bal)} tone={s.bal > 0 ? 'warn' : 'good'} /><Kpi label="أوامر لسه ما اتسلمتش" value={money(s.openValue)} />
             </div>
             <b className="text-sm">الفلوس حسب التأخير</b>
             <AgingBox f={f} d={d} cl={c.id} />
@@ -111,7 +112,7 @@ const [amt, setAmt] = useState(''); const [kind, setKind] = useState<PayKind>('p
             {!s.rows.length ? <Empty>مفيش حركات لسه.</Empty> : (
               <TableWrap maxHeight="45vh">
                 <table className="w-full border-collapse text-sm">
-                  <thead><tr><th className={th}>التاريخ</th><th className={th}>البيان</th><th className={th}>عليه</th><th className={th}>له</th><th className={th}>الرصيد</th></tr></thead>
+                  <thead><tr><th className={th}>التاريخ</th><th className={th}>البيان</th><th className={th}>عليه</th><th className={th}>له</th><th className={th}>{say('الرصيد', 'Balance')}</th></tr></thead>
                   <tbody>
                     {s.rows.map((r, i) => (
                       <tr key={i}>

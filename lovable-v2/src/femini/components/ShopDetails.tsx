@@ -1,3 +1,4 @@
+import { uiLocale } from '@/femini/i18n';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Download, PackageCheck, PackageOpen, PackageX, Printer, Send } from 'lucide-react';
 import { useAct, type Derived } from '@/femini/hooks/data';
@@ -92,7 +93,7 @@ function NoteFiles({ d, doc }: { d: Derived; doc: Doc }) {
   );
 }
 
-const time = (at: string) => `${dmy(new Date(at).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }))} ${new Date(at).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' })}`;
+const time = (at: string) => `${dmy(new Date(at).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }))} ${new Date(at).toLocaleTimeString(uiLocale(), { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' })}`;
 
 /** what whoever sent the supply and whoever receives it write to each other under it */
 function Notes({ doc, may }: { doc: Doc; may: boolean }) {

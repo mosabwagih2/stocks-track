@@ -2,6 +2,7 @@
  * One work order (أمر شغل): its stage (click a step), production counts (cut, sewn, finished), the materials it needs and
  * what was issued to it, deliveries to the client, its log. And the form of a new order.
  */
+import { say } from '@/femini/i18n';
 import { useMemo, useRef, useState } from 'react';
 import { Ban, Check, PackageCheck, Pencil, Printer } from 'lucide-react';
 import { Alert, Button, Field, Pill, Seg, Sheet, Tabs, TableWrap, td, th } from '@/femini/components/ui';
@@ -164,7 +165,7 @@ function ProdTab({ f, d, j, edit }: { f: FacState; d: Derived; j: FacJob; edit: 
           {room && !fix && <p className="text-xs text-muted">الحد لكل خانة: اللي خرج من {PROD_STEPS.find((x) => x.key === (s === 'sew' ? 'cut' : 'sew'))!.label} ولسه ما دخلش {step.label}.</p>}
           <GridTable colors={colors} sizes={sizes} value={grid} onChange={setGrid} max={max} />
           <div className="grid gap-3 sm:grid-cols-[auto_1fr_auto]">
-            <Field label="اليوم"><input type="date" value={date} max={d.today} onChange={(e) => setDate(e.target.value)} /></Field>
+            <Field label={say('اليوم', 'Day')}><input type="date" value={date} max={d.today} onChange={(e) => setDate(e.target.value)} /></Field>
             <Field label="ملاحظة"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder={fix ? 'سبب التصحيح…' : 'الخط، الوردية، الماركر…'} /></Field>
             <div className="flex items-end gap-2">
               {fill && <Button variant="ghost" onClick={() => setGrid(Object.fromEntries(Object.entries(fill).filter(([, n]) => n > 0)))}>{s === 'cut' ? 'كل الباقي' : 'كل المتاح'}</Button>}

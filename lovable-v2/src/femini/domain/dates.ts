@@ -1,3 +1,5 @@
+import { uiLocale } from '@/femini/i18n';
+
 // Building an Intl formatter is ~50× dearer than using one: the pages turn thousands of timestamps into days, so the
 // formatters are made once, and a timestamp already turned is not turned again.
 let dayFmt: Intl.DateTimeFormat | null = null; let timeFmt: Intl.DateTimeFormat | null = null;
@@ -24,7 +26,7 @@ export function timeCairo(iso: string): string {
   return remember(timeCache, iso, (timeFmt ??= new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' })).format(t));
 }
 export function dayLabel(date: string): string {
-  return new Date(date + 'T12:00:00Z').toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return new Date(date + 'T12:00:00Z').toLocaleDateString(uiLocale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 }
 
 /**

@@ -1,3 +1,4 @@
+import { say, uiLocale } from '@/femini/i18n';
 import { useMemo, useState } from 'react';
 import { seesMoney } from '@/femini/access';
 import type { Derived } from '@/femini/hooks/data';
@@ -19,7 +20,7 @@ import { ItemCard, ItemsDetail } from './DetailSheets';
 import { Progressive } from './Deferred';
 import type { ExportSheet } from '@/femini/insights-tools';
 
-const money = (n: number) => new Intl.NumberFormat('ar-EG-u-nu-latn', { maximumFractionDigits: 0 }).format(n);
+const money = (n: number) => new Intl.NumberFormat(uiLocale(), { maximumFractionDigits: 0 }).format(n);
 /** a money figure as a card value: the number, then «جنيه», in Arabic order */
 /** pieces as a card value, for whoever does not see money */
 const Pcs = ({ v }: { v: number }) => <span dir="rtl" className="inline-flex items-baseline gap-1.5"><span className="num">{fmt(v)}</span><span className="font-sans text-sm font-medium text-muted">قطعة</span></span>;
@@ -89,7 +90,7 @@ function DocCard({ x, onOpen }: { x: ShopDoc; onOpen: () => void }) {
   return (
     <button type="button" onClick={onOpen} className={cn('fade-up grid content-start gap-2 rounded-2xl border bg-surface p-4 text-start shadow-card transition hover:-translate-y-0.5 hover:border-accent/50', out ? 'border-line' : 'border-crit-line')}>
       <span className="flex flex-wrap items-center gap-2">
-        <Pill tone={out ? 'info' : 'crit'}>{out ? 'توريد' : 'مرتجع'}</Pill>
+        <Pill tone={out ? 'info' : 'crit'}>{out ? 'توريد' : say('مرتجع', 'Return')}</Pill>
         <b className="font-mono text-xs">{x.doc.no}</b>
         <span className="num ms-auto text-xs text-muted">{dmy(x.doc.date)}</span>
       </span>

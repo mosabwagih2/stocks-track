@@ -5,6 +5,7 @@
  *  - تذكرة القص (cut ticket): for the cutting table: colour × size to cut, the fabrics it needs, the marker's note, and empty
  *    boxes to write the layers, the marker's length, the fabric taken and what was cut.
  */
+import { trHtml } from '@/femini/i18n';
 import { FEMINI_LOGO } from '../logo';
 import { FAC_STAGES, issued, jobAxes, jobNo, jobQty, sam, type FacJob, type FacState } from '@/femini/domain/factory';
 
@@ -70,7 +71,7 @@ export const jobPrintHtml = (f: FacState, j: FacJob, what: 'card' | 'cut') => (w
 
 function openPrint(html: string) {
   const w = window.open('', '_blank'); if (!w) return false;
-  w.document.write(html); w.document.close();
+  w.document.write(trHtml(html)); w.document.close();
   w.onload = () => setTimeout(() => w.print(), 300);
   return true;
 }

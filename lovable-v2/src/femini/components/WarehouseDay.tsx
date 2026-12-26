@@ -1,3 +1,4 @@
+import { uiLocale } from '@/femini/i18n';
 import { useMemo, useState } from 'react';
 import type { Derived } from '@/femini/hooks/data';
 import { lateLevel, warehouseDays, type WhDay, type WhState } from '@/femini/domain/warehouseDay';
@@ -12,7 +13,7 @@ import { CountCell } from './CountCell';
 
 type Metric = 'orders' | 'pieces' | 'value';
 
-const money = (n: number) => new Intl.NumberFormat('ar-EG-u-nu-latn', { maximumFractionDigits: 0 }).format(n);
+const money = (n: number) => new Intl.NumberFormat(uiLocale(), { maximumFractionDigits: 0 }).format(n);
 const STATE: Record<WhState, [string, 'good' | 'warn' | 'lost']> = { collected: ['اتحصّل', 'good'], returned: ['مرتجع', 'lost'], pending: ['لسه', 'warn'] };
 /** the colour of each state: the chart's own (teal, rose, amber), livelier than the text tones */
 const FILL: Record<WhState, string> = { collected: 'var(--chart-secondary)', returned: 'var(--scrap)', pending: 'var(--dirty)' };

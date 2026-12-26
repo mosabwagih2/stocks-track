@@ -1,3 +1,4 @@
+import { searchable } from '@/femini/i18n';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { Copy, Printer } from 'lucide-react';
 import { useDerived } from '@/femini/hooks/data';
@@ -49,7 +50,7 @@ export default function Late({ embedded = false }: { embedded?: boolean } = {}) 
       if (f === 'blocked' && !d.blocked.has(o.ref)) return false;
       if (f === 'wait' && d.blocked.has(o.ref)) return false;
       if (day && d.pickupDate.get(o.pickupId) !== day) return false;
-      return !s || o.ref.toLowerCase().includes(s) || o.waybill.includes(s) || o.gov.includes(s) || o.lines.some((x) => x.toLowerCase().includes(s));
+      return !s || o.ref.toLowerCase().includes(s) || o.waybill.includes(s) || searchable(o.gov).toLowerCase().includes(s) || o.lines.some((x) => x.toLowerCase().includes(s));
     });
   }, [d, f, day, dq]);
   const shortRows = useMemo(() => {

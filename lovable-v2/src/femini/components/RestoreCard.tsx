@@ -1,3 +1,4 @@
+import { typedWord, uiLocale } from '@/femini/i18n';
 import { useEffect, useState } from 'react';
 import { FileDrop } from './FileDrop';
 import { History, Upload } from 'lucide-react';
@@ -32,7 +33,7 @@ async function sendParts(f: File, onStep: (i: number, n: number) => void): Promi
   }
   return { upload, n };
 }
-const when = (ms: number | null) => (ms ? new Intl.DateTimeFormat('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Cairo' }).format(new Date(ms)) : '—');
+const when = (ms: number | null) => (ms ? new Intl.DateTimeFormat(uiLocale(), { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Cairo' }).format(new Date(ms)) : '—');
 
 export function RestoreCard() {
   const [file, setFile] = useState<File | null>(null); const [sum, setSum] = useState<Summary | null>(null);
@@ -41,7 +42,7 @@ export function RestoreCard() {
   useEffect(() => { send<{ points: Point[] }>('/api/admin/restore/points', { method: 'GET' }).then((x) => setPoints(x.points), () => setPoints([])); }, []);
   // the file is on the server once (in parts); checking and restoring both read it there
   const [up, setUp] = useState<{ upload: string; n: number } | null>(null);
-  const form = (mode: 'check' | 'run', u = up!, name = file!.name) => { const fd = new FormData(); fd.append('upload', u.upload); fd.append('n', String(u.n)); fd.append('name', name); fd.append('mode', mode); if (mode === 'run') fd.append('confirm', word.trim()); return fd; };
+  const form = (mode: 'check' | 'run', u = up!, name = file!.name) => { const fd = new FormData(); fd.append('upload', u.upload); fd.append('n', String(u.n)); fd.append('name', name); fd.append('mode', mode); if (mode === 'run') fd.append('confirm', WORD); return fd; };
   const check = async (f: File) => {
     setFile(f); setSum(null); setStep(0); setWord(''); setErr(''); setUp(null); setBusy('برفع الملف…');
     try {
@@ -60,7 +61,7 @@ export function RestoreCard() {
   };
   const runUndo = async (name: string) => {
     setErr(''); setBusy('برجّع نسخة السيرفر… متقفلش الصفحة.');
-    try { await send('/api/admin/restore/undo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, confirm: undoWord.trim() }) }); setBusy('اترجعت. الصفحة هتتحدّث…'); setTimeout(() => location.reload(), 1500); }
+    try { await send('/api/admin/restore/undo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, confirm: WORD }) }); setBusy('اترجعت. الصفحة هتتحدّث…'); setTimeout(() => location.reload(), 1500); }
     catch (e) { setErr((e as Error).message); setBusy(''); }
   };
   const lost = sum ? Math.max(0, sum.now.moves - sum.moves) : 0;
@@ -89,7 +90,7 @@ export function RestoreCard() {
           </div>}
           {step === 2 && <div className="grid gap-2 rounded-xl border border-crit-line bg-crit-bg p-3">
             <Field label={`للتأكيد اكتب كلمة «${WORD}»`}><input value={word} onChange={(e) => setWord(e.target.value)} autoFocus autoComplete="off" /></Field>
-            <div className="flex gap-2"><Button variant="danger" disabled={word.trim() !== WORD} onClick={run}>استرجاع دلوقتي</Button><Button onClick={() => { setStep(0); setWord(''); }}>إلغاء</Button></div>
+            <div className="flex gap-2"><Button variant="danger" disabled={!typedWord(word, WORD)} onClick={run}>استرجاع دلوقتي</Button><Button onClick={() => { setStep(0); setWord(''); }}>إلغاء</Button></div>
           </div>}
         </div>
       )}
@@ -104,7 +105,7 @@ export function RestoreCard() {
                 <Button size="sm" variant="danger" onClick={() => { setUndo(undo === p.name ? null : p.name); setUndoWord(''); }}>رجّع للنسخة دي</Button></div>
               {undo === p.name && <div className="mt-2 flex flex-wrap items-end gap-2">
                 <Field label={`اكتب «${WORD}» للتأكيد`}><input value={undoWord} onChange={(e) => setUndoWord(e.target.value)} autoComplete="off" /></Field>
-                <Button variant="danger" disabled={undoWord.trim() !== WORD || !!busy} onClick={() => runUndo(p.name)}>رجّع دلوقتي</Button>
+                <Button variant="danger" disabled={!typedWord(undoWord, WORD) || !!busy} onClick={() => runUndo(p.name)}>رجّع دلوقتي</Button>
               </div>}
             </div>))}</div>
         </details>
@@ -128,7 +129,7 @@ export function FreshStartCard() {
   const run = async () => {
     setErr(''); setBusy('بأرشف… متقفلش الصفحة.');
     try {
-      const r = await send<{ safety: string; opening: number }>('/api/admin/fresh-start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: word.trim() }) });
+      const r = await send<{ safety: string; opening: number }>('/api/admin/fresh-start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: FRESH_WORD }) });
       setBusy(`خلصت: الرصيد بقى رصيد افتتاحي (${fmt(r.opening)} سطر). القديم كله محفوظ في ${r.safety}. الصفحة هتتحدّث…`); setTimeout(() => location.reload(), 2000);
     } catch (e) { setErr((e as Error).message); setBusy(''); }
   };
@@ -151,7 +152,7 @@ export function FreshStartCard() {
           </tbody></table></TableWrap>}
           <Alert tone="warn">أي صفحة مفتوحة عند أي حد هتتحدّث. اتأكد إن محدش في نص عملية.</Alert>
           <Field label={`للتأكيد اكتب «${FRESH_WORD}»`}><input value={word} onChange={(e) => setWord(e.target.value)} disabled={!!busy} /></Field>
-          <div className="flex gap-2"><Button disabled={!!busy || word.trim() !== FRESH_WORD} onClick={() => void run()}>أرشف كل حاجة وابدأ من جديد</Button><Button variant="ghost" disabled={!!busy} onClick={() => setOpen(false)}>إلغاء</Button></div>
+          <div className="flex gap-2"><Button disabled={!!busy || !typedWord(word, FRESH_WORD)} onClick={() => void run()}>أرشف كل حاجة وابدأ من جديد</Button><Button variant="ghost" disabled={!!busy} onClick={() => setOpen(false)}>إلغاء</Button></div>
         </div>)}
       {err && <Alert tone="crit" className="mt-2">{err}</Alert>}
       {busy && <p className="mt-2 text-sm" aria-live="polite">{busy}</p>}

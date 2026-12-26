@@ -1,3 +1,4 @@
+import { say } from '@/femini/i18n';
 import { useMemo, useState } from 'react';
 import { AlertTriangle, ChevronLeft, Pencil, Save } from 'lucide-react';
 import { Alert, Button, Card, Field, Kpi, Sheet } from '@/femini/components/ui';
@@ -12,8 +13,8 @@ import { cn } from '@/femini/cn';
 
 /** the month figures that can carry a target */
 const TARGETS: { key: 'ordersMonth' | 'shippedMonth' | 'shipRate' | 'cancelPct'; label: string; unit: string; lowerIsBetter?: boolean }[] = [
-  { key: 'ordersMonth', label: 'أوردرات الشهر', unit: 'أوردر' },
-  { key: 'shippedMonth', label: 'اتشحن الشهر', unit: 'أوردر' },
+  { key: 'ordersMonth', label: 'أوردرات الشهر', unit: say('أوردر', 'orders') },
+  { key: 'shippedMonth', label: 'اتشحن الشهر', unit: say('أوردر', 'orders') },
   { key: 'shipRate', label: 'نسبة الشحن من المطلوب', unit: '%' },
   { key: 'cancelPct', label: 'نسبة الإلغاء', unit: '%', lowerIsBetter: true },
 ];

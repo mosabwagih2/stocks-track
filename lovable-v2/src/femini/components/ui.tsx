@@ -1,3 +1,4 @@
+import { uiDir } from '@/femini/i18n';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X, ChevronLeft, ChevronDown } from 'lucide-react';
@@ -260,7 +261,7 @@ export function Sheet({ title, onClose, children, wide, card, footer }: { title:
     <>
       <div className="backdrop-in fixed inset-0 z-40 touch-none bg-ink/40 backdrop-blur-[2px]" onClick={onClose} />
       <aside ref={ref} role="dialog" aria-modal="true" aria-labelledby={id} dir="rtl"
-        className={cn('sheet-in fixed inset-y-0 left-0 z-50 flex w-full flex-col border-e border-line bg-page shadow-pop max-md:top-auto max-md:max-h-[85dvh] max-md:rounded-t-3xl', card ? 'md:pop-in md:right-0 md:m-auto md:h-fit md:max-h-[92dvh] md:overflow-hidden md:rounded-3xl md:border' + (card === 'wide' ? ' md:w-[min(860px,94vw)]' : ' md:w-[min(600px,94vw)]') : wide ? 'md:w-[720px]' : 'md:w-[580px]')}>
+        className={cn('sheet-in fixed inset-y-0 end-0 z-50 flex w-full flex-col border-e border-line bg-page shadow-pop max-md:top-auto max-md:max-h-[85dvh] max-md:rounded-t-3xl', card ? 'md:pop-in md:start-0 md:m-auto md:h-fit md:max-h-[92dvh] md:overflow-hidden md:rounded-3xl md:border' + (card === 'wide' ? ' md:w-[min(860px,94vw)]' : ' md:w-[min(600px,94vw)]') : wide ? 'md:w-[720px]' : 'md:w-[580px]')}>
         {/* on a phone: a handle on top; drag the sheet down by it (or by the header) to close */}
         <div className="flex shrink-0 touch-none justify-center bg-surface pt-2.5 pb-1 md:hidden max-md:rounded-t-3xl" {...drag}><span className="h-1.5 w-11 rounded-full bg-line2" /></div>
         <header className="flex shrink-0 touch-none items-center gap-2 border-b border-line bg-surface px-5 pt-1.5 pb-3.5 md:py-4" {...drag}>
@@ -286,8 +287,8 @@ export function Tip({ tip, children, className }: { tip?: ReactNode; children: R
       <T.Root>
         <T.Trigger asChild><span tabIndex={0} className={cn('cursor-help print:no-underline underline decoration-muted/50 decoration-dotted underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-accent', className)}>{children}</span></T.Trigger>
         <T.Portal>
-          <T.Content side="top" sideOffset={6} collisionPadding={10} className="tip-in z-[200] max-w-[22rem] rounded-lg border border-line bg-surface px-3 py-2 text-start text-xs font-normal leading-relaxed whitespace-normal text-ink shadow-xl" dir="rtl">
-            {tip}<T.Arrow className="fill-[var(--line,#ddd)]" />
+          <T.Content side="top" sideOffset={6} collisionPadding={10} className="tip-in z-[200] max-w-[22rem] rounded-lg border border-line bg-surface px-3 py-2 text-start text-xs font-normal leading-relaxed whitespace-normal text-ink shadow-xl" dir={uiDir()}>
+            <>{tip}</><T.Arrow className="fill-[var(--line,#ddd)]" />
           </T.Content>
         </T.Portal>
       </T.Root>

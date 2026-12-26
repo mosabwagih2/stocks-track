@@ -3,6 +3,7 @@
  * their readiness; the buy plan; suppliers; workers; clients by how late they pay), and materials or models brought in from
  * a sheet (with a template to fill).
  */
+import { saveBook, say } from '@/femini/i18n';
 import { useState } from 'react';
 import { Download, FileUp } from 'lucide-react';
 import { Alert, Button, Sheet, TableWrap, td, th } from '@/femini/components/ui';
@@ -33,7 +34,7 @@ export function facWorkbookRows(f: FacState, today: string, money: boolean): { n
   const ws = workerStats(f, addDays(today, -29), today);
   sheets.push({ name: 'العمال (30 يوم)', head: ['العامل', 'القسم', 'أيام', 'قطع', 'دقايق مكتسبة', 'الكفاءة %', 'عيوب عليه', ...(money ? ['اشتغل بـ', 'مستحق له'] : [])],
     rows: ws.map((x) => [x.wk.name, WK_SEC_AR[x.wk.sec], x.days, x.pieces, Math.round(x.min), x.eff, x.rew + x.rej || null, ...(money ? [x.amt, workerStatement(f, x.wk.id).bal] : [])]) });
-  if (money) sheets.push({ name: 'فلوس العملاء', head: ['العميل', 'الرصيد', 'لسه ما استحقش', '1–30 يوم', '31–60 يوم', '61–90 يوم', 'أكتر من 90 يوم'],
+  if (money) sheets.push({ name: 'فلوس العملاء', head: ['العميل', say('الرصيد', 'Balance'), 'لسه ما استحقش', '1–30 يوم', '31–60 يوم', '61–90 يوم', 'أكتر من 90 يوم'],
     rows: f.clients.filter((c) => !c.arch).map((c) => [c.name, statement(f, c.id).bal, ...aging(f, c.id, today).buckets.map((n) => n || null)]) });
   return sheets;
 }
@@ -47,7 +48,7 @@ export async function facExcel(f: FacState, today: string) {
     if (s.rows.length) ws['!autofilter'] = { ref: X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: s.rows.length, c: s.head.length - 1 } }) };
     X.utils.book_append_sheet(wb, ws, s.name);
   }
-  X.writeFile(wb, `تقرير-المصنع-${today}.xlsx`);
+  saveBook(X, wb, `تقرير-المصنع-${today}.xlsx`);
 }
 
 export function ExportButton({ f, today }: { f: FacState; today: string }) {
@@ -57,18 +58,21 @@ export function ExportButton({ f, today }: { f: FacState; today: string }) {
 
 const MAT_HEAD = ['الاسم', 'النوع', 'الوحدة', 'السعر', 'الحد الأدنى', 'مهلة التوريد (يوم)', 'الرصيد الافتتاحي'];
 const MODEL_HEAD = ['الكود', 'الاسم', 'المقاسات', 'الألوان', 'السعر'];
+/** a template downloaded in English reads the same as the Arabic one */
+const HEAD_EN: Record<string, string> = { name: 'الاسم', type: 'النوع', unit: 'الوحدة', price: 'السعر', minimum: 'الحد الأدنى', 'supplier lead time (days)': 'مهلة التوريد', 'opening balance': 'الرصيد', code: 'الكود', sizes: 'المقاسات', colours: 'الألوان', colors: 'الألوان' };
+const KIND_EN: Record<string, string> = { fabric: 'قماش', accessory: 'إكسسوار', packing: 'تغليف' };
 const split = (v: unknown) => String(v ?? '').split(/[,،/\n]+/).map((x) => x.trim()).filter(Boolean);
 const numOr = (v: unknown) => (v === '' || v == null ? undefined : Number(v));
 
 /** the sheet's rows as the import command: by the header names (any column order), blank lines skipped */
 export function sheetToCmd(what: 'mats' | 'models', aoa: unknown[][]): FacCmd {
-  const head = (aoa[0] ?? []).map((h) => String(h ?? '').trim());
+  const head = (aoa[0] ?? []).map((h) => { const t = String(h ?? '').trim(); return HEAD_EN[t.toLowerCase()] ?? t; });
   const col = (name: string) => head.findIndex((h) => h === name || h.startsWith(name));
   const body = aoa.slice(1).filter((r) => r.some((c) => String(c ?? '').trim()));
   if (what === 'mats') {
     const [n, k, u, c, m, l, o] = ['الاسم', 'النوع', 'الوحدة', 'السعر', 'الحد الأدنى', 'مهلة التوريد', 'الرصيد'].map(col);
     if (n < 0 || u < 0) throw new Error('الشيت لازم يبقى فيه عمود «الاسم» وعمود «الوحدة» في أول سطر.');
-    return { k: 'matImport', rows: body.map((r) => ({ name: String(r[n] ?? '').trim(), kind: k >= 0 ? String(r[k] ?? '').trim() : undefined, unit: String(r[u] ?? '').trim(),
+    return { k: 'matImport', rows: body.map((r) => ({ name: String(r[n] ?? '').trim(), kind: k >= 0 ? KIND_EN[String(r[k] ?? '').trim().toLowerCase()] ?? String(r[k] ?? '').trim() : undefined, unit: String(r[u] ?? '').trim(),
       cost: c >= 0 ? numOr(r[c]) : undefined, min: m >= 0 ? numOr(r[m]) : undefined, lead: l >= 0 ? numOr(r[l]) : undefined, open: o >= 0 ? numOr(r[o]) : undefined })) };
   }
   const [cd, n, z, cl, p] = ['الكود', 'الاسم', 'المقاسات', 'الألوان', 'السعر'].map(col);
@@ -84,7 +88,7 @@ export function ImportSheet({ f, what, onClose }: { f: FacState; what: 'mats' | 
     const X = await import('xlsx'); const wb = X.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
     const ex = what === 'mats' ? [['قطن ميلتون', 'قماش', 'كيلو', 180, 50, 10, 0], ['كبس', 'إكسسوار', 'قطعة', 0.5, 1000, 7, 0]] : [['TR1', 'ترينج', 'M، L، XL', 'كحلي، أسود', 320]];
     const ws = X.utils.aoa_to_sheet([head, ...ex]); ws['!cols'] = head.map(() => ({ wch: 18 })); X.utils.book_append_sheet(wb, ws, title);
-    X.writeFile(wb, `قالب-${title}.xlsx`);
+    saveBook(X, wb, `قالب-${title}.xlsx`);
   };
   const onFile = async (file: File) => {
     setErr(''); setCmd(null); setName(file.name);

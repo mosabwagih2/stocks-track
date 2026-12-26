@@ -1,3 +1,4 @@
+import { english, saveBook, tr, trHtml, uiDir, uiLocale } from '@/femini/i18n';
 import type { Doc, Model, Sku } from '@/femini/domain/types';
 import { shownId } from '@/femini/domain/orders';
 import { FEMINI_LOGO } from './logo';
@@ -28,7 +29,7 @@ function rowsOf(d: Doc, skus: Map<string, Sku>, models?: Map<string, Model>): Ro
     .sort((a, b) => a.model.localeCompare(b.model, 'en', { numeric: true }) || a.color.localeCompare(b.color) || bySize(a.size, b.size) || a.state.localeCompare(b.state));
 }
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
-const timeOf = (d: Doc) => (d.hdr.at ? new Date(String(d.hdr.at)).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' }) : '');
+const timeOf = (d: Doc) => (d.hdr.at ? new Date(String(d.hdr.at)).toLocaleTimeString(uiLocale(), { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' }) : '');
 const parties = (d: Doc): [string, string][] => {
   const shop = String(d.hdr.shop ?? '') || '—';
   return isReturn(d) ? [['من', shop], ['إلى', 'مخزن Fémini'], ['استلمه', d.by]] : [['من', 'مخزن Fémini'], ['إلى', shop], ['أعدّه', d.by]];
@@ -77,7 +78,7 @@ table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{border:1px so
 
 export function printDeliveryNote(d: Doc, skus: Map<string, Sku>, models?: Map<string, Model>) {
   const w = window.open('', '_blank'); if (!w) return false;
-  w.document.write(deliveryNoteHtml(d, skus, models)); w.document.close();
+  w.document.write(trHtml(deliveryNoteHtml(d, skus, models))); w.document.close();
   w.onload = () => setTimeout(() => w.print(), 300);
   return true;
 }
@@ -95,7 +96,7 @@ export async function deliveryNoteExcel(d: Doc, skus: Map<string, Sku>, models?:
   ];
   const ws = X.utils.aoa_to_sheet(aoa); ws['!cols'] = columns(ret).map((c) => ({ wch: Math.max(8, Math.round(c.w / 2.2)) }));
   ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: columns(ret).length - 1 } }];
-  const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, d.no); wb.Workbook = { Views: [{ RTL: true }] }; X.writeFile(wb, `${d.no}.xlsx`);
+  const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, d.no); wb.Workbook = { Views: [{ RTL: true }] }; saveBook(X, wb, `${d.no}.xlsx`);
 }
 
 /**
@@ -110,24 +111,26 @@ export async function downloadDeliveryNote(d: Doc, skus: Map<string, Sku>, forma
   const W = 1654, H = 2339, k = W / 210;   // A4 at 200 dpi; k = pixels per mm
   const mm = (v: number) => v * k; const px = (v: number) => mm(v * 0.2646);   // CSS px of the printed page → canvas px
   const L = mm(10), R = W - mm(10);
+  // drawn for Arabic, from the right; in English every place is mirrored and the texts are translated
+  const en = english(); const mx = (x: number, w = 0) => (en ? W - x - w : x); const DIR = uiDir();
   const C = { ink: '#1f1738', muted: '#655e80', brand: '#43316f', line: '#d3cbe6', head: '#f3f0f9', pn: '#a59cc0' };
   const [s1, s2] = signs(d); let n = 0;
   const draw = (pr: Row[], pi: number) => {
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d')!;
-    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.direction = 'rtl'; g.textBaseline = 'middle';
+    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.direction = DIR; g.textBaseline = 'middle';
     const text = (t: string, x: number, y: number, size: number, opt: { w?: number; color?: string; align?: CanvasTextAlign; mono?: boolean; max?: number } = {}) => {
-      g.font = `${opt.w ?? 400} ${px(size)}px ${opt.mono ? 'monospace' : FONT}`; g.fillStyle = opt.color ?? C.ink; g.textAlign = opt.align ?? 'right';
-      let s = t; if (opt.max) while (s.length > 1 && g.measureText(s).width > opt.max) s = s.slice(0, -2) + '…';
-      g.fillText(s, x, y);
+      g.font = `${opt.w ?? 400} ${px(size)}px ${opt.mono ? 'monospace' : FONT}`; g.fillStyle = opt.color ?? C.ink; const al = opt.align ?? 'right'; g.textAlign = !en || al === 'center' ? al : al === 'right' ? 'left' : 'right';
+      let s = tr(t); if (opt.max) while (s.length > 1 && g.measureText(s).width > opt.max) s = s.slice(0, -2) + '…';
+      g.fillText(s, mx(x), y);
     };
     const box = (x: number, y: number, w: number, h: number, r: number, fill?: string) => {
-      g.beginPath(); g.roundRect(x, y, w, h, r); if (fill) { g.fillStyle = fill; g.fill(); } g.strokeStyle = C.line; g.lineWidth = 2; g.stroke();
+      g.beginPath(); g.roundRect(mx(x, w), y, w, h, r); if (fill) { g.fillStyle = fill; g.fill(); } g.strokeStyle = C.line; g.lineWidth = 2; g.stroke();
     };
     // header: logo on the right, title in the middle, number and time on the left, a rule under it
     const hy = mm(9), hh = mm(24);
-    if (logo) { const lh = mm(20); const lw = (logo.width / logo.height) * lh; g.drawImage(logo, R - lw, hy + (hh - lh) / 2, lw, lh); }
+    if (logo) { const lh = mm(20); const lw = (logo.width / logo.height) * lh; g.drawImage(logo, mx(R - lw, lw), hy + (hh - lh) / 2, lw, lh); }
     text(titleOf(d), W / 2, hy + hh / 2, 20, { w: 700, align: 'center' });
-    g.direction = 'ltr'; text(d.no, L, hy + hh / 2 - mm(2.5), 16, { w: 600, mono: true, align: 'left' }); g.direction = 'rtl';
+    g.direction = 'ltr'; text(d.no, L, hy + hh / 2 - mm(2.5), 16, { w: 600, mono: true, align: 'left' }); g.direction = DIR;
     text(`${d.date}${timeOf(d) ? ' · ' + timeOf(d) : ''}`, L, hy + hh / 2 + mm(3.5), 13, { color: C.muted, align: 'left' });
     g.fillStyle = C.brand; g.fillRect(L, hy + hh - mm(0.53), R - L, mm(0.53));
     // من / إلى / أعدّه
@@ -137,7 +140,7 @@ export async function downloadDeliveryNote(d: Doc, skus: Map<string, Sku>, forma
     const xs: number[] = []; let x = R; for (const c of cols) { xs.push(x); x -= mm(c.w); }
     const cell = (j: number, y: number, h: number, t: string, o: { w?: number; mono?: boolean } = {}) => {
       const c = cols[j]; const w = mm(c.w);
-      g.strokeStyle = C.line; g.lineWidth = 2; g.strokeRect(xs[j] - w, y, w, h);
+      g.strokeStyle = C.line; g.lineWidth = 2; g.strokeRect(mx(xs[j] - w, w), y, w, h);
       text(t, c.c ? xs[j] - w / 2 : xs[j] - px(8), y + h / 2, 12.5, { ...o, align: c.c ? 'center' : 'right', max: w - px(14) });
     };
     let y = mm(54); const th = mm(8), rh = mm(7.4);
@@ -147,14 +150,14 @@ export async function downloadDeliveryNote(d: Doc, skus: Map<string, Sku>, forma
     if (last) {
       g.fillStyle = C.head; g.fillRect(L, y, R - L, th);
       const lw = cols.slice(0, -1).reduce((a, c) => a + mm(c.w), 0);
-      g.strokeStyle = C.line; g.lineWidth = 2; g.strokeRect(R - lw, y, lw, th); text(`الإجمالي · ${rows.length} صنف`, R - px(8), y + th / 2, 12.5, { w: 600 });
+      g.strokeStyle = C.line; g.lineWidth = 2; g.strokeRect(mx(R - lw, lw), y, lw, th); text(`الإجمالي · ${rows.length} صنف`, R - px(8), y + th / 2, 12.5, { w: 600 });
       cell(cols.length - 1, y, th, String(total), { w: 700 }); y += th;
       if (d.hdr.note) { y += px(8) + mm(3); text(`ملاحظات: ${String(d.hdr.note)}`, R, y, 13, { max: R - L }); }
       y += px(8) + mm(3); text('راجع الكميات قبل التوقيع على الاستلام.', R, y, 12, { color: C.muted });
     } else { y += px(8) + mm(3); text('يتبع في الصفحة التالية ←', R, y, 12, { color: C.muted }); }
     // signatures and page number
     const sgTop = H - mm(14) - mm(30), sgw = (R - L - px(40)) / 2;
-    [s1, s2].forEach((s, i) => { const xr = R - i * (sgw + px(40)); text(s, xr, sgTop + mm(2.5), 11, { color: C.muted }); g.fillStyle = C.ink; g.fillRect(xr - sgw, sgTop + mm(30) - 2, sgw, 2); });
+    [s1, s2].forEach((s, i) => { const xr = R - i * (sgw + px(40)); text(s, xr, sgTop + mm(2.5), 11, { color: C.muted }); g.fillStyle = C.ink; g.fillRect(mx(xr - sgw, sgw), sgTop + mm(30) - 2, sgw, 2); });
     text(`صفحة ${pi + 1} من ${pages.length}`, W / 2, H - mm(7.5), 10.5, { color: C.pn, align: 'center' });
     return cv;
   };

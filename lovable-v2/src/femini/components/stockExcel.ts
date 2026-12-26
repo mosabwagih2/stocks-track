@@ -1,3 +1,4 @@
+import { saveBook } from '@/femini/i18n';
 import { colorCmp, sortColors } from '@/femini/domain/constants';
 import type { Derived } from '@/femini/hooks/data';
 import type { Sku } from '@/femini/domain/types';
@@ -64,5 +65,5 @@ export async function stockExcel(d: Derived, at: string) {
     ['الإجمالي', '', '', `${models.length} موديل`, sum(rows, (r) => r.ready), sum(rows, (r) => r.open)],
     [14, 18, 30, 30, 11, 16]), 'ملخص الموديلات');
 
-  X.writeFile(wb, `جرد-المخزن-${at.slice(0, 10)}.xlsx`);
+  saveBook(X, wb, `جرد-المخزن-${at.slice(0, 10)}.xlsx`);
 }

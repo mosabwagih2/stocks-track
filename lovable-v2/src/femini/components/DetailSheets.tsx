@@ -1,3 +1,4 @@
+import { searchable } from '@/femini/i18n';
 import { useMemo, useState, type ReactNode } from 'react';
 import type { Derived } from '@/femini/hooks/data';
 import type { Order } from '@/femini/domain/types';
@@ -31,7 +32,7 @@ export function OrdersDetail({ d, title, hint, orders, cols = [], chips = [], st
   const scoped = useMemo(() => (active ? orders.filter(active.test) : orders), [orders, active]);
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return scoped.filter((o) => (!sku || o.lines.includes(sku)) && (!s || o.ref.toLowerCase().includes(s) || o.waybill.includes(s) || o.gov.includes(s)));
+    return scoped.filter((o) => (!sku || o.lines.includes(sku)) && (!s || o.ref.toLowerCase().includes(s) || o.waybill.includes(s) || searchable(o.gov).toLowerCase().includes(s)));
   }, [scoped, q, sku]);
   const items = useMemo(() => {
     const m = new Map<string, number>(); for (const o of scoped) for (const s of o.lines) m.set(s, (m.get(s) ?? 0) + 1);
@@ -87,7 +88,7 @@ export function ItemsDetail({ d, title, hint, head, rows, onClose, onItem, empty
 }) {
   const [q, setQ] = useState(''); const [n, setN] = useState(PAGE);
   const s = q.trim().toLowerCase();
-  const list = rows.filter((r) => !s || skuLabel(d.skuMap, r.sku).toLowerCase().includes(s));
+  const list = rows.filter((r) => !s || searchable(skuLabel(d.skuMap, r.sku)).toLowerCase().includes(s));
   return (
     <Sheet title={title} onClose={onClose} wide>
       {hint && <p className="text-sm text-muted">{hint}</p>}

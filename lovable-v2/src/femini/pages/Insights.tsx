@@ -230,10 +230,10 @@ export default function Insights() {
 
       {/* the tabs and the dates stay in front while scrolling; the dates drive every section of the page */}
       <div className="print:hidden sticky top-[57px] z-10 -mx-1 mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface/90 p-1 shadow-card backdrop-blur">
-      <nav aria-label="أقسام التحليلات" className="grid min-w-0 flex-[1_1_34rem] grid-cols-5 gap-1">
+      <nav aria-label="أقسام التحليلات" className="grid min-w-0 flex-[1_1_34rem] grid-cols-5 gap-1 sm:ltr:grid-cols-[repeat(5,auto)]">
         {secs().map(({ id, label, icon: Icon }) => (
           <Button key={id} variant={sec === id ? 'primary' : 'ghost'} onClick={() => go(id)} aria-pressed={sec === id}
-            className={cn('group flex h-auto items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition max-sm:flex-col max-sm:gap-1 max-sm:px-1 max-sm:py-2 max-sm:text-[11px] max-sm:leading-tight', sec === id ? 'bg-accent text-on-accent' : 'text-ink hover:bg-lav')}>
+            className={cn('group flex h-auto items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition sm:ltr:gap-1.5 sm:ltr:px-2 sm:ltr:text-[13px] max-sm:flex-col max-sm:gap-1 max-sm:px-1 max-sm:py-2 max-sm:text-[11px] max-sm:leading-tight', sec === id ? 'bg-accent text-on-accent' : 'text-ink hover:bg-lav')}>
             <Icon className="size-[18px] shrink-0" />
             {/* the count sits right next to its own label, so it cannot be read as the neighbour's */}
             <span className="inline-flex min-w-0 items-center gap-1.5"><span className="truncate max-sm:whitespace-normal max-sm:text-center">{label}</span>{counts[id] ? <span aria-label={`${counts[id]} عاجل`} className={cn('grid min-w-5 place-items-center rounded-full px-1.5 font-mono text-[11px] leading-5', sec === id ? 'bg-on-accent/25' : 'bg-crit text-on-accent')}>{counts[id]}</span> : null}{id === 'whday' && late ? <LateDot level={late.level} late={late.late} /> : null}</span>

@@ -1,3 +1,4 @@
+import { saveBook } from '@/femini/i18n';
 import { addDays, cairoDay } from '@/femini/domain/dates';
 import { locTotal, qty } from '@/femini/domain/ledger';
 import { dailyUse, supplyBalance, supplyStatus } from '@/femini/domain/supplies';
@@ -111,5 +112,5 @@ export async function exportExcel(meta: { section: string; period: string; filte
     X.utils.book_append_sheet(wb, ws, s.name.slice(0, 31));
   }
   wb.Workbook = { Views: [{ RTL: true }] };
-  X.writeFile(wb, `femini-analytics-${meta.date}.xlsx`);
+  saveBook(X, wb, `femini-analytics-${meta.date}.xlsx`);
 }

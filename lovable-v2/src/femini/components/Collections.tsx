@@ -1,3 +1,4 @@
+import { say } from '@/femini/i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileDrop } from './FileDrop';
 import { ArrowDownRight, ArrowUpRight, Download, Trash2, Upload } from 'lucide-react';
@@ -199,7 +200,7 @@ function CollectFlow({ d, from, to }: { d: Derived; from: string; to: string }) 
           : <>{pct === 0
               ? <span className="font-semibold text-muted">تقريبًا زي</span>
               : <span className={cn('inline-flex items-center gap-1 font-semibold', pct > 0 ? 'text-good' : 'text-crit')}>{pct > 0 ? <ArrowUpRight className="size-4" /> : <ArrowDownRight className="size-4" />}<span className="num">{Math.abs(pct)}%</span>{pct > 0 ? 'طلع' : 'نزل'} عن</span>}
-            <span className="text-muted">الـ {n} يوم اللي قبلهم (<span className="num">{fmt(t.prev)}</span>{money ? ' جنيه' : ' أوردر'})</span></>}
+            <span className="text-muted">الـ {n} يوم اللي قبلهم (<span className="num">{fmt(t.prev)}</span>{money ? ' جنيه' : say(' أوردر', ' orders')})</span></>}
       </p>
       <TrendArea money={money} height={240} data={t.rows} series={[{ key: metric, name: money ? 'التوريد' : 'اتحصّل', color: money ? C.femini : C.ready }, { key: 'avg', name: 'متوسط يوم التحصيل', color: C.muted, dash: true, total: 'last' }]} />
     </Card>

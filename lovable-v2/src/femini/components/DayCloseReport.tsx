@@ -1,3 +1,4 @@
+import { trHtml, uiLocale } from '@/femini/i18n';
 import { LOC_AR } from '@/femini/domain/constants';
 import type { Snapshot } from '@/femini/domain/types';
 import { dayReport } from '@/femini/domain/reports';
@@ -16,7 +17,7 @@ export function DayCloseReport({ s, date, alsoShipped = [] }: { s: Snapshot; dat
   const closed = s.closes.filter((c) => c.date === date && c.status === 'closed').at(-1);
   const summary = closed?.summary ?? r.summary;
   const details = closed?.report ?? r;
-  const status = closed ? `مقفول بواسطة ${closed.by} · ${new Date(closed.at).toLocaleString('ar-EG-u-nu-latn')}` : 'معاينة قبل القفل';
+  const status = closed ? `مقفول بواسطة ${closed.by} · ${new Date(closed.at).toLocaleString(uiLocale())}` : 'معاينة قبل القفل';
   const sheets: ExportSheet[] = [{ name: 'ملخص اليوم', rows: [['الحالة', status], ['المؤشر', 'العدد'], ...Object.entries(summary).map(([k, n]) => [DAY_LABELS[k] ?? k, n]), ['أوردرات واردة', details.requestedOrders], ['أوردرات مفتوحة بنهاية اليوم', details.open], ['أوردرات متوقفة', details.blocked]] }, { name: 'الفريق', rows: [['الموظف', 'صافي القطع المشحونة'], ...details.team] }, { name: 'الحركات', rows: [['رقم الحركة', 'المستند', 'الصنف', 'من', 'إلى', 'الكمية', 'الموظف'], ...r.moves.map((m) => [m.id, m.doc, m.sku, m.from, m.to, m.qty, m.by])] }];
   // the settlement sheets dated this day (money: only for who can see settlements)
   const daySettles = (s.settles ?? []).filter((x) => x.date === date);
@@ -24,7 +25,7 @@ export function DayCloseReport({ s, date, alsoShipped = [] }: { s: Snapshot; dat
   const print = () => {
     const w = window.open('', '_blank'); if (!w) { toast('اسمح بفتح نافذة التقرير للطباعة', { tone: 'err' }); return; }
     const styles = Array.from(document.querySelectorAll('style,link[rel="stylesheet"]')).map((e) => e.outerHTML).join('');
-    w.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>قفل يوم ${esc(date)} · Fémini Stock</title>${styles}</head><body class="bg-surface text-ink p-8"><header class="mb-6 border-b border-line pb-4"><h1 class="text-2xl font-semibold">Fémini Stock · تقرير قفل اليوم</h1><p>${esc(dayLabel(date))}</p><p>${esc(status)}</p></header>${sheets.map((sheet) => `<section class="mb-6"><h2 class="mb-3 text-lg font-semibold">${esc(sheet.name)}</h2><table class="w-full text-sm"><tbody>${sheet.rows.map((row) => `<tr>${row.map((cell) => `<td class="border-b border-line px-3 py-2 text-start">${esc(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></section>`).join('')}<p class="text-xs text-muted">الحركات حسب تاريخ التسجيل الفعلي. الحالات التاريخية للأوردرات بحسب المعلومات المحفوظة؛ قد يكون تاريخ العكس غير مكتمل في النسخ القديمة.</p></body></html>`);
+    w.document.write(trHtml(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>قفل يوم ${esc(date)} · Fémini Stock</title>${styles}</head><body class="bg-surface text-ink p-8"><header class="mb-6 border-b border-line pb-4"><h1 class="text-2xl font-semibold">Fémini Stock · تقرير قفل اليوم</h1><p>${esc(dayLabel(date))}</p><p>${esc(status)}</p></header>${sheets.map((sheet) => `<section class="mb-6"><h2 class="mb-3 text-lg font-semibold">${esc(sheet.name)}</h2><table class="w-full text-sm"><tbody>${sheet.rows.map((row) => `<tr>${row.map((cell) => `<td class="border-b border-line px-3 py-2 text-start">${esc(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></section>`).join('')}<p class="text-xs text-muted">الحركات حسب تاريخ التسجيل الفعلي. الحالات التاريخية للأوردرات بحسب المعلومات المحفوظة؛ قد يكون تاريخ العكس غير مكتمل في النسخ القديمة.</p></body></html>`));
     w.document.close(); w.onload = () => { void w.document.fonts.ready.then(() => w.print()); };
   };
   return <section className="grid gap-4" aria-label="ملخص قفل اليوم">

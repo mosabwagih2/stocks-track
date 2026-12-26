@@ -1,3 +1,4 @@
+import { searchable } from '@/femini/i18n';
 import { useMemo, useState } from 'react';
 import type { Derived } from '@/femini/hooks/data';
 import type { Order } from '@/femini/domain/types';
@@ -29,7 +30,7 @@ export function PickupOrders({ d, pickupId, onClose, onOrder }: { d: Derived; pi
   };
   const count = (x: F) => all.filter((o) => is(o, x)).length;
   const s = q.trim().toLowerCase();
-  const list = all.filter((o) => is(o, f) && (!s || o.ref.toLowerCase().includes(s) || o.waybill.includes(s) || o.gov.includes(s)));
+  const list = all.filter((o) => is(o, f) && (!s || o.ref.toLowerCase().includes(s) || o.waybill.includes(s) || searchable(o.gov).toLowerCase().includes(s)));
   if (!p) return null;
   const live = all.filter((o) => o.status !== 'cancelled');
   return (

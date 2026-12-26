@@ -1,3 +1,4 @@
+import { searchable } from '@/femini/i18n';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { seesActivity } from '@/femini/access';
 import { ActivityLog } from '@/femini/pages/Team';
@@ -33,7 +34,7 @@ export default function Ledger({ embedded = false }: { embedded?: boolean } = {}
   const rows = useMemo(() => {
     if (!d) return [];
     const w = dq.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return d.snap.moves.filter((m) => (!type || m.type === type) && (!person || m.by === person) && (!range || (m.date >= range.from && m.date <= range.to)) && w.every((x) => `${m.sku} ${skuLabel(d.skuMap, m.sku)} ${m.doc}`.toLowerCase().includes(x)));
+    return d.snap.moves.filter((m) => (!type || m.type === type) && (!person || m.by === person) && (!range || (m.date >= range.from && m.date <= range.to)) && w.every((x) => `${m.sku} ${searchable(skuLabel(d.skuMap, m.sku))} ${m.doc}`.toLowerCase().includes(x)));
   }, [d, dq, type, person, range]);
   const byDay = useMemo(() => { const m = new Map<string, DocEvent[]>(); for (const e of docEvents(rows)) (m.get(e.date) ?? m.set(e.date, []).get(e.date)!).push(e); return [...m].sort((a, b) => (a[0] < b[0] ? 1 : -1)); }, [rows]);
   // READY of each sku right after each move, in one pass over the ledger (it was recomputed from the whole ledger per row)

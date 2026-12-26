@@ -176,11 +176,11 @@ function Day({ onLate }: { onLate?: () => void }) {
       <section aria-label="إجراءات اليوم" className="mb-5 border-b border-line pb-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-1.5">
-            {/* right = newer, left = older (like a timeline read from the left) */}
-            <Button className="size-10 shrink-0 p-0" aria-label="اليوم التالي" title="اليوم التالي" disabled={!historical} onClick={()=>setDate(addDays(selected,1))}><ChevronRight className="size-4" /></Button>
-            <DateField className="h-10 w-44 min-w-0" ariaLabel="يوم التقرير" value={selected} max={d.today} onChange={setDate} />
-            <Button className="size-10 shrink-0 p-0" aria-label="اليوم السابق" title="اليوم السابق" onClick={()=>setDate(addDays(selected,-1))}><ChevronLeft className="size-4" /></Button>
-            {historical && <Button size="sm" onClick={()=>setDate('')}>العودة لليوم</Button>}
+            {/* right = newer, left = older (like a timeline read from the left), in both languages: the arrows stay as drawn */}
+            <Button className="size-10 shrink-0 p-0 ltr:order-3" aria-label="اليوم التالي" title="اليوم التالي" disabled={!historical} onClick={()=>setDate(addDays(selected,1))}><ChevronRight className="as-drawn size-4" /></Button>
+            <DateField className="h-10 w-44 min-w-0 ltr:order-2" ariaLabel="يوم التقرير" value={selected} max={d.today} onChange={setDate} />
+            <Button className="size-10 shrink-0 p-0 ltr:order-1" aria-label="اليوم السابق" title="اليوم السابق" onClick={()=>setDate(addDays(selected,-1))}><ChevronLeft className="as-drawn size-4" /></Button>
+            {historical && <Button size="sm" className="ltr:order-4" onClick={()=>setDate('')}>العودة لليوم</Button>}
           </div>
           <Button className="h-10" onClick={()=>setClosing(true)}><LockKeyhole className="size-4" />{dayClosed(d.snap,selected) ? 'تقرير اليوم المقفول' : 'قفل اليوم'}</Button>
         </div>
