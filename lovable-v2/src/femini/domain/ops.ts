@@ -160,6 +160,11 @@ export function splitReturn(h: OpHdr): OpHdr[] {
 }
 /** the orders of a return that cannot be sent yet: recorded before the sheet, with no picture */
 export const noPhoto = (h: Pick<OpHdr, 'mk' | 'refs'>): string[] => (h.refs ?? []).filter((r) => h.mk?.[r]?.early && !h.mk[r].photo);
+/** a count without one item, as if it was never counted (its system figure is taken afresh if it is counted again); the differences stay in view while others are counted */
+export function uncount(h: OpHdr, sku: string): OpHdr {
+  const { [sku]: _c, ...cnt } = h.cnt ?? {}; const { [sku]: _s, ...snap } = h.snap ?? {};
+  return { ...h, cnt, snap, reveal: !!h.reveal && Object.keys(cnt).length > 0 };
+}
 /** the number people know an order of a return by */
 export const returnCode = (h: Pick<OpHdr, 'mk'>, ref: string): string => h.mk?.[ref]?.order ?? ref;
 /**

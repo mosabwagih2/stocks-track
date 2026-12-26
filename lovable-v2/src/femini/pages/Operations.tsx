@@ -2,7 +2,7 @@ import { searchable } from '@/femini/i18n';
 import { SUPPLY_AR, SUPPLY_TONE, suppliedLines, supplyState } from '@/femini/domain/shop';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DateField } from '@/femini/components/DateField';
-import { ArrowDownToLine, ArrowLeft, ArrowUpFromLine, Ban, ClipboardCheck, Factory, FileText, Minus, Plus, Printer, Pencil, Recycle, RotateCcw, ScanLine, Search, Shuffle, ArrowLeftRight, Hand, Store, Trash2, Truck, Undo2, Save, Upload, ChevronDown } from 'lucide-react';
+import { ArrowDownToLine, ArrowLeft, ArrowUpFromLine, Ban, ClipboardCheck, Factory, FileText, Minus, Plus, Printer, Pencil, Recycle, RotateCcw, ScanLine, Search, Shuffle, ArrowLeftRight, Hand, Store, Trash2, Truck, Undo2, Save, Upload, ChevronDown, X } from 'lucide-react';
 import { useAct, useDerived } from '@/femini/hooks/data';
 import { PageHead } from '@/femini/components/PageHead';
 import { NoteBox, Alert, Button, Card, Chip, Empty, Field, Pill, Seg, Sheet, Tabs, TableWrap, th, td } from '@/femini/components/ui';
@@ -14,7 +14,7 @@ import { LOCS, LOC_AR, LOC_COLOR, TYPE_AR, sortColors } from '@/femini/domain/co
 import { docPieces, locTotal, qty } from '@/femini/domain/ledger';
 import { findByCode, skuLabel } from '@/femini/domain/orders';
 import { addDays, dmy } from '@/femini/domain/dates';
-import { buildOp, effects, GROUP_AR, KEPT_WHOLE, keptWhole, markOf, mkOrder, noPhoto, returnCode, returnKind, splitReturn, returnOrder, MAY_GO_NEGATIVE, OPS, orderMarks, returnLines, type OpGroup, type OpHdr, type OpLine, type OpType, type ReturnExtra, type ReturnExtras, type ReturnMark, type ReturnMarks, type MkLineRef } from '@/femini/domain/ops';
+import { buildOp, effects, GROUP_AR, KEPT_WHOLE, keptWhole, markOf, mkOrder, noPhoto, returnCode, returnKind, splitReturn, uncount, returnOrder, MAY_GO_NEGATIVE, OPS, orderMarks, returnLines, type OpGroup, type OpHdr, type OpLine, type OpType, type ReturnExtra, type ReturnExtras, type ReturnMark, type ReturnMarks, type MkLineRef } from '@/femini/domain/ops';
 import { postId, type MkPost, didItComeBack, earlyReturn, exitOf, linesByCode, marketDrafts, stockFrom, postsByCode, type ExpectedReturn } from '@/femini/domain/market';
 import { MarketNotSet, useMarketData, useMarketView } from '@/femini/hooks/market';
 import { LostOrders } from '@/femini/components/LostOrders';
@@ -514,8 +514,9 @@ function CountSheet({ d, hdr, setHdr, focus }: { d: Derived; hdr: OpHdr; setHdr:
   const state = hdr.state ?? 'READY'; const cnt = hdr.cnt ?? {}; const snap = hdr.snap ?? {};
   const skus = d.snap.skus.filter((s) => (model === FOCUS ? fset.has(s.id) : s.model === model) && (!q || `${searchable(s.color)} ${s.size}`.toLowerCase().includes(q.toLowerCase())));
   const setCnt = (sku: string, v: string) => {
+    if (v === '') { setHdr(uncount(hdr, sku)); return; }   // the number wiped is the item not counted, as the × beside it
     const c = { ...cnt }; const s = { ...snap };
-    if (v === '') delete c[sku]; else { c[sku] = Math.max(0, Math.floor(+v || 0)); if (!(sku in s)) s[sku] = qty(d.snap.balances, sku, state); }
+    c[sku] = Math.max(0, Math.floor(+v || 0)); if (!(sku in s)) s[sku] = qty(d.snap.balances, sku, state);
     setHdr({ ...hdr, cnt: c, snap: s, reveal: false });
   };
   const counted = Object.keys(cnt).length;
@@ -530,7 +531,7 @@ function CountSheet({ d, hdr, setHdr, focus }: { d: Derived; hdr: OpHdr; setHdr:
       <TableWrap maxHeight="480px"><table className="text-sm"><thead><tr><th className={th}>الصنف</th><th className={th}>العدد الفعلي</th>{hdr.reveal && <><th className={th}>على السيستم</th><th className={th}>الفرق</th></>}</tr></thead>
         <tbody>{skus.map((s) => { const has = s.id in cnt; const now = qty(d.snap.balances, s.id, state); const diff = has ? cnt[s.id] - now : 0; return (
           <tr key={s.id} className={has ? 'bg-accent/5' : ''}><td className={td}>{model === FOCUS ? <span className="font-mono">{s.model} · </span> : null}{s.color} · {s.size}</td>
-            <td className={td}><input type="number" min={0} value={has ? cnt[s.id] : ''} onChange={(e) => setCnt(s.id, e.target.value)} className="w-24" aria-label={`عدد ${s.color} ${s.size}`} /></td>
+            <td className={td}><span className="inline-flex items-center gap-1"><input type="number" min={0} value={has ? cnt[s.id] : ''} onChange={(e) => setCnt(s.id, e.target.value)} className="w-16 sm:w-24" aria-label={`عدد ${s.color} ${s.size}`} />{has && <Button size="sm" variant="ghost" title="الغي جرد الصنف ده" aria-label={`الغي جرد ${s.color} ${s.size}`} onClick={() => setHdr(uncount(hdr, s.id))}><X className="size-4" /></Button>}</span></td>
             {hdr.reveal && <><td className={td + ' font-mono'}>{fmt(now)}</td><td className={td}>{!has ? '—' : diff === 0 ? <Pill tone="good">مطابق</Pill> : diff < 0 ? <Pill tone="crit">عجز {-diff}</Pill> : <Pill tone="warn">زيادة {diff}</Pill>}</td></>}
           </tr>); })}</tbody></table></TableWrap>
       {counted > 0 && <Button onClick={() => setHdr({ ...hdr, reveal: !hdr.reveal })}>{hdr.reveal ? 'اخفي الفروق' : 'اكشف الفروق وراجعها'}</Button>}
