@@ -14,7 +14,7 @@ import { LOCS, LOC_AR, TYPE_AR, sortColors } from '@/femini/domain/constants';
 import { docPieces, qty } from '@/femini/domain/ledger';
 import { findByCode, skuLabel } from '@/femini/domain/orders';
 import { addDays, dmy } from '@/femini/domain/dates';
-import { buildOp, effects, GROUP_AR, MAY_GO_NEGATIVE, OPS, returnLines, type OpGroup, type OpHdr, type OpLine, type OpType, type ReturnExtra, type ReturnExtras, type ReturnMark, type ReturnMarks } from '@/femini/domain/ops';
+import { buildOp, effects, GROUP_AR, KEPT_WHOLE, keptWhole, markOf, MAY_GO_NEGATIVE, OPS, orderMarks, returnLines, type OpGroup, type OpHdr, type OpLine, type OpType, type ReturnExtra, type ReturnExtras, type ReturnMark, type ReturnMarks } from '@/femini/domain/ops';
 import { LostOrders } from '@/femini/components/LostOrders';
 import { returnCodesFromSheet } from '@/femini/domain/returnsSheet';
 import { labelMatches, queryWords } from '@/femini/domain/productSearch';
@@ -221,15 +221,6 @@ function SwapLines({ d, lines, set }: { d: Derived; lines: OpLine[]; set: SetLin
   );
 }
 
-/** what one order of a return came back with: the pieces marked dirty, scrap or lost, the exchanged ones and the extra pieces */
-function orderMarks(lines: string[], m: Record<string, ReturnMark> = {}, ex: ReturnExtra[] = []) {
-  const cnt: Record<string, number> = {}; for (const x of lines) cnt[x] = (cnt[x] ?? 0) + 1;
-  const sum = (k: 'd' | 'x' | 'l') => Object.keys(cnt).reduce((a, sku) => a + (m[sku]?.as && m[sku]?.as !== sku && k === 'l' ? 0 : (m[sku]?.[k] ?? 0)), 0);
-  const md = sum('d') + ex.reduce((a, e) => a + (e.d ?? 0), 0), mx = sum('x') + ex.reduce((a, e) => a + (e.x ?? 0), 0), ml = sum('l');
-  const swaps = Object.keys(cnt).filter((s) => m[s]?.as && m[s]?.as !== s).length; const nEx = ex.reduce((a, e) => a + e.n, 0);
-  return { cnt, md, mx, ml, swaps, nEx, plain: md + mx + ml + swaps + nEx === 0 };
-}
-
 /** the approver's choice of orders on a return waiting for approval (to approve, send back or open tickets on some of them) */
 interface OrderPick { on: Set<string>; set: (s: Set<string>) => void }
 
@@ -317,7 +308,7 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
   const hitPieces = tokens.length ? shown.reduce((a, r) => { const o = ordOf(r); if (!o) return a; const cnt = o.lines.filter((s) => lineHit(r, s)).length; return a + cnt + (extras[r] ?? []).filter((e) => extraHit(r, e)).reduce((b, e) => b + e.n, 0); }, 0) : 0;
 
   const tot = lines.reduce((a, l) => ({ n: a.n + (l.exp ?? 0), r: a.r + (l.r ?? 0), d: a.d + (l.d ?? 0), x: a.x + (l.x ?? 0) }), { n: 0, r: 0, d: 0, x: 0 });
-  const lost = tot.n - tot.r - tot.d - tot.x;
+  const lost = tot.n - tot.r - tot.d - tot.x; const kept = refs.reduce((a, r) => a + (state.get(r)?.mp ?? 0), 0);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
       {!brief && <div className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-xl border border-line bg-lav p-3">
@@ -333,18 +324,18 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
         {brief && sel ? <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
           <label className="flex cursor-pointer items-center gap-2 font-semibold"><input type="checkbox" className="size-4" checked={refs.every((r) => sel.on.has(r))} onChange={(e) => sel.set(new Set(e.target.checked ? refs : []))} /> كل الأوردرات ({fmt(refs.length)})</label>
           {nBad > 0 && nBad < refs.length && <Button size="sm" variant="ghost" onClick={() => sel.set(new Set(refs.filter((r) => !bad(r))))}>السليم بس ({fmt(refs.length - nBad)})</Button>}
-          <span className="ms-auto flex flex-wrap items-center gap-1.5">{tot.r > 0 && <Pill tone="good">سليم {fmt(tot.r)}</Pill>}{tot.d > 0 && <Pill tone="warn">نضافة {fmt(tot.d)}</Pill>}{tot.x > 0 && <Pill tone="crit">هالك {fmt(tot.x)}</Pill>}{lost > 0 && <Pill tone="crit">مفقود {fmt(lost)}</Pill>}</span>
+          <span className="ms-auto flex flex-wrap items-center gap-1.5">{tot.r > 0 && <Pill tone="good">سليم {fmt(tot.r)}</Pill>}{tot.d > 0 && <Pill tone="warn">نضافة {fmt(tot.d)}</Pill>}{tot.x > 0 && <Pill tone="crit">هالك {fmt(tot.x)}</Pill>}{lost > 0 && <Pill tone="crit">مفقود {fmt(lost)}</Pill>}{kept > 0 && <Pill tone="info">تسليم جزئي {fmt(kept)}</Pill>}</span>
         </div> : <><div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface p-3 text-sm">
           <b className="num">{fmt(refs.length)}</b> بوليصة · <b className="num">{fmt(tot.n)}</b> قطعة:
-          <Pill tone="good">سليم {fmt(tot.r)}</Pill><Pill tone="warn">نضافة {fmt(tot.d)}</Pill><Pill tone="crit">هالك {fmt(tot.x)}</Pill><Pill tone="info">مفقود {fmt(lost)}</Pill><Pill tone="info">رجع مختلف {fmt(allSwaps)}</Pill><Pill tone="info">قطع زيادة {fmt(allEx)}</Pill>
-          <span className="text-xs text-muted">الطبيعي كله سليم: افتح البوليصة وزوّد النضافة أو الهالك أو المفقود.</span>
+          <Pill tone="good">سليم {fmt(tot.r)}</Pill><Pill tone="warn">نضافة {fmt(tot.d)}</Pill><Pill tone="crit">هالك {fmt(tot.x)}</Pill><Pill tone="info">مفقود {fmt(lost)}</Pill><Pill tone="info">تسليم جزئي {fmt(kept)}</Pill><Pill tone="info">رجع مختلف {fmt(allSwaps)}</Pill><Pill tone="info">قطع زيادة {fmt(allEx)}</Pill>
+          <span className="text-xs text-muted">الطبيعي كله سليم: افتح البوليصة وزوّد النضافة أو الهالك أو المفقود. القطع اللي العميل أخدها ودفع تمنها اكتبها «تسليم جزئي».</span>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <Seg value={only} onChange={setOnly} options={[['all', `الكل (${fmt(refs.length)})`], ['bad', `فيه مشكلة (${fmt(nBad)})`], ['ok', `كله سليم (${fmt(refs.length - nBad)})`]]} />
+          <Seg value={only} onChange={setOnly} options={[['all', `الكل (${fmt(refs.length)})`], ['bad', `فيه ملاحظة (${fmt(nBad)})`], ['ok', `كله سليم (${fmt(refs.length - nBad)})`]]} />
           {sel && <span className="ms-auto flex flex-wrap items-center gap-1.5">
             <span className="text-xs text-muted">اختار:</span>
             <Button size="sm" onClick={() => sel.set(new Set(refs.filter((r) => !bad(r))))}>كله سليم ({fmt(refs.length - nBad)})</Button>
-            <Button size="sm" onClick={() => sel.set(new Set(refs.filter(bad)))}>اللي فيه مشكلة ({fmt(nBad)})</Button>
+            <Button size="sm" onClick={() => sel.set(new Set(refs.filter(bad)))}>اللي فيه ملاحظة ({fmt(nBad)})</Button>
             {sel.on.size > 0 && <Button size="sm" variant="ghost" onClick={() => sel.set(new Set())}>شيل الاختيار ({fmt(sel.on.size)})</Button>}
           </span>}
         </div></>}
@@ -354,7 +345,7 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
           {!shown.length ? <Empty>مفيش بوليصة أو منتج بالاسم ده في المرتجع.</Empty> : shown.map((ref) => {
             const o = ordOf(ref); if (!o) return null;
             const m = marks[ref] ?? {}; const ex = extras[ref] ?? [];
-            const { cnt, md, mx, ml, swaps, nEx, plain } = state.get(ref)!; const tk = tickets[ref];
+            const { cnt, md, mx, ml, mp, swaps, nEx, plain } = state.get(ref)!; const tk = tickets[ref];
             return (
               <details key={ref} open={(tokens.length > 0 && shown.length <= 8) || (brief && refs.length === 1)} className={cn('group rounded-xl border bg-surface', sel?.on.has(ref) ? 'border-accent ring-1 ring-accent' : !plain || tk ? 'border-warn/50' : 'border-line')}>
                 <summary className="flex cursor-pointer flex-wrap items-center gap-2 p-3 text-sm marker:content-none">
@@ -363,19 +354,20 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
                   <b className="font-mono">{ref}</b><span className="font-mono text-xs text-muted">{o.waybill}</span><span className="text-xs text-muted">· {o.gov} · {fmt(o.lines.length)} قطعة</span>
                   <span className="ms-auto flex flex-wrap items-center gap-1.5">
                     {tk && <a href={`/tickets?q=${encodeURIComponent(ref)}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}><Pill tone="warn">تذكرة {tk}</Pill></a>}
-                    {plain ? <Pill tone="good">كله سليم</Pill> : <>{swaps > 0 && <Pill tone="info">رجع مختلف {swaps}</Pill>}{nEx > 0 && <Pill tone="info">قطع زيادة {nEx}</Pill>}{md > 0 && <Pill tone="warn">نضافة {md}</Pill>}{mx > 0 && <Pill tone="crit">هالك {mx}</Pill>}{ml > 0 && <Pill tone="info">مفقود {ml}</Pill>}</>}
+                    {plain ? <Pill tone="good">كله سليم</Pill> : <>{swaps > 0 && <Pill tone="info">رجع مختلف {swaps}</Pill>}{nEx > 0 && <Pill tone="info">قطع زيادة {nEx}</Pill>}{md > 0 && <Pill tone="warn">نضافة {md}</Pill>}{mx > 0 && <Pill tone="crit">هالك {mx}</Pill>}{ml > 0 && <Pill tone="info">مفقود {ml}</Pill>}{mp > 0 && <Pill tone="info">تسليم جزئي {mp}</Pill>}</>}
                   </span>
                 </summary>
                 <div className="grid gap-3 border-t border-line p-3">
-                  <TableWrap><table className="text-sm"><thead><tr>{['الصنف', 'القطع', 'سليم', 'نضافة', 'هالك', 'مفقود', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+                  <TableWrap><table className="text-sm"><thead><tr>{['الصنف', 'القطع', 'سليم', 'نضافة', 'هالك', 'مفقود', 'تسليم جزئي', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
                     <tbody>{Object.entries(cnt).map(([sku, n]) => {
-                      const c = m[sku] ?? {}; const as = c.as && c.as !== sku ? c.as : ''; const dd = c.d ?? 0, xx = c.x ?? 0, ll = as ? 0 : c.l ?? 0;
+                      const { as, d: dd, x: xx, l: ll, p: pp } = markOf(sku, n, m[sku]);
                       return <tr key={sku} className={lineHit(ref, sku) ? 'bg-accent/10' : ''}>
                         <td className={td}>{label(sku)}{as && <div className="text-xs font-medium text-accent">رجع: {label(as)}</div>}</td><td className={td + ' font-mono tabular-nums'}>{n}</td>
-                        <td className={td}><b className="num text-good">{n - dd - xx - ll}</b></td>
-                        <td className={td}><Stepper v={dd} max={n - xx - ll} on={(v) => setMark(ref, sku, { d: v })} label="نضافة" /></td>
-                        <td className={td}><Stepper v={xx} max={n - dd - ll} on={(v) => setMark(ref, sku, { x: v })} label="هالك" /></td>
-                        <td className={td}>{as ? <span className="text-muted">—</span> : <Stepper v={ll} max={n - dd - xx} on={(v) => setMark(ref, sku, { l: v })} label="مفقود" />}</td>
+                        <td className={td}><b className="num text-good">{n - dd - xx - ll - pp}</b></td>
+                        <td className={td}><Stepper v={dd} max={n - xx - ll - pp} on={(v) => setMark(ref, sku, { d: v })} label="نضافة" /></td>
+                        <td className={td}><Stepper v={xx} max={n - dd - ll - pp} on={(v) => setMark(ref, sku, { x: v })} label="هالك" /></td>
+                        <td className={td}>{as ? <span className="text-muted">—</span> : <Stepper v={ll} max={n - dd - xx - pp} on={(v) => setMark(ref, sku, { l: v })} label="مفقود" />}</td>
+                        <td className={td} title="قطع العميل أخدها ودفع تمنها: مش راجعة ومش مفقودة"><Stepper v={pp} max={n - dd - xx - ll} on={(v) => setMark(ref, sku, { p: v })} label="تسليم جزئي" /></td>
                         <td className={td}>{as
                           ? <Button size="sm" variant="ghost" onClick={() => setMark(ref, sku, { as: '' })}>رجّعه زي الأصل</Button>
                           : <Button size="sm" variant="ghost" title="العميل بعت صنف أو مقاس تاني غير اللي في الأوردر" onClick={() => setPick(pick?.ref === ref && pick.sku === sku ? null : { ref, sku })}><ArrowLeftRight className="size-4" /> رجع صنف تاني</Button>}</td></tr>;
@@ -400,7 +392,7 @@ function ReturnLines({ d, hdr, setHdr, lines, set, onSheet, pick: sel, inbox, br
         </div>
       </>}
       {!lines.length && <Empty>دوّر بالبوليصة أو ارفع شيت المرتجعات عشان تظهر الأوردرات. كل القطع بتتحسب سليمة، وانت تعلّم اللي غير كده.</Empty>}
-      {lines.length > 0 && !(brief && sel) && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!hdr.counted} onChange={(e) => setHdr({ ...hdr, counted: e.target.checked })} /> راجعت كل البوليصات وعلّمت النضافة والهالك والمفقود</label>}
+      {lines.length > 0 && !(brief && sel) && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!hdr.counted} onChange={(e) => setHdr({ ...hdr, counted: e.target.checked })} /> راجعت كل البوليصات وعلّمت النضافة والهالك والمفقود والتسليم الجزئي</label>}
     </div>
   );
 }
@@ -482,7 +474,9 @@ export function OpForm({ d, type, draft, prefill, inbox, card, onDone, onBack, o
   const [draftId, setDraftId] = useState(draft?.id);
   const from = SOURCE[type]?.(hdr);
   const name = (s: string) => skuLabel(d.skuMap, s);
-  const r = buildOp(type, { ...hdr, hasPhoto: !!photo }, lines, d.snap.balances, date, d.today, name);
+  // a return with an order the customer kept whole can be neither sent nor confirmed (the same check is made when it is saved)
+  const noWhole = (x: ReturnType<typeof buildOp>, h: OpHdr) => { const all = type === 'RTN' ? (h.refs ?? []).filter((ref) => keptWhole((d.orderMap.get(ref) ?? d.archivedOrders.get(ref))?.lines ?? [], h.marks?.[ref], h.extras?.[ref])) : []; return all.length ? { ...x, ok: false, err: [KEPT_WHOLE(all), ...x.err] } : x; };
+  const r = noWhole(buildOp(type, { ...hdr, hasPhoto: !!photo }, lines, d.snap.balances, date, d.today, name), hdr);
   const eff = effects(r.moves, d.snap.balances);
   const total = r.moves.reduce((a, m) => a + m.qty, 0) / (type === 'SWP' ? 2 : 1);
   // a ticket for each order of a customer return that came back with a problem, opened as soon as the return is counted (and
@@ -563,7 +557,7 @@ export function OpForm({ d, type, draft, prefill, inbox, card, onDone, onBack, o
     return { hdr: { ...hdr, refs: keep, marks, extras, tickets: only(hdr.tickets) } as OpHdr, lines: returnLines(orders, marks, extras) };
   };
   const pickRefs = (hdr.refs ?? []).filter((r) => picked.has(r)); const mine = partOf(pickRefs);
-  const rPick = buildOp('RTN', { ...mine.hdr, counted: true, hasPhoto: false }, mine.lines, d.snap.balances, d.today, d.today, name);
+  const rPick = noWhole(buildOp('RTN', { ...mine.hdr, counted: true, hasPhoto: false }, mine.lines, d.snap.balances, d.today, d.today, name), mine.hdr);
   const pickPieces = rPick.moves.reduce((a, m) => a + m.qty, 0);
   const answerPart = async (ok: boolean) => {
     if (!ok && !rnote.trim()) { alert('اكتب سبب الرجوع في خانة الملاحظة عشان المخزن يعرف يعدّل إيه في الأوردرات دي.'); return; }

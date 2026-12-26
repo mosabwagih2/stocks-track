@@ -18,6 +18,11 @@ describe('the ticket of a return order', () => {
     expect(t.text).toContain('ملاحظة: الكرتونة مفتوحة');
     expect(t.text).toContain('المرتجع: https://x/operations?op=RTN&draft=D1');
   });
+  it('a partial delivery alone is no problem; with one, the ticket says those pieces are with the customer', () => {
+    expect(returnTicket(o, { 'SH2-RED-3XL': { p: 1 } }, [], name, { by: 'Abdallah' }).problem).toBe(false);
+    const t = returnTicket(o, { 'SH2-RED-3XL': { p: 1 }, 'SH2-GRY-2XL': { l: 1 } }, [], name, { by: 'Abdallah' });
+    expect(t.title).toBe('مرتجع dq7160: مفقود 1'); expect(t.text).toContain('• تسليم جزئي 1 (مع العميل، مش مفقود): SH2 · RED · 3XL');
+  });
   it('an order that came back sound needs no ticket', () => {
     expect(returnTicket(o, {}, [], name, { by: 'Abdallah' }).problem).toBe(false);
   });

@@ -7,6 +7,7 @@ import { createServerBackend } from './backend';
 import { createFakeServer, type FakeUser } from './fake-server';
 import type { Boot } from './v3';
 import { addDays, cairoToday } from '@/femini/domain/dates';
+import { returnLines } from '@/femini/domain/ops';
 
 const T = cairoToday();
 const ADMIN: FakeUser = { id: 'u1', name: 'Mosab', role: 'admin', perms: [] };
@@ -47,6 +48,35 @@ describe('customer returns need approval', () => {
     expect(doc.hdr).toMatchObject({ sortedBy: PACK.name, approvedBy: ADMIN.name, fromDraft: id });
     expect((s.drafts ?? []).some((x) => x.id === id)).toBe(false);
     expect(s.orders.find((o) => o.ref === 'A1')?.returned?.doc).toBe(res!.doc);
+  });
+
+  it('pieces the customer kept (تسليم جزئي) never move stock: sent, answered in parts, sent back, reopened and confirmed again', async () => {
+    const a = as(boot(), ADMIN); await a.r.snapshot();
+    const ord = (ref: string, lines: string[]) => ({ ref, waybill: `9${ref}`, type: 'new' as const, gov: '', total: 0, lines, unmapped: [] });
+    await a.r.importPickup({ label: 'ب', date: T, channel: 'VENDOOR', source: 'x', orders: [ord('P1', [skus[0], skus[1]]), ord('P2', [skus[0], skus[2]])] });
+    await a.r.shipOrders({ refs: ['P1', 'P2'], employee: ADMIN.name, source: 'scan' });
+    const orders = [{ ref: 'P1', lines: [skus[0], skus[1]] }, { ref: 'P2', lines: [skus[0], skus[2]] }];
+    const marks = { P1: { [skus[0]]: { p: 1 } }, P2: { [skus[0]]: { p: 1 } } };
+    const now = async (r: typeof a.r) => { const s = await r.snapshot(); const q = (k: string, l: 'READY' | 'LOST') => s.balances[k]?.[l] ?? 0; return { s, ready: skus.slice(0, 3).map((k) => q(k, 'READY')), lost: skus.slice(0, 3).reduce((x, k) => x + q(k, 'LOST'), 0) }; };
+
+    const p = as(a.srv.bootNow(), PACK); await p.r.snapshot();
+    const whole = { P1: { [skus[0]]: { p: 1 }, [skus[1]]: { p: 1 } } };
+    await expect(p.r.submitReturn({ date: T, hdr: { refs: ['P1', 'P2'], counted: true, marks: whole }, lines: returnLines(orders, whole) })).rejects.toThrow(/P1.*متسلّم/);   // everything kept: not a return
+    const id = await p.r.submitReturn({ date: T, hdr: { refs: ['P1', 'P2'], counted: true, marks }, lines: returnLines(orders, marks) });
+
+    const m = as(p.srv.bootNow(), ADMIN); await m.r.snapshot();
+    const one = await m.r.reviewReturnPart({ id, refs: ['P1'], ok: true });   // the lines are rebuilt from the marks here
+    let n = await now(m.r); expect(n.ready).toEqual([18, 20, 19]); expect(n.lost).toBe(0);
+    await m.r.reviewReturn({ id, ok: false, note: 'راجع' });
+    const back = n.s.docs.find((x) => x.no === one!.doc)!; expect(back.hdr.marks).toEqual({ P1: { [skus[0]]: { p: 1 } } });
+
+    const { draft } = await m.r.reopenReturn(one!.doc);
+    n = await now(m.r); expect(n.ready).toEqual([18, 19, 19]);
+    const again = (n.s.drafts ?? []).find((x) => x.id === draft)!; expect(again.lines).toEqual([{ sku: skus[1], q: 0, exp: 1, r: 1, d: 0, x: 0 }]);
+    const allKept = { P1: whole.P1 };
+    await expect(m.r.postOp({ type: 'RTN', date: T, hdr: { refs: ['P1'], counted: true, marks: allKept }, lines: returnLines([orders[0]], allKept) })).rejects.toThrow(/متسلّم/);
+    await m.r.postOp({ type: 'RTN', date: T, hdr: { ...(again.hdr as object), counted: true }, lines: again.lines as never });
+    n = await now(m.r); expect(n.ready).toEqual([18, 20, 19]); expect(n.lost).toBe(0);
   });
 
   it('the approver answers some orders: approved ones move stock, sent-back ones become their own return, the rest keep waiting', async () => {

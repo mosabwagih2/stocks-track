@@ -1,21 +1,23 @@
-import type { ReturnExtra, ReturnMark } from '@/femini/domain/ops';
+import { markOf, type ReturnExtra, type ReturnMark } from '@/femini/domain/ops';
 
 interface TicketOrder { ref: string; waybill?: string; gov?: string; lines: string[]; shippedBy?: string | null; shippedAt?: string | null }
 
 /**
  * The ticket of one order of a customer return that came back with a problem: what each problem piece is (the variant, and
  * what it came back as), the order's waybill / place / pieces / shipping, who counted it and when, and where the return is.
- * `problem: false` when every piece came back sound (no ticket then). Pure.
+ * `problem: false` when every piece came back sound (no ticket then). Pieces the customer kept (a partial delivery) are not a
+ * problem: they are only named, so nobody looks for them. Pure.
  */
 export function returnTicket(o: TicketOrder, m: Record<string, ReturnMark> = {}, ex: ReturnExtra[] = [], name: (sku: string) => string, at: { by: string; when?: string; link?: string; note?: string }) {
   const cnt: Record<string, number> = {}; for (const s of o.lines) cnt[s] = (cnt[s] ?? 0) + 1;
-  const rows: string[] = []; const sum = { swap: 0, d: 0, x: 0, l: 0, extra: 0 };
+  const rows: string[] = []; const kept: string[] = []; const sum = { swap: 0, d: 0, x: 0, l: 0, extra: 0 };
   for (const sku of Object.keys(cnt)) {
-    const k = m[sku] ?? {};
-    if (k.as && k.as !== sku) { rows.push(`• رجع مختلف (${cnt[sku]}): ${name(sku)} ← رجع ${name(k.as)}`); sum.swap += cnt[sku]; }
+    const k = markOf(sku, cnt[sku], m[sku]); const came = cnt[sku] - k.p;
+    if (k.p) kept.push(`• تسليم جزئي ${k.p} (مع العميل، مش مفقود): ${name(sku)}`);
+    if (k.as && came) { rows.push(`• رجع مختلف (${came}): ${name(sku)} ← رجع ${name(k.as)}`); sum.swap += came; }
     else if (k.l) { rows.push(`• مفقود ${k.l}: ${name(sku)}`); sum.l += k.l; }
-    if (k.d) { rows.push(`• نضافة ${k.d}: ${name(k.as && k.as !== sku ? k.as : sku)}`); sum.d += k.d; }
-    if (k.x) { rows.push(`• هالك ${k.x}: ${name(k.as && k.as !== sku ? k.as : sku)}`); sum.x += k.x; }
+    if (k.d) { rows.push(`• نضافة ${k.d}: ${name(k.as || sku)}`); sum.d += k.d; }
+    if (k.x) { rows.push(`• هالك ${k.x}: ${name(k.as || sku)}`); sum.x += k.x; }
   }
   for (const e of ex) {
     const of = [e.d && `${e.d} نضافة`, e.x && `${e.x} هالك`].filter(Boolean).join('، ');
@@ -26,7 +28,7 @@ export function returnTicket(o: TicketOrder, m: Record<string, ReturnMark> = {},
   const text = [
     `أوردر ${o.ref} · ${order}`,
     `جرد المرتجع: ${at.by}${at.when ? ` · ${at.when.slice(0, 16).replace('T', ' ')}` : ''}`,
-    'المشاكل:', ...rows,
+    'المشاكل:', ...rows, ...kept,
     at.note?.trim() && `ملاحظة: ${at.note.trim()}`,
     at.link && `المرتجع: ${at.link}`,
   ].filter(Boolean).join('\n');

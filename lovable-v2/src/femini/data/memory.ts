@@ -7,7 +7,7 @@ import { consumption } from '@/femini/domain/supplies';
 import { findByCode, skuLabel } from '@/femini/domain/orders';
 import { itemMapper } from '@/femini/domain/pickup';
 import { LOC_AR, skuPrefix } from '@/femini/domain/constants';
-import { buildOp, returnLines, type OpHdr, type OpLine, type ReturnExtras, type ReturnMarks } from '@/femini/domain/ops';
+import { buildOp, keptWhole, KEPT_WHOLE, returnLines, type OpHdr, type OpLine, type ReturnExtras, type ReturnMarks } from '@/femini/domain/ops';
 import { buildHoldOut, buildHoldSettle, HOLD_REASON_AR, outstanding, type Hold } from '@/femini/domain/holds';
 import { rowKey, supplyOnly, type Settlement } from '@/femini/domain/settle';
 import { MK_NAME, recipeId, stockFrom, sumPieces, type Channel, type MkPost, type PieceQty, type Recipe } from '@/femini/domain/market';
@@ -162,6 +162,13 @@ export function createMemoryRepo(backend?: Backend): Repo {
     const t: Record<string, number> = {};
     for (const l of lines) { if (!Number.isInteger(l.qty) || l.qty < 0) fail(`الكمية لازم تكون عدد قطع صحيح موجب (${l.sku}: ${l.qty})`); if (l.qty) t[l.sku] = (t[l.sku] ?? 0) + l.qty; }
     return Object.entries(t).map(([sku, qty]) => ({ sku, qty }));
+  };
+  /** an order whose every piece stayed with the customer is a delivered order: it cannot be in a return */
+  const notKeptWhole = (h: { refs?: string[]; marks?: ReturnMarks; extras?: ReturnExtras }) => {
+    if (!Object.values(h.marks ?? {}).some((m) => Object.values(m ?? {}).some((x) => (x.p ?? 0) > 0))) return;
+    const known = new Map([...(S.archivedPickups ?? []).flatMap((a) => a.orders), ...S.orders].map((o) => [o.ref, o]));
+    const all = (h.refs ?? []).filter((r) => { const o = known.get(r); return !!o && keptWhole(o.lines, h.marks?.[r], h.extras?.[r]); });
+    if (all.length) fail(KEPT_WHOLE(all));
   };
   const agg = (lines: string[]) => { const a: Record<string, number> = {}; for (const s of lines) a[s] = (a[s] ?? 0) + 1; return a; };
   const shownOf = (m: string): string => (S.cat.ren && Object.hasOwn(S.cat.ren, m) ? S.cat.ren[m] : m);
@@ -451,6 +458,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
           }
           if (o.status !== 'shipped') fail(`الأوردر ${ref} مش متشحن`); if (o.returned) fail(`الأوردر ${ref} اتسجل له مرتجع قبل كده (${o.returned.doc})`);
         }
+        notKeptWhole(h);
       }
       const r = buildOp(type, h, lines, bal(), date, today, (s) => skuLabel(skuMap, s));
       if (!r.ok) fail(r.err[0] ?? r.checks.find((c) => !c.ok)?.t ?? 'العملية ناقصة');
@@ -574,6 +582,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
         if (!o) { if (!(S.archivedPickups ?? []).some((a) => a.orders.some((x) => x.ref === ref))) fail(`الأوردر ${ref} مش موجود`); continue; }
         if (o.status !== 'shipped') fail(`الأوردر ${ref} مش متشحن`); if (o.returned) fail(`الأوردر ${ref} اتسجل له مرتجع قبل كده (${o.returned.doc})`);
       }
+      notKeptWhole(hdr);
       const r = buildOp('RTN', { ...hdr, hasPhoto: false }, lines, bal(), date, cairoToday(), (s) => skuLabel(skuMap, s));
       if (!r.ok) fail(r.err[0] ?? r.checks.find((c) => !c.ok)?.t ?? 'المرتجع ناقص');
       S.drafts = S.drafts ?? []; const key = id ?? `D${Date.now().toString(36)}`;

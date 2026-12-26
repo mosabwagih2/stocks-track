@@ -133,15 +133,38 @@ export function effects(moves: OpMove[], b: Balances): { sku: string; ch: { loc:
 /** expected return lines for shipped orders: pieces per SKU */
 /**
  * RTN marks: per order, per variant, how many of its pieces came back for cleaning (d), scrap (x) or are missing (l).
+ * `p`: a partial delivery (تسليم جزئي): the customer kept these pieces and paid for them. They never came back and are not
+ * missing either, so they are left out of the return altogether: no stock move, still with the customer.
  * Everything not marked came back sound, so the default is "all sound" and the parts always add up to the pieces.
  * `as`: the line came back as ANOTHER variant (an exchange: the customer asked for a different size and sent that back);
  * its pieces are then counted as that variant, and none of it is missing.
  */
-export interface ReturnMark { d?: number; x?: number; l?: number; as?: string }
+export interface ReturnMark { d?: number; x?: number; l?: number; p?: number; as?: string }
 export type ReturnMarks = Record<string, Record<string, ReturnMark>>;
 /** pieces that came back with an order and were never in it (the customer sent other pieces), per order: how many, and of them for cleaning / scrap */
 export interface ReturnExtra { sku: string; n: number; d?: number; x?: number }
 export type ReturnExtras = Record<string, ReturnExtra[]>;
+const whole = (v: number | undefined) => Math.max(0, Math.floor(v ?? 0));
+/**
+ * One line's marks as they count, for its `n` pieces: never more marked than the order has (cleaning first, then scrap, then
+ * missing, then kept by the customer), and nothing is missing when the line came back as another variant. Pure.
+ */
+export function markOf(sku: string, n: number, m: ReturnMark = {}): { d: number; x: number; l: number; p: number; as: string } {
+  const as = m.as && m.as !== sku ? m.as : '';
+  const d = Math.min(n, whole(m.d)); const x = Math.min(n - d, whole(m.x)); const l = as ? 0 : Math.min(n - d - x, whole(m.l));
+  return { d, x, l, p: Math.min(n - d - x - l, whole(m.p)), as };
+}
+const countOf = (lines: string[]) => { const cnt: Record<string, number> = {}; for (const s of lines) cnt[s] = (cnt[s] ?? 0) + 1; return cnt; };
+/** what one order of a return came back with: the pieces to clean, scrap, missing or kept by the customer, the exchanged lines and the extra pieces */
+export function orderMarks(lines: string[], m: Record<string, ReturnMark> = {}, ex: ReturnExtra[] = []) {
+  const cnt = countOf(lines); const t = { cnt, md: 0, mx: 0, ml: 0, mp: 0, swaps: 0, nEx: 0 };
+  for (const [sku, n] of Object.entries(cnt)) { const k = markOf(sku, n, m[sku]); t.md += k.d; t.mx += k.x; t.ml += k.l; t.mp += k.p; if (k.as) t.swaps++; }
+  for (const e of ex) { t.md += e.d ?? 0; t.mx += e.x ?? 0; t.nEx += e.n; }
+  return { ...t, plain: t.md + t.mx + t.ml + t.mp + t.swaps + t.nEx === 0 };
+}
+/** the customer kept every piece of this order and sent nothing: that is a delivered order, not a return */
+export const keptWhole = (lines: string[], m?: Record<string, ReturnMark>, ex: ReturnExtra[] = []) => { const t = orderMarks(lines, m, ex); return lines.length > 0 && t.mp === lines.length && !t.nEx; };
+export const KEPT_WHOLE = (refs: string[]) => `العميل أخد كل قطع ${refs.join('، ')}: ده أوردر متسلّم مش مرتجع. شيله من المرتجع أو صحّح «تسليم جزئي».`;
 /**
  * The return lines (per variant, all orders added up) from the orders, their marks and their extra pieces.
  * Sound = pieces − the marked. A line that came back as another variant (`as`) and the extra pieces are counted as expected,
@@ -155,12 +178,9 @@ export function returnLines(orders: { ref: string; lines: string[] }[], marks: R
     by.set(sku, e);
   };
   for (const o of orders) {
-    const cnt: Record<string, number> = {}; for (const s of o.lines) cnt[s] = (cnt[s] ?? 0) + 1;
-    for (const [sku, n] of Object.entries(cnt)) {
-      const m = marks[o.ref]?.[sku] ?? {}; const as = m.as && m.as !== sku ? m.as : '';
-      // never more marked than the order has: cleaning first, then scrap, then missing (nothing is missing when it came back as another variant)
-      const d = Math.min(n, Math.max(0, Math.floor(m.d ?? 0))); const x = Math.min(n - d, Math.max(0, Math.floor(m.x ?? 0))); const l = as ? 0 : Math.min(n - d - x, Math.max(0, Math.floor(m.l ?? 0)));
-      put(as || sku, n, d, x, l);
+    for (const [sku, n] of Object.entries(countOf(o.lines))) {
+      const { d, x, l, p, as } = markOf(sku, n, marks[o.ref]?.[sku]);
+      if (n > p) put(as || sku, n - p, d, x, l);   // what the customer kept was never expected back
     }
     for (const e of extras[o.ref] ?? []) {
       const n = Math.max(0, Math.floor(e.n || 0)); if (!n || !e.sku) continue;
