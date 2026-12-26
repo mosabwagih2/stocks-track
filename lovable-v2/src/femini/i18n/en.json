@@ -4635,5 +4635,7 @@
 "{0}: الكود {1} لسه ما اتحددش جواه إيه. أكّده من صفحة أمازون ونون الأول": "{0}: what is in code {1} is not set yet. Confirm it on the Amazon & Noon page first",
 "{0}: اتلغى وما خرجش": "{0}: cancelled, never shipped",
 "اتقفلوا لوحدهم لأنهم اترفعوا بإيد ({0})": "Closed by themselves: uploaded by hand ({0})",
-"اترفع بإيد": "Uploaded by hand"
+"اترفع بإيد": "Uploaded by hand",
+"الغي جرد الصنف ده": "Remove this item from the count",
+"الغي جرد {0} {1}": "Remove {0} {1} from the count"
 }
