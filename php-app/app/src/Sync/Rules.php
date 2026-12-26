@@ -138,6 +138,9 @@ final class Rules
             $this->checkShopDelivery($doc, $existing);   // somebody else confirms a shop supply, once
         }
         $status = (string)($doc['status'] ?? '');
+        if (in_array($type, ['RTN', 'MKR'], true) && !empty($doc['hdr']['mk']) && !$this->trustActors) {
+            $this->checkMarketReturn($doc, $existing);
+        }
         if ($type === 'MKR') {
             // an Amazon / noon return is counted by the warehouse and stored only when the approver confirms it
             $perm = 'retok';
@@ -652,6 +655,51 @@ final class Rules
         }
     }
 
+    /**
+     * A return of Amazon / noon orders being sent for approval, or confirmed at once: no line of it is back already or waits in
+     * another return, and one recorded before the sales sheet says so («early») has the picture of its order. The admin alone
+     * may leave the picture out. Mirrored in fake-server.ts.
+     */
+    private function checkMarketReturn(array $doc, ?array $existing): void
+    {
+        $sent = ($doc['status'] ?? '') === 'draft' && ($doc['hdr']['review']['state'] ?? '') === 'pending';
+        $direct = ($doc['type'] ?? '') === 'MKR' && $existing === null && empty($doc['hdr']['fromDraft']);   // one that was sent was checked then
+        if (!$sent && !$direct) {
+            return;
+        }
+        $mk = (array)$doc['hdr']['mk'];
+        $refs = array_map('strval', (array)($doc['hdr']['refs'] ?? []));
+        $asked = is_array($existing['hdr']['review'] ?? null) ? (array)($existing['hdr']['mk'] ?? []) : [];   // already sent by the admin without one
+        foreach ($refs as $ref) {
+            $order = (string)($mk[$ref]['order'] ?? '');
+            if (empty($mk[$ref]['early']) || Permissions::isAdmin($this->user) || (isset($asked[$ref]) && empty($asked[$ref]['photo']) && empty($mk[$ref]['photo']))) {
+                continue;
+            }
+            $owner = mb_substr((string)preg_replace('/[^\w.-]/', '-', $order), 0, 64);
+            if (!Database::value("SELECT 1 FROM files WHERE id = ? AND kind = 'ret_photo' AND owner_id = ?", [(int)($mk[$ref]['photo'] ?? 0), $owner])) {
+                throw new HttpError(422, 'photo_needed', "الأوردر $order لسه مش مرتجع في الشيت: لازم ترفع صورته الأول.");
+            }
+        }
+        if (!$sent) {
+            return;   // the line itself says whether it came back before (coll «mkpost»)
+        }
+        foreach ($refs as $ref) {
+            $post = json_decode((string)Database::value("SELECT payload FROM coll_rows WHERE coll = 'mkpost' AND k = ? AND gone = 0", [$ref]), true);
+            if (is_array($post['ret'] ?? null)) {
+                $order = (string)($mk[$ref]['order'] ?? '');
+                $was = (string)($post['ret']['doc'] ?? '');
+                throw new HttpError(409, 'returned_before', "الأوردر $order اتسجل له مرتجع قبل كده ($was).");
+            }
+        }
+        foreach (Database::all("SELECT payload FROM docs WHERE type = 'RTN' AND status = 'draft' AND gone = 0 AND id <> ?", [(string)$doc['id']]) as $r) {
+            $d = json_decode((string)$r['payload'], true);
+            if (($d['hdr']['review']['state'] ?? '') === 'pending' && ($both = array_values(array_intersect($refs, array_map('strval', (array)($d['hdr']['refs'] ?? [])))))) {
+                $order = (string)($mk[$both[0]]['order'] ?? '');
+                throw new HttpError(409, 'return_waiting', "الأوردر $order في مرتجع تاني مستني موافقة.");
+            }
+        }
+    }
+
     public function checkOrder(): void
     {
         if (!Permissions::canAny($this->user, ['scan', 'cancel', 'returns', 'pickup', 'receive'])) {
@@ -739,6 +787,15 @@ final class Rules
                 // an order made by demand (`dm`) is never made again by the old levels: a page left open from before the update tries
                 if (is_array($old) && !empty($old['dm']) && empty($row['dm'])) {
                     throw new HttpError(409, 'old_page', 'أوردر التصنيع ده محسوب بمعدل الطلب. الصفحة عندك قديمة: حدّثها وجرّب تاني.');
+                }
+                break;
+            case 'mkpost':
+                // an Amazon / noon line comes back once, whoever says it first: the warehouse by hand, or after the sheet
+                $was = is_array($old['ret'] ?? null) ? $old['ret'] : null;
+                if ($was !== null && ($was['how'] ?? '') === 'received' && is_array($row['ret'] ?? null) && ($row['ret']['doc'] ?? null) !== ($was['doc'] ?? null)) {
+                    $order = (string)($row['order'] ?? '');
+                    $doc = (string)($was['doc'] ?? '');
+                    throw new HttpError(409, 'returned_before', "الأوردر $order اتسجل له مرتجع قبل كده ($doc).");
                 }
                 break;
             case 'fdel':

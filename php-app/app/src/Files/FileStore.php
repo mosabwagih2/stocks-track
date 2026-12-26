@@ -30,6 +30,8 @@ final class FileStore
         'pickup' => ['pickup'], 'scan' => ['scan'], 'cancel' => ['cancel'], 'model_img' => ['catalog'],
         'doc_photo' => ['ship', 'receive', 'internal', 'returns', 'count'],
         'doc_file' => ['pickup', 'ship', 'receive', 'internal', 'returns', 'count'],   // sheets kept as originals (returns, stocktake, old pickups)   // the signed paper / photo of a document
+        // the picture of an Amazon / noon order that came back before the sales sheet said so (Rules::checkMarketReturn)
+        'ret_photo' => ['returns', 'retok'],
         // photos / PDFs on an order ticket: anyone who works on the stock, or follows tickets
         'ticket' => ['scan', 'returns', 'receive', 'internal', 'ship', 'count', 'pickup', 'cancel', 'tickets'],
     ];

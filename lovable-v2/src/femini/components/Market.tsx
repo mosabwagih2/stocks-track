@@ -1,18 +1,19 @@
 import { approvesReturns, seesMoney } from '@/femini/access';
 import { useMemo, useState, type ReactNode } from 'react';
-import { Check, Minus, PackageCheck, Plus, RefreshCw, Search, ShieldCheck, Undo2, X } from 'lucide-react';
+import { Check, ChevronDown, Minus, PackageCheck, Plus, RefreshCw, Search, ShieldCheck, Undo2, X } from 'lucide-react';
 import type { Derived } from '@/femini/hooks/data';
 import { mkTaken, useAct } from '@/femini/hooks/data';
 import { RateCell, RATE_HOW, READY_HOW, COVER_HOW, coverTip } from './RateTip';
 import { canPostMarket, MARKET_DAYS, MarketNotSet, useMarketData, useMarketView } from '@/femini/hooks/market';
 import { repo } from '@/femini/data';
 import { useNavigate } from '@/femini/router';
-import { channelCounts, marketDrafts, MK_NAME, orderKey, MK_STATE_AR, RETURN_KIND_AR, piecesOf, propose, recipeId, stockFrom, titleIssues, titlePieces, type Channel, type MkLine, type ExpectedReturn, type MkPost, type Recipe, type RecipeLine, type Unconfirmed } from '@/femini/domain/market';
+import { channelCounts, didItComeBack, notInSheetYet, marketDrafts, MK_NAME, orderKey, MK_STATE_AR, RETURN_KIND_AR, piecesOf, propose, recipeId, stockFrom, titleIssues, titlePieces, type BackAnswer, type BackState, type Channel, type MkLine, type ExpectedReturn, type MkPost, type Recipe, type RecipeLine, type Unconfirmed } from '@/femini/domain/market';
 import { skuCode, skuLabel } from '@/femini/domain/orders';
-import { addDays, dayDiff, dmy, timeCairo } from '@/femini/domain/dates';
+import { addDays, cairoDay, dayDiff, dmy, timeCairo } from '@/femini/domain/dates';
 import { MarketOrdersCard } from './MarketOrders';
 import { MarketShort } from './MarketShort';
 import { fmt } from '@/femini/cn';
+import { LOC_AR } from '@/femini/domain/constants';
 import { AnswerBar, RequestNotes } from './AnswerBar';
 import { Alert, Button, Card, Empty, Field, Pill, Sheet, TableWrap, Tip, th, td } from './ui';
 import { Thumb } from './Thumb';
@@ -256,7 +257,14 @@ function ReturnsCard({ d, returns }: { d: Derived; returns: ExpectedReturn[] }) 
   const stand = (r: ExpectedReturn) => inDraft.get(r.id) ?? (older(r) ? { id: '', state: older(r)!.state, by: older(r)!.by, why: [...older(r)!.notes].reverse().find((n) => n.kind === 'reject')?.text ?? '' } : null);
   const waits = (r: ExpectedReturn) => stand(r)?.state === 'pending';
   const free = (r: ExpectedReturn) => { const w = stand(r); return !w || (!w.id && w.state !== 'pending'); };   // can go in a new return
-  const key = orderKey(q);
+  const key = orderKey(q); const mk = useMarketData();
+  // two different things: asking whether an order came back (the search, records nothing), and recording that it did (its own box below)
+  const ask = (x: string) => didItComeBack(x, d.snap.mkposts ?? [], mk.data?.lines ?? [], returns, inDraft);
+  const answer = key.length > 3 ? ask(q) : null;
+  const [num, setNum] = useState(''); const [said, setSaid] = useState<{ a: BackAnswer | null; q: string } | null>(null);
+  const recordNow = (a: BackAnswer) => nav(`/operations?op=RTN&mk=${encodeURIComponent(((x) => (x.length ? x : a.open))(a.open.filter((id) => returns.some((r) => r.id === id))).join(','))}`);
+  const recordTyped = () => { const a = ask(num); if (a?.open.length) recordNow(a); else setSaid({ a, q: num.trim() }); };
+  const early = useMemo(() => (mk.data ? notInSheetYet(d.snap.mkposts ?? [], mk.data.lines, mk.data.refunds) : []), [d.snap.mkposts, mk.data]);
   const list = returns.filter((r) => (ch === 'ALL' || r.ch === ch) && (!key || orderKey(r.order).includes(key)))
     .sort((a, b) => Number(waits(b)) - Number(waits(a)));   // the counted ones first, then the newest day first (expectedReturns)
   const pending = returns.filter(waits).length; const chosen = returns.filter((r) => on.has(r.id) && free(r));
@@ -268,10 +276,11 @@ function ReturnsCard({ d, returns }: { d: Derived; returns: ExpectedReturn[] }) 
     <div className="mb-3 flex flex-wrap items-center gap-2">
       <label className="flex min-w-52 flex-1 items-center gap-2 rounded-xl border border-line px-3 py-2">
         <Search className="size-4 text-muted" />
-        <input type="search" dir="ltr" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث برقم الأوردر" aria-label="ابحث برقم الأوردر" className="w-full border-0 bg-transparent p-0 text-start outline-none focus:ring-0" />
+        <input type="search" dir="ltr" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث برقم الأوردر: رجع ولا لأ؟" aria-label="ابحث برقم الأوردر" className="w-full border-0 bg-transparent p-0 text-start outline-none focus:ring-0" />
       </label>
       {chosen.length > 0 && <><Button variant="primary" onClick={() => record(chosen)}><PackageCheck className="size-4" />سجّل المختارين في مرتجع واحد ({fmt(chosen.length)})</Button><Button variant="ghost" onClick={() => setOn(new Set())}>شيل الاختيار ({fmt(chosen.length)})</Button></>}
     </div>
+    {answer && <BackAnswerBox a={answer} onRecord={answer.open.length ? () => recordNow(answer) : undefined} />}
     {list.length ? <TableWrap maxHeight="24rem"><table className="text-sm"><thead><tr>{['', 'القناة', 'الأوردر', 'الكود', 'النوع', 'راجع', 'الحالة', ' '].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead><tbody>
       {list.map((r) => { const w = stand(r); const mine = waits(r) && !approver; return <tr key={r.id} className={mine ? '' : 'cursor-pointer hover:bg-lav'} onClick={() => go(r)}>
         <td className={td} onClick={(e) => e.stopPropagation()}>{free(r) && <input type="checkbox" className="size-4" aria-label={`اختار ${r.order}`} checked={on.has(r.id)} onChange={() => toggle(r)} />}</td>
@@ -285,10 +294,43 @@ function ReturnsCard({ d, returns }: { d: Derived; returns: ExpectedReturn[] }) 
           {mine ? <span className="whitespace-nowrap text-xs text-muted">مستني الموافقة</span> : <Button size="sm" variant="primary" onClick={(e) => { e.stopPropagation(); go(r); }}>{waits(r) ? <><ShieldCheck className="size-4" />راجع ووافق</> : <><PackageCheck className="size-4" />{w?.id ? 'كمّل المرتجع' : 'وصل'}</>}</Button>}
           {!w?.id && (approver || !mine) && <Button size="sm" variant="ghost" title="مش هيرجع" onClick={(e) => { e.stopPropagation(); setClose(r); }}><X className="size-4" /></Button>}</div></td>
       </tr>; })}
-    </tbody></table></TableWrap> : <Empty>{key ? 'مفيش مرتجع مستني بالرقم ده.' : 'مفيش مرتجعات مستنية.'}</Empty>}
+    </tbody></table></TableWrap> : !answer && <Empty>{key ? 'مفيش أوردر بالرقم ده. اكتب الرقم كامل.' : 'مفيش مرتجعات مستنية.'}</Empty>}
+    <form className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-2 rounded-xl bg-lav p-3" onSubmit={(e) => { e.preventDefault(); if (num.trim()) recordTyped(); }}>
+      <p className="text-sm"><b>تسجيل مرتجع وصل:</b> اكتب رقم الأوردر حتى لو الشيت لسه ما سجّلوش. لما الشيت يتحدّث مش هيتسجل تاني.</p>
+      <div className="flex flex-wrap gap-2">
+        <input dir="ltr" value={num} onChange={(e) => { setNum(e.target.value); setSaid(null); }} placeholder="402-1234567-1234567" aria-label="رقم الأوردر اللي وصل" className="min-w-48 flex-1 bg-surface text-start font-mono" />
+        <Button variant="primary" type="submit" disabled={!num.trim()}><PackageCheck className="size-4" />سجّله مرتجع</Button>
+      </div>
+      {said && (said.a ? <BackAnswerBox a={said.a} /> : <p role="alert" className="text-sm text-crit">مش لاقي أوردر بالرقم <bdi dir="ltr" className="font-mono">{said.q}</bdi>. اكتب الرقم كامل، ولو لسه خارج استنى الشيت يسجل خروجه.</p>)}
+    </form>
+    {early.length > 0 && <details className="group mt-3 rounded-xl border border-line">
+      <summary className="flex cursor-pointer items-center gap-2 p-3 text-sm font-semibold marker:content-none"><ChevronDown className="size-4 text-muted transition group-open:rotate-180" />اتسجلوا بإيدكم والشيت لسه ما أكّدهمش ({fmt(early.length)})</summary>
+      <ul className="grid divide-y divide-line border-t border-line px-3">{early.map(({ post: p, status }) => { const days = Math.max(0, dayDiff(p.ret!.at.slice(0, 10), d.today)); return (
+        <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">{chPill(p.ch)}<bdi dir="ltr" className="font-mono text-xs">{p.order}</bdi><span className="text-muted">{p.ret!.doc} · <bdi>{p.ret!.by}</bdi></span><span className="text-xs text-muted">الشيت: {status ? <bdi dir="ltr">{status}</bdi> : 'مش فيه'}</span><span className="ms-auto">{days >= 7 ? <Pill tone="warn">من {days} يوم</Pill> : <span className="text-xs text-muted">{days ? `من ${days} يوم` : 'النهارده'}</span>}</span></li>); })}</ul>
+    </details>}
     {review && <ReviewReturnSheet d={d} r={review} onClose={() => setReview(null)} />}
     {close && <CloseReturnSheet r={close} onClose={() => setClose(null)} />}
   </Card>;
+}
+
+/** «did it come back?» answered in a line, with who recorded it, when and what came back; recording it is another button, never the answer itself */
+const backSays = (s: BackState): [string, 'good' | 'warn' | 'crit' | 'info' | 'neutral'] => ({
+  back: ['رجع واتسجل', 'good'], part: ['جزء منه رجع واتسجل', 'warn'], closed: ['اتقفل: مش هيرجع', 'neutral'], pending: ['وصل ومستني موافقة المدير', 'warn'], draft: ['مرتجعه بيتسجل ولسه ما خلصش', 'warn'],
+  expected: ['الشيت بيقول راجع، ولسه ما اتسجلش وصوله', 'info'], out: ['لسه ما رجعش', 'neutral'], blocked: ['لسه ما اتخصمش من المخزن (الرصيد لا يسمح)', 'crit'], left: ['خرج ولسه ما اتخصمش من المخزن', 'warn'], unsent: ['لسه ما خرجش من المخزن', 'neutral'], cancelled: ['اتلغى وما خرجش', 'neutral'],
+} as Record<BackState, [string, 'good' | 'warn' | 'crit' | 'info' | 'neutral']>)[s];
+function BackAnswerBox({ a, onRecord }: { a: BackAnswer; onRecord?: () => void }) {
+  const [text, tone] = backSays(a.state); const rets = [...new Map(a.posts.filter((p) => p.ret).map((p) => [`${p.ret!.doc}|${p.ret!.at}`, p.ret!])).values()];
+  const went = new Map<string, number>(); for (const p of a.posts) for (const x of p.ret?.pieces ?? []) went.set(x.to, (went.get(x.to) ?? 0) + x.qty);
+  const day = a.posts.map((p) => p.date).sort()[0];
+  return <div role="status" className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-surface p-3 text-sm">
+    <div className="grid min-w-52 flex-1 gap-1">
+      <p className="flex flex-wrap items-center gap-2">{chPill(a.ch)}<bdi dir="ltr" className="font-mono">{a.order}</bdi><Pill tone={tone}>{text}</Pill></p>
+      {rets.map((r) => <p key={`${r.doc}|${r.at}`} className="text-muted">{r.doc && <><bdi dir="ltr" className="font-mono">{r.doc}</bdi> · </>}{dmy(cairoDay(r.at))} · <bdi>{r.by}</bdi>{r.note && <> · <bdi>{r.note}</bdi></>}</p>)}
+      {went.size > 0 && <p className="flex flex-wrap gap-x-3 text-muted">{[...went].map(([to, n]) => <span key={to}>{LOC_AR[to] ?? to}: <b className="num text-ink">{fmt(n)}</b></span>)}</p>}
+      <p className="flex flex-wrap gap-x-3 text-xs text-muted">{day && <span>يوم الطلب {dmy(day)}</span>}<span>الشيت: {a.sheet.length ? <bdi dir="ltr">{a.sheet.join(', ')}</bdi> : 'مش فيه'}</span></p>
+    </div>
+    {onRecord && <Button onClick={onRecord}><PackageCheck className="size-4" />{a.state === 'part' ? 'سجّل الباقي مرتجع' : 'وصل؟ سجّله مرتجع'}</Button>}
+  </div>;
 }
 
 const RET_TO: [string, string][] = [['READY', 'جاهز'], ['DIRTY', 'محتاج نضافة'], ['SCRAP', 'هالك']];

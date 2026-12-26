@@ -64,6 +64,7 @@ final class Restore
             // it. Files uploaded after the backup (while testing) go. Without a backup time, nothing is kept beyond the backup.
             $cut = isset($b->at) && is_numeric($b->at) ? gmdate('Y-m-d H:i:s', intdiv((int)$b->at, 1000)) : null;
             $older = $cut === null ? [] : Database::all('SELECT * FROM files WHERE uploaded_at <= ? ORDER BY id', [$cut]);
+            $named = Database::all("SELECT id, kind, owner_type, owner_id, sha256 FROM files WHERE kind IN ('ticket', 'ret_photo')");   // tickets and returns name these by number
             foreach (['moves', 'docs', 'pickups', 'orders', 'coll_rows', 'meta', 'files'] as $t) {
                 Database::run("DELETE FROM `$t`");   // DELETE, not TRUNCATE: TRUNCATE would end the transaction
             }
@@ -104,6 +105,11 @@ final class Restore
                 }
                 $cols = array_keys($r);
                 Database::run('INSERT INTO files (`' . implode('`,`', $cols) . '`) VALUES (' . implode(',', array_fill(0, count($cols), '?')) . ')', array_values($r));
+            }
+            foreach ($named as $r) {   // the ones the backup carried came in with new numbers: back to the number they are named by
+                if (Database::value('SELECT 1 FROM files WHERE id = ?', [$r['id']]) === null) {
+                    Database::run('UPDATE files SET id = ? WHERE kind = ? AND owner_type = ? AND owner_id = ? AND sha256 = ? ORDER BY id LIMIT 1', [$r['id'], $r['kind'], $r['owner_type'], $r['owner_id'], $r['sha256']]);
+                }
             }
 
             // a new epoch: every page opened before now must reload before it can save again

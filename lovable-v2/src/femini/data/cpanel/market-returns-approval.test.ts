@@ -8,7 +8,9 @@ import { createServerBackend } from './backend';
 import { createFakeServer, type FakeUser } from './fake-server';
 import type { Boot } from './v3';
 import { addDays, cairoToday } from '@/femini/domain/dates';
-import { expectedReturns } from '@/femini/domain/market';
+import { didItComeBack, earlyReturn, expand, expectedReturns, marketDrafts, marketDayFlow, marketDemand, marketShippers, marketWindow, notInSheetYet, postsByCode, recordedPieces } from '@/femini/domain/market';
+import { plannerHistory } from '@/femini/domain/planner';
+import type { Snapshot } from '@/femini/domain/types';
 import type { OpHdr, OpLine } from '@/femini/domain/ops';
 import type { Repo } from '../repo';
 import { waitingItems } from '@/femini/domain/waiting';
@@ -112,5 +114,84 @@ describe('an Amazon / noon return is a customer return', () => {
     await m.r.reviewMarketReturn({ id: ID, ok: false, note: 'دول سليمين' });
     const w2 = as(m.srv.bootNow(), WORKER); await w2.r.submitReturn({ ...ret(), note: '' });   // now in the one form
     expect((await w2.r.snapshot()).mkposts[0].count).toMatchObject({ state: 'pending', draft: expect.any(String) });
+  });
+
+  // recorded by its number before the sheet says it came back
+  const line = (state: string) => ({ ch: 'AMAZON', order: '402-1', item: '1', sku: 'FC-X-L', qty: 1, state, status: state === 'back' ? 'Shipped - Returned to Seller' : 'Shipped', date: T }) as never;
+  const refund = [{ order: '402-1', sku: 'FC-X-L', qty: 1, type: 'C-Returns', tracking: 'T1', requested: '', reason: '' }];
+  const expected = (s: Snapshot) => expectedReturns([line('back')], refund, new Map(s.mkposts.map((p) => [p.id, p])));
+  const early = (photo?: number, marks: Marks = {}) => { const r = ret(marks); r.hdr.mk = { [ID]: { ...r.hdr.mk![ID], early: true, ...(photo ? { photo } : {}) } }; return r; };
+
+  it('by hand before the sheet: the warehouse needs the picture, the admin does not', async () => {
+    const a = await shipped(); const w = as(a.srv.bootNow(), WORKER);
+    await expect(w.r.submitReturn({ ...early(), note: '' })).rejects.toThrow(/لازم ترفع صورته/);
+    const id = await as(a.srv.bootNow(), WORKER).r.submitReturn({ ...early(7), note: '' }); expect(id).toBeTruthy();
+    const m = as(a.srv.bootNow(), ADMIN); await m.r.postOp({ type: 'RTN', ...early() }); expect((await at(m.r)).q).toEqual([20, 0, 0, 0]);
+  });
+
+  it('a manager who approves returns answers the admin’s own one without a picture, but cannot record one so', async () => {
+    const MANAGER: FakeUser = { id: 'u7', name: 'مدير', role: 'manager', perms: ['returns', 'retok'] };
+    const a = await shipped(); await expect(as(a.srv.bootNow(), MANAGER).r.postOp({ type: 'RTN', ...early() })).rejects.toThrow(/صورته/);
+    const id = await a.r.submitReturn({ ...early(), note: '' }); const m = as(a.srv.bootNow(), MANAGER);
+    await m.r.reviewReturn({ id, ok: true }); expect((await at(m.r)).q).toEqual([20, 0, 0, 0]);
+  });
+
+  it('then the sheet says it came back, as a return and as a refund: nothing is asked for again and nothing moves twice', async () => {
+    const a = await shipped(); const w = as(a.srv.bootNow(), WORKER); const id = await w.r.submitReturn({ ...early(7), note: '' });
+    let s = await w.r.snapshot(); const [wait] = expected(s); expect(wait.count).toMatchObject({ state: 'pending', draft: id });   // the sheet caught up while it waits: the same line, already in a return
+    await expect(as(w.srv.bootNow(), WORKER).r.submitReturn({ ...ret(), note: '' })).rejects.toThrow(/مستني/);
+    const m = as(w.srv.bootNow(), ADMIN); await m.r.reviewReturn({ id, ok: true }); s = await m.r.snapshot();
+    expect(s.mkposts[0].ret).toMatchObject({ how: 'received', doc: 'MKR-0001', early: true }); expect(expected(s)).toEqual([]);
+    // the sales sheet is read again: the line that left is not posted a second time either
+    expect(await m.r.postMarketShip({ ch: 'AMAZON', items: [{ id: ID, order: '402-1', item: '1', code: 'FC-X-L', date: T, qty: 1, pieces: [{ sku, qty: 2 }] }] })).toBeNull();
+    await expect(m.r.postOp({ type: 'RTN', ...ret() })).rejects.toThrow(/قبل كده/);
+    expect((await at(m.r)).q).toEqual([20, 0, 0, 0]); expect(s.docs.filter((x) => x.type === 'MKR')).toHaveLength(1);
+    expect(refsOf(s, 'MKR-0001')).toMatchObject([{ code: '402-1', photos: [7], early: true }]);
+    // until the sheet agrees it is listed, to be looked at
+    expect(notInSheetYet(s.mkposts, [line('out')], []).map((x) => [x.post.order, x.status])).toEqual([['402-1', 'Shipped']]);
+    expect(notInSheetYet(s.mkposts, [line('back')], [])).toEqual([]); expect(notInSheetYet(s.mkposts, [line('done')], refund)).toEqual([]);
+  });
+
+  it('two pages open on the same order: the second one is refused by the server, whatever it still shows', async () => {
+    const a = await shipped(); const boot0 = a.srv.bootNow();
+    const one = createMemoryRepo(createServerBackend(boot0, a.srv.transport)); const two = createMemoryRepo(createServerBackend(boot0, a.srv.transport)); await one.snapshot(); await two.snapshot();
+    await one.submitReturn({ ...early(7), note: '' });
+    await expect(two.submitReturn({ ...early(8), note: '' })).rejects.toThrow(/مستني موافقة|نفس البيانات/);
+    await expect(two.submitReturn({ ...early(8), note: '' })).rejects.toThrow(/مستني/);   // and once it has the news, by itself
+    const b = await shipped(); const boot1 = b.srv.bootNow(); const x = createMemoryRepo(createServerBackend(boot1, b.srv.transport)); const y = createMemoryRepo(createServerBackend(boot1, b.srv.transport)); await x.snapshot(); await y.snapshot();
+    await x.postOp({ type: 'RTN', ...early(7) }); await expect(y.postOp({ type: 'RTN', ...early(8) })).rejects.toThrow(); expect((await at(x)).q).toEqual([20, 0, 0, 0]);
+  });
+
+  it('a number is found with or without its dashes, by the order or by one line of it', async () => {
+    const a = await shipped(); const { mkposts } = await a.r.snapshot();
+    expect(['402-1', '4021', ' 402 1 '].map((c) => postsByCode(mkposts, c).length)).toEqual([1, 1, 1]); expect(postsByCode(mkposts, '999')).toEqual([]); expect(postsByCode(mkposts, '')).toEqual([]);
+    expect(earlyReturn(mkposts[0]).pieces).toEqual([{ sku, qty: 2 }]);
+  });
+
+  it('every number is the same whether the sheet still says it left, or caught up: a return by hand counts once', async () => {
+    const a = await shipped(); await a.r.postOp({ type: 'RTN', ...early(7) }); const s = await a.r.snapshot();
+    const recipes = new Map([['AMAZON|FC-X', { id: 'AMAZON|FC-X', ch: 'AMAZON', family: 'FC-X', versions: [{ from: '', lines: [{ model: sku.split('-')[0], color: sku.split('-')[1], qty: 2 }] }] }]]) as never;
+    const numbers = (state: string) => {
+      const ls = [{ ...(line(state) as object), family: 'FC-X', size: sku.split('-')[2] }] as never[]; const { pieces } = expand(ls, recipes, () => true);
+      return { pieces: pieces.map((p) => [p.sku, p.qty]), more: recordedPieces(s.mkposts, ls), demand: marketDemand(pieces, T, 14), flow: marketDayFlow(ls, recipes, T), who: marketShippers(ls, recipes, T, T, new Map(), 'x'), window: marketWindow(ls, T, T),
+        events: plannerHistory(s, pieces), back: expectedReturns(ls, [], new Map(s.mkposts.map((p) => [p.id, p]))) };
+    };
+    const out = numbers('out'); expect(out.pieces).toEqual([[sku, 2]]); expect(out.more).toEqual([]); expect(out.back).toEqual([]);
+    expect(numbers('back')).toEqual(out); expect(numbers('done')).toEqual(out);
+    // no sheet at all: the line is counted once, from what the stock recorded
+    expect(recordedPieces(s.mkposts, []).map((p) => [p.sku, p.qty])).toEqual([[sku, 2]]);
+  });
+
+  it('asking whether an order came back is answered at every step, and records nothing', async () => {
+    const a = await shipped(); let s = await a.r.snapshot(); const at0 = await at(a.r);
+    const say = (st: string, code = '402-1') => didItComeBack(code, s.mkposts, [line(st)], expectedReturns([line(st)], [], new Map(s.mkposts.map((p) => [p.id, p]))), marketDrafts(s.drafts ?? []));
+    expect(say('out')).toMatchObject({ state: 'out', order: '402-1', sheet: ['Shipped'], open: [ID] }); expect(say('back')).toMatchObject({ state: 'expected', open: [ID] }); expect(say('out', '4021')?.state).toBe('out');
+    expect(say('out', '999')).toBeNull(); expect(say('out', '')).toBeNull();
+    expect(didItComeBack('402-1', [], [line('pending')], [], new Map())).toMatchObject({ state: 'unsent', open: [] }); expect(didItComeBack('402-1', [], [line('cancel')], [], new Map())?.state).toBe('cancelled'); expect(didItComeBack('402-1', [], [line('out')], [], new Map())?.state).toBe('left');
+    expect((await at(a.r)).q).toEqual(at0.q);
+    const w = as(a.srv.bootNow(), WORKER); const id = await w.r.submitReturn({ ...early(7), note: '' }); s = await w.r.snapshot(); expect(say('out')).toMatchObject({ state: 'pending', open: [] });
+    const m = as(w.srv.bootNow(), ADMIN); await m.r.reviewReturn({ id, ok: true }); s = await m.r.snapshot(); expect(say('out')).toMatchObject({ state: 'back', open: [] }); expect(say('back')?.state).toBe('back');
+    // two lines, one of them back
+    const other = { ...s.mkposts[0], id: 'AMAZON|2', item: '2', ret: null }; s = { ...s, mkposts: [...s.mkposts, other] }; expect(say('out')).toMatchObject({ state: 'part', open: ['AMAZON|2'] });
   });
 });

@@ -290,6 +290,42 @@ $mkr = ['id' => 'dMK', 'type' => 'RTN', 'status' => 'draft', 'no' => null, 'date
 $revMk = static fn(): int => (int)Database::value('SELECT rev FROM sync_state');
 [$s, $j] = $admin->call('POST', '/api/sync/push', ['since' => $revMk(), 'coll' => ['docs' => ['up' => [$mkr]]]]);
 ok('an Amazon / noon return waits as a return draft', $s === 200, $j);
+// recorded before the sheet says it came back: the picture of the order is a condition for everybody but the admin, and one order waits once
+$early = static fn(string $id, string $ref, string $by, array $line = []): array => array_merge($mkr, ['id' => $id, 'by' => $by, 'hdr' => ['refs' => [$ref], 'mk' => [$ref => ['ch' => 'NOON', 'order' => 'T9', 'code' => 'X', 'lines' => ['BR2-BLK-L'], 'early' => true] + $line], 'marks' => [], 'review' => ['state' => 'pending', 'by' => $by, 'at' => gmdate('c'), 'notes' => []]]]);
+$sendMk = static fn(Client $c, array $d): array => $c->call('POST', '/api/sync/push', ['since' => $revMk(), 'coll' => ['docs' => ['up' => [$d]]]]);
+[$s, $j] = $sendMk($sup, $early('dE1', 'NOON|T9-1', 'مشرف'));
+ok('an early return without the picture is refused (422 photo_needed)', $s === 422 && $j['error'] === 'photo_needed', $j);
+[$s, $j] = $sendMk($sup, $early('dE1', 'NOON|T9-1', 'مشرف', ['photo' => 999999]));
+ok('so is a picture that is not on the server', $s === 422 && $j['error'] === 'photo_needed', $j);
+$rpFile = sys_get_temp_dir() . '/femini-ret-' . bin2hex(random_bytes(4)) . '.png';
+file_put_contents($rpFile, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='));
+$rpUp = static fn(Client $c): array => $c->call('POST', '/api/files', null, ['file' => new CURLFile($rpFile, 'image/png', 'order.png'), 'kind' => 'ret_photo', 'owner_type' => 'mkret', 'owner_id' => 'T9']);
+[$s, $j] = $rpUp($sup);
+$phMk = (int)($j['file']['id'] ?? 0);
+ok('the warehouse uploads the picture of the order that came back', $s === 201 && $phMk > 0, $j);
+[$s, , $raw] = $admin->call('GET', "/api/files/$phMk");
+ok('and who approves the return opens it', $s === 200 && $raw === file_get_contents($rpFile), $s);
+$other = $early('dE1', 'NOON|T9-1', 'مشرف', ['photo' => $phMk]);
+$other['hdr']['mk']['NOON|T9-1']['order'] = 'T8';
+[$s, $j] = $sendMk($sup, $other);
+ok('or the picture of another order', $s === 422 && $j['error'] === 'photo_needed', $j);
+[$s, $j] = $sendMk($sup, $early('dE1', 'NOON|T9-1', 'مشرف', ['photo' => $phMk]));
+ok('with its picture it is sent for approval', $s === 200, $j);
+[$s, $j] = $sendMk($admin, $early('dE2', 'NOON|T9-1', 'المدير'));
+ok('the same order cannot wait in a second return (409 return_waiting)', $s === 409 && $j['error'] === 'return_waiting', $j);
+[$s, $j] = $sendMk($admin, $early('dE3', 'NOON|T9-2', 'المدير'));
+ok('the admin sends one without a picture', $s === 200, $j);
+$postMk = static fn(?string $doc): array => ['id' => 'NOON|T9-3', 'ch' => 'NOON', 'order' => 'T9', 'item' => 'T9-3', 'code' => 'X', 'date' => date('Y-m-d'), 'qty' => 1, 'pieces' => [], 'doc' => 'MKS-T', 'at' => gmdate('c'), 'ret' => $doc === null ? null : ['how' => 'received', 'doc' => $doc, 'at' => gmdate('c'), 'by' => 'x', 'pieces' => [], 'note' => '']];
+$putMk = static fn(?string $doc): array => $admin->call('POST', '/api/sync/push', ['since' => $revMk(), 'coll' => ['mkpost' => ['up' => [$postMk($doc)]]]]);
+[$s, $j] = $putMk('MKR-T1');
+ok('(setup) a line that came back', $s === 200, $j);
+[$s, $j] = $putMk('MKR-T2');
+ok('a line does not come back twice (409 returned_before)', $s === 409 && $j['error'] === 'returned_before', $j);
+[$s, $j] = $sendMk($admin, $early('dE4', 'NOON|T9-3', 'المدير'));
+ok('nor is it sent for approval again', $s === 409 && $j['error'] === 'returned_before', $j);
+[$s, $j] = $putMk(null);
+[$s2, $j2] = $putMk('MKR-T2');
+ok('opened again to correct it, it may be recorded anew', $s === 200 && $s2 === 200, [$j, $j2]);
 $midMk = (int)Database::value('SELECT COALESCE(MAX(id), 0) FROM moves') + 1;
 $mvMk = static fn(string $to): array => array_merge(mv($midMk, 'MKR', 'BR2-BLK-L', 1, 'EXT_CH', $to), ['doc' => 'MKR-T1']);
 [$s, $j] = $packer->call('POST', '/api/sync/push', ['since' => $revMk(), 'moves' => [$mvMk('LOST')], 'meta' => ['mid' => $midMk + 1]]);
@@ -1229,6 +1265,13 @@ foreach ([$admin, $sup] as $c) {
 $bk = ['app' => 'femini-stock', 'v' => 3, 'at' => 1797282263964, 'source' => 'test', 'rev' => 1,
     'state' => Femini\Sync\Snapshot::build(['id' => $adminId, 'name' => 'المدير', 'perms' => ['*']])['state'], 'photos' => (object)[], 'files' => [],
     'pad' => str_repeat('x', 3 * 1048576)];   // over PHP's default 2 MB upload limit
+// the picture of a return is named by its number: a restore keeps the number
+[$s, $j] = $rpUp($admin);
+$rpId = (int)($j['file']['id'] ?? 0);
+Database::run('UPDATE files SET uploaded_at = UTC_TIMESTAMP() + INTERVAL 1 DAY WHERE id = ?', [$rpId]);
+$bk['at'] = time() * 1000;
+$bk['photos'] = ['rp' => 'data:image/png;base64,' . base64_encode((string)file_get_contents($rpFile))];
+$bk['files'] = [['kind' => 'ret_photo', 'ownerType' => 'mkret', 'ownerId' => 'T9', 'name' => 'order.png', 'data' => 'rp']];
 // deliveries in every state come back as they were (a received one is not a «new» delivery)
 $bk['state']['fdel'][] = ['id' => 'FD-RST-1', 'no' => 901, 'day' => date('Y-m-d'), 'at' => gmdate('c'), 'by' => 'المصنع', 'lines' => [['sku' => 'BR2-BLK-L', 'q' => 2]], 'note' => '', 'status' => 'full', 'notes' => [],
     'recv' => ['at' => gmdate('c'), 'by' => 'مشرف', 'doc' => 'RCV-X', 'lines' => [['sku' => 'BR2-BLK-L', 'q' => 2]]]];
@@ -1254,6 +1297,7 @@ ok('a missing part is said out loud (422)', $s === 422 && ($j['error'] ?? '') ==
 ok('the parts are checked as one backup', $s === 200 && ($j['summary']['moves'] ?? -1) === $movesBefore, $j['summary'] ?? $j);
 [$s, $j] = $admin->call('POST', '/api/admin/restore', null, ['upload' => $tok, 'n' => (string)$nParts, 'name' => 'big.json', 'mode' => 'run', 'confirm' => 'استرجاع']);
 ok('and restored from the same upload', $s === 200 && str_starts_with((string)($j['safety'] ?? ''), 'before-') && (int)Database::value('SELECT COUNT(*) FROM moves') === $movesBefore, $j);
+ok('the picture of a return keeps the number the return names it by', $rpId > 0 && (int)Database::value("SELECT id FROM files WHERE kind = 'ret_photo' AND owner_id = 'T9'") === $rpId, $rpId);
 $fdStatus = static fn(string $k) => json_decode((string)Database::value("SELECT payload FROM coll_rows WHERE coll = 'fdel' AND k = ? AND gone = 0", [$k]), true)['status'] ?? null;
 ok('a received delivery and a draft come back as they were', $fdStatus('FD-RST-1') === 'full' && $fdStatus('FD-RST-2') === 'draft', [$fdStatus('FD-RST-1'), $fdStatus('FD-RST-2')]);
 $facN = static fn(string $c) => (int)Database::value('SELECT COUNT(*) FROM coll_rows WHERE coll = ? AND gone = 0', [$c]);

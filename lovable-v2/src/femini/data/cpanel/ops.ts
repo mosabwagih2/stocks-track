@@ -4,6 +4,7 @@
  * of these, so every caller checks `serverEdition` first. The server checks every permission again.
  */
 import { boot } from '@/femini/data';
+import { shrinkImage } from '@/femini/data/photos';
 
 export class ApiError extends Error {
   constructor(message: string, public status: number, public code: string, public data: Record<string, unknown>) { super(message); }
@@ -21,9 +22,12 @@ export async function opsApi<T = Record<string, unknown>>(method: 'GET' | 'POST'
 }
 
 /** Uploads a photo / PDF for a ticket; returns the file id kept on the server. */
-export async function uploadTicketFile(file: File, draft: string): Promise<number> {
+export const uploadTicketFile = (file: File, draft: string) => uploadFile(file, 'ticket', 'ticket', draft);
+/** the picture of an Amazon / noon order that came back: on the server before the return is sent, so a return never waits without it */
+export const uploadReturnPhoto = async (file: File, order: string) => uploadFile(await shrinkImage(file, 2000), 'ret_photo', 'mkret', order.replace(/[^\w.-]/g, '-').slice(0, 64));
+async function uploadFile(file: File | Blob, kind: string, ownerType: string, ownerId: string): Promise<number> {
   const fd = new FormData();
-  fd.append('file', file, file.name || 'photo.jpg'); fd.append('kind', 'ticket'); fd.append('owner_type', 'ticket'); fd.append('owner_id', draft);
+  fd.append('file', file, (file as File).name || 'photo.jpg'); fd.append('kind', kind); fd.append('owner_type', ownerType); fd.append('owner_id', ownerId);
   const r = await fetch('/api/files', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': boot?.csrf ?? '' }, body: fd });
   const data = await r.json().catch(() => ({}));
   if (!r.ok || data.ok === false) throw new ApiError(String(data.message ?? 'الملف ما اترفعش.'), r.status, String(data.error ?? ''), data);

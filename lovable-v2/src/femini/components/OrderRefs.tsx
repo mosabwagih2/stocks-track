@@ -5,6 +5,7 @@ import { MK_NAME } from '@/femini/domain/market';
 import { refsText, type DocRef } from '@/femini/domain/docRefs';
 import { fmt } from '@/femini/cn';
 import { Button, Chip, Pill } from './ui';
+import { Photo } from './shared';
 
 /** In a list: the first order of an operation (its code and waybill, or its Amazon / noon number) and how many more. */
 export function RefsCell({ refs }: { refs: DocRef[] }) {
@@ -44,6 +45,8 @@ export function OrderRefs({ refs }: { refs: DocRef[] }) {
             {r.waybill && <span className="inline-flex items-center gap-1.5"><span className="text-xs text-muted">بوليصة</span><bdi dir="ltr" className="font-mono select-all">{r.waybill}</bdi></span>}
             {!!r.items?.length && <bdi dir="ltr" className="font-mono text-xs break-all text-muted">{r.items.join('، ')}</bdi>}
             {m && !m.plain && <span className="flex flex-wrap gap-1">{m.swaps > 0 && <Pill tone="info">رجع مختلف {m.swaps}</Pill>}{m.nEx > 0 && <Pill tone="info">قطع زيادة {m.nEx}</Pill>}{m.md > 0 && <Pill tone="warn">نضافة {m.md}</Pill>}{m.mx > 0 && <Pill tone="crit">هالك {m.mx}</Pill>}{m.ml > 0 && <Pill tone="crit">مفقود {m.ml}</Pill>}{m.mp > 0 && <Pill tone="info">تسليم جزئي {m.mp}</Pill>}</span>}
+            {r.early && <Pill tone="info">اتسجل قبل الشيت</Pill>}
+            {r.photos?.map((id) => <Photo key={id} path={`srvfile:${id}`} zoom className="size-12 rounded-lg border border-line object-cover" />)}
             {go && <Button size="sm" variant="ghost" className="ms-auto" onClick={() => nav(go)}>افتح الأوردر</Button>}
           </li>); })}
         {!list.length && <li className="px-3 py-2 text-sm text-muted">مفيش أوردر بالرقم ده في العملية.</li>}

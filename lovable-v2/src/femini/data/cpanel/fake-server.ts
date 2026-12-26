@@ -115,7 +115,7 @@ export function createFakeServer(boot: Boot, user: FakeUser) {
           if (ex && ex.rev > since) { if (ex.payload !== payload || ex.gone) conflicts.push({ coll: name, k: key }); continue; }
           if (ex && ex.payload === payload && !ex.gone) continue;
           const old = ex ? JSON.parse(ex.payload) : null;
-          if (name === 'docs') checkDoc(row, old, { need, can, actorField, openDay, user, shopAnswered: (r) => shopAnswers.set(String(r.no), r), docs: () => [...R.docs.values()].map((e) => ({ ...JSON.parse(e.payload), _gone: e.gone })), hasDelivery: (k) => (body.coll?.fdel?.up ?? []).some((r: Row) => String(r.id) === k) || (R.fdel.has(k) && !R.fdel.get(k)!.gone && JSON.parse(R.fdel.get(k)!.payload).status !== 'draft') });
+          if (name === 'docs') checkDoc(row, old, { need, can, actorField, openDay, user, shopAnswered: (r) => shopAnswers.set(String(r.no), r), docs: () => [...R.docs.values()].map((e) => ({ ...JSON.parse(e.payload), _gone: e.gone })), back: (ref) => { const p = R.mkpost.get(ref); const r = p && !p.gone ? JSON.parse(p.payload).ret : null; return r ? String(r.doc ?? '') : null; }, hasDelivery: (k) => (body.coll?.fdel?.up ?? []).some((r: Row) => String(r.id) === k) || (R.fdel.has(k) && !R.fdel.get(k)!.gone && JSON.parse(R.fdel.get(k)!.payload).status !== 'draft') });
           else if (name === 'orders') { if (!['scan', 'cancel', 'returns', 'pickup', 'receive'].some(can)) throw new HttpError(403, 'forbidden', 'orders'); pushedOrders.push(JSON.parse(payload)); }
           else if (name === 'pickups') need('pickup');
           else checkRows(name, row, old, { need, can, actorField, today, user, fixed: (r) => fixAnswers.set(String(r.recv.doc), r) });
@@ -264,10 +264,21 @@ function checkSwapDoc(doc: Row, existing: Row | null, x: { can: (p: string) => b
   if (all.some((d) => d.type === 'SWP' && d.status !== 'draft' && d.hdr?.fromDraft === id)) throw new HttpError(409, 'swap_done', 'طلب التبديل ده اتوافق عليه قبل كده.');
 }
 
-function checkDoc(doc: Row, existing: Row | null, x: { need: (p: string) => void; can: (p: string) => boolean; actorField: (b: unknown, o: unknown) => void; openDay: (d: string) => void; user: FakeUser; hasDelivery: (k: string) => boolean; shopAnswered: (d: Row) => void; docs: () => Row[] }) {
+/** Rules::checkMarketReturn (the picture is only looked at for being there: files are not kept here) */
+function checkMarketReturn(doc: Row, existing: Row | null, x: { user: FakeUser; docs: () => Row[]; back: (ref: string) => string | null }) {
+  const sent = doc.status === 'draft' && doc.hdr.review?.state === 'pending'; const direct = doc.type === 'MKR' && !existing && !doc.hdr.fromDraft; if (!sent && !direct) return;
+  const mk = doc.hdr.mk as Row; const refs = ((doc.hdr.refs ?? []) as unknown[]).map(String); const asked = (existing?.hdr?.review ? existing.hdr.mk ?? {} : {}) as Row;
+  for (const r of refs) if (mk[r]?.early && x.user.role !== 'admin' && !mk[r].photo && !(asked[r] && !asked[r].photo)) throw new HttpError(422, 'photo_needed', `الأوردر ${mk[r].order} لسه مش مرتجع في الشيت: لازم ترفع صورته الأول.`);
+  if (!sent) return;
+  for (const r of refs) { const was = x.back(r); if (was !== null) throw new HttpError(409, 'returned_before', `الأوردر ${mk[r]?.order} اتسجل له مرتجع قبل كده (${was}).`); }
+  for (const d of x.docs()) if (!d._gone && d.id !== doc.id && d.type === 'RTN' && d.status === 'draft' && d.hdr?.review?.state === 'pending') { const both = refs.find((r) => ((d.hdr.refs ?? []) as unknown[]).map(String).includes(r)); if (both) throw new HttpError(409, 'return_waiting', `الأوردر ${mk[both]?.order} في مرتجع تاني مستني موافقة.`); }
+}
+
+function checkDoc(doc: Row, existing: Row | null, x: { need: (p: string) => void; can: (p: string) => boolean; actorField: (b: unknown, o: unknown) => void; openDay: (d: string) => void; user: FakeUser; hasDelivery: (k: string) => boolean; shopAnswered: (d: Row) => void; docs: () => Row[]; back: (ref: string) => string | null }) {
   const type = String(doc.type ?? ''); let perm = DOC_PERM[type];
   if (!perm) throw new HttpError(422, 'bad_doc', `نوع مستند غير معروف: ${type}`);
   if (type === 'SWP') checkSwapDoc(doc, existing, x);   // Rules::checkSwapDoc: a request of one side, approved by the other
+  if ((type === 'RTN' || type === 'MKR') && doc.hdr?.mk) checkMarketReturn(doc, existing, x);
   if (type === 'MKR') perm = 'retok';   // Rules::checkDoc: an Amazon / noon return is stored when the approver confirms it
   if (type === 'RTN') {   // Rules::checkDoc: the warehouse drafts a return, the approver confirms (and undoes) it
     if (String(doc.status ?? '') === 'draft') { if (!['returns', 'retok'].some(x.can)) throw new HttpError(403, 'forbidden', 'returns'); perm = x.can('returns') ? 'returns' : 'retok'; } else perm = 'retok';
@@ -388,6 +399,7 @@ function checkRows(coll: string, row: Row, old: Row | null, x: RowRules) {
   // state and adds notes. A new order, or new lines, needs pickup (Rules::checkMfg)
   // Rules::checkDelivery: the factory writes what it sent, the warehouse answers once, both add notes under their own name
   // checkDeliveryFix: the warehouse objects to what it received, somebody else at the factory agrees or refuses
+  else if (coll === 'mkpost') { const was = old?.ret; if (was?.how === 'received' && row.ret && (row.ret.doc ?? null) !== (was.doc ?? null)) throw new HttpError(409, 'returned_before', `الأوردر ${row.order} اتسجل له مرتجع قبل كده (${was.doc}).`); }
   else if (coll === 'fdel') {
     if (!['sent', 'full', 'partial', 'none', 'draft'].includes(String(row.status))) throw new HttpError(422, 'bad_delivery', 'status');
     if (!Array.isArray(row.lines) || !row.lines.length) throw new HttpError(422, 'bad_delivery', 'empty');
