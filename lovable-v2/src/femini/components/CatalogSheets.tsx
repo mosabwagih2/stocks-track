@@ -56,7 +56,7 @@ export function NewModelSheet({ d, onClose, onCreated, prefill }: { d: Derived; 
         <div className="min-w-0 flex-1"><h3 className="break-words font-display font-semibold">{name.trim() || 'موديل جديد'}</h3><p className="mt-1 text-xs text-muted">{colors.length} ألوان · {sizes.length} مقاسات · {n} صنف</p></div><Pill>رصيد صفر</Pill>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label="كود الموديل"><input id="new-model-code" data-autofocus autoComplete="off" aria-label="كود الموديل" aria-invalid={tried && !!errors.code} aria-describedby={tried && errors.code ? 'new-code-error' : undefined} dir="ltr" className="font-mono" value={code} onChange={(e) => setCode(e.target.value)} placeholder="PAN6" />{tried && errors.code && <small id="new-code-error" className="text-crit">{errors.code}</small>}</Field>
+        <Field label="كود الموديل"><input id="new-model-code" data-autofocus autoComplete="off" aria-label="كود الموديل" aria-invalid={tried && !!errors.code} aria-describedby={tried && errors.code ? 'new-code-error' : undefined} dir="ltr" className="font-mono" value={code} onChange={(e) => setCode(e.target.value)} placeholder="PAN6 / A / 1" />{tried && errors.code && <small id="new-code-error" className="text-crit">{errors.code}</small>}</Field>
         <Field label="النوع / الاسم"><input aria-label="النوع / الاسم" aria-invalid={tried && !!errors.name} list="mnames" value={name} onChange={(e) => setName(e.target.value)} placeholder="بانتي" />{tried && errors.name && <small className="text-crit">{errors.name}</small>}</Field>
         <datalist id="mnames">{[...new Set(d.snap.models.map((m) => m.name))].map((x) => <option key={x} value={x} />)}</datalist>
       </div>
