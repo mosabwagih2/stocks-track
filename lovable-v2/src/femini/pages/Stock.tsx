@@ -165,12 +165,12 @@ export default function Stock() {
   const picked = pick ? inLoc((s) => chosen.has(s.id)) : [];
   const allBtn = (ids: string[], label: string) => { const on = ids.length > 0 && ids.every((x) => chosen.has(x)); return pick && ids.length > 0 && <Button size="sm" aria-pressed={on} variant={on ? 'primary' : 'default'} onClick={() => pick.set(ids, !on)}><Check className="size-4" />{label}</Button>; };
   const head = (c: string) => (
-    <div className="mb-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+    <div className="mb-3 grid items-center gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
       <div className="flex min-w-0 items-center gap-3">
-        <button type="button" onClick={() => setImgModel(c)} aria-label={`صورة ${c}`} title="عرض الصورة أو تغييرها" className="relative"><Thumb model={d.modelMap.get(c)} size={84} /></button>
+        <button type="button" onClick={() => setImgModel(c)} aria-label={`صورة ${c}`} title="عرض الصورة أو تغييرها" className="relative shrink-0"><Thumb model={d.modelMap.get(c)} size={84} /></button>
         <div className="min-w-0"><h2 className="break-words font-display text-base font-semibold">{mName(c)}</h2><span className="text-xs text-muted sm:text-sm">{LOC_AR[loc]}: <b className="font-mono">{fmt(modelSum(c, loc))}</b> قطعة · طلب مفتوح <span className="font-mono">{fmt(modelDemand(c))}</span>{seesMoney() && supplyPrice(d.snap.costs?.[c]) > 0 && modelSum(c, loc) > 0 ? <> · قيمته <b className="font-mono">{fmt(modelSum(c, loc) * supplyPrice(d.snap.costs?.[c]))}</b> جنيه</> : null}</span></div>
       </div>
-      <div className="flex flex-col items-end gap-2 sm:flex-row sm:items-center">
+      <div className="flex flex-wrap items-center gap-2 max-sm:justify-between">
         {allBtn(inLoc((s) => s.model === c), 'الموديل كله')}
         <Pill>{d.pullAll[c] ? `المسحوب ${fmt(d.pullAll[c])} قطعة` : 'لا يوجد سحب'}</Pill>
         <Button className="h-11 shrink-0 px-3 sm:h-9" aria-label={`تعديل الموديل ${c}`} title={`تعديل الموديل ${c}`} onClick={() => setEditModel(c)}><Pencil className="size-4" /><span>تعديل</span></Button>
@@ -179,15 +179,15 @@ export default function Stock() {
   );
   return (
     <>
-      <PageHead title="المخزون" sub="الموديلات والأصناف والمستلزمات." actionsClassName="flex w-full min-w-0 items-center gap-2">
-        <div className="min-w-0 overflow-x-auto [&>div]:w-max [&_button]:whitespace-nowrap">
+      <PageHead title="المخزون" sub="الموديلات والأصناف والمستلزمات." actionsClassName="flex w-full min-w-0 flex-wrap items-center gap-2">
+        <div className="max-w-full min-w-0 overflow-x-auto [&>div]:w-max [&_button]:whitespace-nowrap">
           <Seg value={view} onChange={setView} options={[['all', 'كل الموديلات'], ['supplies', 'المستلزمات'], ['map', 'خريطة المخزون']]} label="العرض" />
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <div className="w-9">{view === 'supplies' && <Button className="size-9 p-0" aria-label={supArch ? 'المستلزمات الحالية' : `المؤرشفة (${d.snap.supplies.filter((s) => s.archived).length})`} title={supArch ? 'المستلزمات الحالية' : 'المستلزمات المؤرشفة'} onClick={() => setSupArch((x) => !x)}><Archive className="size-4" /></Button>}</div>
+        <div className="flex max-w-full flex-wrap items-center gap-2 max-sm:w-full">
+          <div className={`w-9 ${view === 'supplies' ? '' : 'max-sm:hidden'}`}>{view === 'supplies' && <Button className="size-9 p-0" aria-label={supArch ? 'المستلزمات الحالية' : `المؤرشفة (${d.snap.supplies.filter((s) => s.archived).length})`} title={supArch ? 'المستلزمات الحالية' : 'المستلزمات المؤرشفة'} onClick={() => setSupArch((x) => !x)}><Archive className="size-4" /></Button>}</div>
           {view !== 'supplies' && <Button aria-label="Excel الجرد" title="الجرد: كل موديل بألوانه ومقاساته وكمياته في المخزن" onClick={() => void stockExcel(d, `${d.today} ${new Date().toTimeString().slice(0, 5)}`)}><FileSpreadsheet className="size-4" /><span className="hidden xl:inline">Excel</span></Button>}
           {view !== 'supplies' && d.snap.archivedSkus.length > 0 && <Button onClick={() => setArchOpen(true)}><Archive className="size-4" />المؤرشف ({new Set(d.snap.archivedSkus.map((k) => k.model)).size} موديل)</Button>}
-          <Button className="w-32 sm:w-36" variant="primary" onClick={() => view === 'supplies' ? setSupAdd((n) => n + 1) : setCatSheet('new')}><Plus className="size-4 shrink-0" />{view === 'supplies' ? 'إضافة مستلزم' : 'موديل جديد'}</Button>
+          <Button className="w-32 max-sm:flex-1 sm:w-36" variant="primary" onClick={() => view === 'supplies' ? setSupAdd((n) => n + 1) : setCatSheet('new')}><Plus className="size-4 shrink-0" />{view === 'supplies' ? 'إضافة مستلزم' : 'موديل جديد'}</Button>
         </div>
       </PageHead>
       {view === 'supplies' ? <Supplies embedded addSignal={supAdd} arch={supArch} setArch={setSupArch} /> : <>
