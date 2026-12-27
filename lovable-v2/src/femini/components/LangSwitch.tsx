@@ -23,7 +23,7 @@ export function LangSwitch({ mini, className }: { /** the side menu shrunk to ic
     <>
       {mini && (
         <button type="button" translate="no" lang={other.id} {...early(other.id)} onClick={() => void go(other.id)} aria-label={other.label} title={other.label}
-          className="mt-4 hidden h-10 place-items-center rounded-xl border border-line text-[13px] font-semibold text-rail-mute transition hover:bg-lav hover:text-on-rail md:grid">{other.short}</button>
+          className="mt-4 hidden size-10 shrink-0 place-items-center rounded-xl border border-line text-[13px] font-semibold text-rail-mute transition hover:bg-lav hover:text-on-rail md:grid">{other.short}</button>
       )}
       <div role="group" aria-label="اللغة" aria-busy={going !== null} className={cn('mt-4 flex items-center gap-1 rounded-xl border border-line bg-surface p-1', mini && 'md:hidden', className)}>
         {LANGS.map((l) => (

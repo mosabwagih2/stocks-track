@@ -62,6 +62,8 @@ const MENU: NavItem[] = factoryOnly ? [MFG_NAV, DELIVERIES_NAV] : [
 /** the factory (المصنع / MRP): its own menu, behind the switch at the top of the side menu */
 const FAC_MENU: NavItem[] = seesFactory() ? [...FAC_NAV] : [];
 const ALL_MENU: NavItem[] = [...MENU, ...FAC_MENU];
+/** the side menu shrunk to icons: every item is the same square, so all the icons sit on one line */
+const MINI_ITEM = 'md:size-10 md:shrink-0 md:justify-center md:gap-0 md:p-0';
 
 export default function Shell({ children }: { children: ReactNode }) {
   useEffect(() => startAccount(), []);   // the signed-in account's name is who did each operation
@@ -148,8 +150,8 @@ export default function Shell({ children }: { children: ReactNode }) {
     <div className={`min-h-screen md:grid ${mini ? 'md:grid-cols-[76px_minmax(0,1fr)]' : 'md:grid-cols-[248px_minmax(0,1fr)]'} print:block`}>
       {/* phone: the menu slides in from the right edge over a backdrop that fades in, and slides back out (300ms) */}
       <div ref={backRef} className={`fixed inset-0 z-40 bg-black/40 transition-opacity duration-[260ms] ease-out md:hidden print:hidden ${menu ? 'opacity-100' : 'pointer-events-none opacity-0'}`} onClick={() => setMenu(false)} aria-hidden="true" />
-      <nav ref={navRef} data-rail aria-label="التنقل" className={`print:hidden fixed inset-y-0 start-0 z-50 flex w-72 max-w-[85vw] flex-col gap-0.5 overflow-y-auto overscroll-contain border-e border-line bg-rail p-4 shadow-xl transition-[translate,visibility] duration-[260ms] ease-[cubic-bezier(.32,.72,0,1)] motion-reduce:transition-none md:sticky md:top-0 md:z-auto md:visible md:h-screen md:w-auto md:max-w-none md:translate-x-0 md:shadow-none ${menu ? 'visible translate-x-0' : 'invisible translate-x-full max-md:ltr:-translate-x-full'}`}>
-        <div className="mb-5 flex items-center justify-between gap-2 px-2 pt-1">
+      <nav ref={navRef} data-rail aria-label="التنقل" className={`print:hidden fixed inset-y-0 start-0 z-50 flex w-72 max-w-[85vw] flex-col gap-0.5 overflow-y-auto overscroll-contain border-e border-line bg-rail p-4 shadow-xl transition-[translate,visibility] duration-[260ms] ease-[cubic-bezier(.32,.72,0,1)] motion-reduce:transition-none md:sticky md:top-0 md:z-auto md:visible md:h-screen md:w-auto md:max-w-none md:translate-x-0 md:shadow-none ${mini ? 'md:items-center md:px-1 md:[scrollbar-color:var(--line2)_transparent] md:[scrollbar-gutter:stable_both-edges] md:[scrollbar-width:thin]' : ''} ${menu ? 'visible translate-x-0' : 'invisible translate-x-full max-md:ltr:-translate-x-full'}`}>
+        <div className={`mb-5 flex items-center justify-between gap-2 px-2 pt-1 ${mini ? 'md:justify-center md:px-0' : ''}`}>
           {/* the logo opens the home page (اليوم); whoever has the production order only goes to it, as the switch below does */}
           {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
           <Link to={(factoryOnly ? '/mfg' : '/') as any} onClick={() => setMenu(false)} aria-label="الصفحة الرئيسية" title="الصفحة الرئيسية" className="flex items-center gap-2 rounded-lg">
@@ -159,11 +161,11 @@ export default function Shell({ children }: { children: ReactNode }) {
           <button type="button" className="rounded-lg p-1.5 text-rail-mute hover:bg-lav md:hidden" onClick={() => setMenu(false)} aria-label="اقفل القائمة"><X className="size-5" /></button>
         </div>
         {FAC_MENU.length > 0 && (
-          <div role="tablist" aria-label="الجزء" className={`mb-3 grid grid-cols-2 gap-1 rounded-xl border border-line bg-surface p-1 ${mini ? 'md:grid-cols-1' : ''}`}>
+          <div role="tablist" aria-label="الجزء" className={`mb-3 grid grid-cols-2 gap-1 rounded-xl border border-line bg-surface p-1 ${mini ? 'md:w-10 md:shrink-0 md:grid-cols-1 md:p-[3px]' : ''}`}>
             {([[false, factoryOnly ? '/mfg' : '/', 'المخزن', Boxes], [true, FAC_HOME, 'المصنع', Factory]] as const).map(([fac, to, label, Icon]) => (
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               <Link key={label} to={to as any} role="tab" aria-selected={inFactory === fac} title={mini ? label : undefined}
-                className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 ltr:px-1 text-[13px] font-semibold transition ${inFactory === fac ? 'bg-accent text-on-accent shadow-sm' : 'text-rail-mute hover:bg-lav hover:text-on-rail'}`}>
+                className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 ltr:px-1 text-[13px] font-semibold transition ${mini ? 'md:h-8 md:px-0' : ''} ${inFactory === fac ? 'bg-accent text-on-accent shadow-sm' : 'text-rail-mute hover:bg-lav hover:text-on-rail'}`}>
                 <Icon className="size-4 shrink-0" strokeWidth={1.8} /><span className={mini ? 'md:sr-only' : ''}>{label}</span>
               </Link>
             ))}
@@ -173,17 +175,17 @@ export default function Shell({ children }: { children: ReactNode }) {
         {shown.filter((n) => n.to !== '/settings').map(({ to, label, icon: Icon }) => (
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           <Link key={to} to={to as any} preload="intent" activeOptions={{ exact: to === '/' || to === '/factory' }} title={mini ? label : undefined}
-            className="group relative flex flex-row items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-rail-mute transition hover:bg-lav hover:text-on-rail data-[status=active]:bg-accent-soft data-[status=active]:text-accent">
+            className={`group relative flex flex-row items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-rail-mute transition hover:bg-lav hover:text-on-rail data-[status=active]:bg-accent-soft data-[status=active]:text-accent ${mini ? MINI_ITEM : ''}`}>
             <Icon className="size-[18px] shrink-0" strokeWidth={1.8} />
             <span className={mini ? 'md:sr-only' : ''}>{label}</span>
-            {to === '/insights' && late ? <LateDot level={late.level} late={late.late} className={`ms-auto ${mini ? 'md:absolute md:end-2 md:top-1.5' : ''}`} /> : null}
-            {badge[to] ? <span key={badge[to]} className={`pop-in ms-auto rounded-full bg-scrap px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-on-accent ${mini ? 'md:absolute md:end-1 md:top-0.5' : ''}`}>{badge[to]}</span> : null}
+            {to === '/insights' && late ? <LateDot level={late.level} late={late.late} className={`ms-auto ${mini ? 'md:absolute md:end-1 md:top-1' : ''}`} /> : null}
+            {badge[to] ? <span key={badge[to]} className={`pop-in ms-auto rounded-full bg-scrap px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-on-accent ${mini ? 'md:absolute md:-end-1.5 md:-top-0.5 md:px-1 md:text-[9px] md:ring-2 md:ring-rail' : ''}`}>{badge[to]}</span> : null}
           </Link>
         ))}
         <div className="flex-1" />
         <LangSwitch mini={mini} />
         <Link to="/settings" preload="intent"
-          className="mt-2 flex flex-row items-center gap-3 rounded-xl border border-line px-3 py-2.5 text-sm font-medium text-rail-mute transition hover:bg-lav hover:text-on-rail data-[status=active]:bg-accent-soft data-[status=active]:text-accent">
+          className={`mt-2 flex flex-row items-center gap-3 rounded-xl border border-line px-3 py-2.5 text-sm font-medium text-rail-mute transition hover:bg-lav hover:text-on-rail data-[status=active]:bg-accent-soft data-[status=active]:text-accent ${mini ? MINI_ITEM : ''}`}>
           <Cog className="size-[18px] shrink-0" strokeWidth={1.8} /><span className={mini ? 'md:sr-only' : ''}>الإعدادات</span>
         </Link>
       </nav>

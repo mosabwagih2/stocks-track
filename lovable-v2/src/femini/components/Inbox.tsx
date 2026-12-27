@@ -89,14 +89,14 @@ export function InboxCard({ d }: { d: Derived }) {
             {waiting.map((it) => {
               const why = it.slot === 'settle' ? held.get(it.id) : undefined;
               return (
-                <div key={it.id} className="rounded-xl border border-line p-3">
+                <div key={it.id} className="min-w-0 rounded-xl border border-line p-3">
                   <div className="flex flex-wrap items-center gap-3">
                     {it.slot === 'cancel' ? <XCircle className="size-5 shrink-0 text-crit" /> : <FileSpreadsheet className="size-5 shrink-0 text-muted" />}
-                    <span className="min-w-0 flex-1"><b className="block truncate" dir="auto">{label(it)}</b>
+                    <span className="min-w-0 flex-1 basis-[calc(100%-2rem)] sm:basis-0"><b className="block truncate" dir="auto">{label(it)}</b>
                       <span className="text-xs text-muted">{it.sender || '—'} · {it.group} · {it.sentAt ? fmtDateTime(it.sentAt) : fmtDateTime(it.at)}</span></span>
                     <Pill tone={it.slot === 'settle' ? 'info' : it.slot === 'cancel' ? 'crit' : 'warn'}>{SLOT_AR[it.slot] ?? it.slot}</Pill>
-                    <Button size="sm" variant="primary" disabled={busy === it.id || it.status === 'busy'} onClick={() => void openItem(it)}>{busy === it.id ? 'بيفتح…' : 'افتح'}</Button>
-                    <Button size="sm" variant="ghost" aria-label="تجاهل" title="تجاهل" onClick={() => void dismiss(it)}><X className="size-4" /></Button>
+                    <Button size="sm" variant="primary" className="max-sm:ms-auto max-sm:h-9 max-sm:px-4" disabled={busy === it.id || it.status === 'busy'} onClick={() => void openItem(it)}>{busy === it.id ? 'بيفتح…' : 'افتح'}</Button>
+                    <Button size="sm" variant="ghost" className="max-sm:size-9 max-sm:p-0" aria-label="تجاهل" title="تجاهل" onClick={() => void dismiss(it)}><X className="size-4" /></Button>
                   </div>
                   {it.caption && <p className="mt-1.5 text-xs text-muted" dir="auto">«{it.caption}»</p>}
                   {it.slot === 'cancel' && <p className="mt-1.5 text-xs text-muted">{it.fileId ? 'جت معاه صورة.' : 'من غير صورة البوليصة: هتضيفها وانت بتلغي.'}{d.snap.orders.find((o) => o.ref === it.ref)?.status === 'cancelled' ? ' الأوردر ده ملغي خلاص؛ شيله بـ ✕.' : ''}</p>}
