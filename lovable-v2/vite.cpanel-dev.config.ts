@@ -60,6 +60,14 @@ function fakeServer(): Plugin {
           else if (cur.status === 'new' || cur.status === 'busy') inboxState.set(b.id, { status: b.action === 'done' ? 'done' : 'dismissed', result: String(b.result ?? '') });
           const it = items.find((x) => x.id === b.id); return json(res, 200, { ok: true, item: { ...(it ? strip(it) : {}), ...inboxState.get(b.id) } });
         }
+        if (url.startsWith('/api/files/pack')) {   // FilesController::pack, without making them small
+          const pics: Record<string, string> = {};
+          for (const id of (new URL(url, 'http://x').searchParams.get('ids') ?? '').split(',').filter((x) => /^\d+$/.test(x))) {
+            const up = uploaded.get(Number(id)); const f = path.join(path.dirname(BOOT), 'files', id); const data = up?.data ?? (fs.existsSync(f) ? fs.readFileSync(f) : null);
+            if (data) pics[id] = `data:image/jpeg;base64,${data.toString('base64')}`;
+          }
+          return json(res, 200, { ok: true, pics });
+        }
         // files from the backup (tools/backup-to-boot.mjs wrote them to .local/files); thumbnails are the file itself
         const fileGet = /^\/api\/files\/(\d+)/.exec(url);
         if (fileGet && req.method === 'GET') {

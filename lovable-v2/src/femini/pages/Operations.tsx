@@ -4,7 +4,6 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import { DateField } from '@/femini/components/DateField';
 import { ArrowDownToLine, ArrowLeft, ArrowUpFromLine, Ban, ClipboardCheck, Factory, FileText, Minus, Plus, Printer, Pencil, Recycle, RotateCcw, ScanLine, Search, Shuffle, ArrowLeftRight, Hand, Store, Trash2, Truck, Undo2, Save, Upload, ChevronDown, X } from 'lucide-react';
 import { useAct, useDerived } from '@/femini/hooks/data';
-import { usePreloadAll } from '@/femini/components/preloadPhotos';
 import { PageHead } from '@/femini/components/PageHead';
 import { NoteBox, Alert, Button, Card, Chip, Empty, Field, Pill, Seg, Sheet, Tabs, TableWrap, th, td } from '@/femini/components/ui';
 import { ErrorBox, Photo, PhotoInput } from '@/femini/components/shared';
@@ -935,7 +934,7 @@ function Shops({ d, onOpen }: { d: Derived; onOpen: (no: string) => void }) {
 
 /* ------------------------------------------------------------------ page */
 export default function Operations() {
-  const { d, isLoading, error } = useDerived(); usePreloadAll(d);
+  const { d, isLoading, error } = useDerived();
   const [sp, setSp] = useSearchParams();
   const tab = (sp.get('tab') ?? 'new') as 'new' | 'docs' | 'shops' | 'holds' | 'counts';
   const op = sp.get('op') as OpType | null; const draftId = sp.get('draft'); const open = sp.get('doc'); const skusP = sp.get('skus') ?? '';
