@@ -49,10 +49,36 @@ final class FilesController
         Response::json(['ok' => true, 'files' => FileStore::forOwner($t, $i, $user)]);
     }
 
+    /**
+     * GET /api/files/pack?ids=616,617 — the catalogue photos of these numbers, small, in ONE answer: {pics: {"616": "data:image/jpeg;base64,…"}}.
+     * A hundred separate requests for them kept the account busy for many seconds on shared hosting.
+     */
+    public static function pack(Request $req): never
+    {
+        Auth::requireUser();
+        self::release();
+        $ids = array_filter(array_map('intval', explode(',', (string)($req->query['ids'] ?? ''))), static fn(int $i): bool => $i > 0);
+        $pics = FileStore::smallPictures(array_slice(array_values(array_unique($ids)), 0, 400));
+        http_response_code(200);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: private, max-age=604800');   // a file never changes under its number
+        echo json_encode(['ok' => true, 'pics' => (object)$pics], JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    /** The session is read by now: holding it would make the user's other requests (a save too) wait for this one. */
+    private static function release(): void
+    {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+    }
+
     /** GET /api/files/{id}[?thumb=1] — streams the file after checking the session. */
     public static function download(Request $req, array $p): never
     {
         $user = Auth::requireUser();
+        self::release();
         $f = FileStore::find((int)$p['id']);
         if ($f === null || FileStore::hiddenFrom($user, $f)) {   // a settlement sheet's original: the admin's only
             throw new HttpError(404, 'not_found', 'الملف مش موجود.');

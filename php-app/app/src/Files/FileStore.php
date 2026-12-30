@@ -183,6 +183,53 @@ final class FileStore
         return rtrim((string)Config::get('app.storage_path'), '/') . '/files/' . $rel;
     }
 
+    /** Catalogue photos (model_img only) 160 px wide at most, as data URLs; made once and kept beside the original. @param array<int,int> $ids @return array<int,string> */
+    public static function smallPictures(array $ids): array
+    {
+        if (!$ids) {
+            return [];
+        }
+        $out = [];
+        foreach (Database::all("SELECT id, path FROM files WHERE kind = 'model_img' AND id IN (" . implode(',', array_fill(0, count($ids), '?')) . ')', $ids) as $r) {
+            $abs = self::absolute($r['path']);
+            $small = self::absolute(preg_replace('/\.\w+$/', '', $r['path']) . '_s.jpg');
+            if (!is_file($small) && !self::makeSmall($abs, $small)) {
+                continue;   // the page asks for the photo itself
+            }
+            $bytes = @file_get_contents($small);
+            if ($bytes !== false && $bytes !== '') {
+                $out[(int)$r['id']] = 'data:image/jpeg;base64,' . base64_encode($bytes);
+            }
+        }
+        return $out;
+    }
+
+    private static function makeSmall(string $abs, string $to): bool
+    {
+        if (!function_exists('imagecreatefromstring') || !is_file($abs)) {
+            return false;
+        }
+        try {
+            $info = @getimagesize($abs);
+            if ($info === false || $info[0] < 1 || $info[1] < 1 || $info[0] * $info[1] > 4000000) {   // the app uploads them at 600 x 600
+                return false;
+            }
+            $img = @imagecreatefromstring((string)file_get_contents($abs));
+            if ($img === false) {
+                return false;
+            }
+            $k = min(1.0, 160 / max($info[0], $info[1]));
+            $dst = imagecreatetruecolor(max(1, (int)round($info[0] * $k)), max(1, (int)round($info[1] * $k)));
+            imagefill($dst, 0, 0, imagecolorallocate($dst, 255, 255, 255));
+            imagecopyresampled($dst, $img, 0, 0, 0, 0, imagesx($dst), imagesy($dst), $info[0], $info[1]);
+            $tmp = $to . '.' . bin2hex(random_bytes(4));   // two requests at once never read half a file
+            return imagejpeg($dst, $tmp, 80) && rename($tmp, $to);
+        } catch (\Throwable $e) {
+            error_log('[femini] small picture failed: ' . $e->getMessage());
+            return false;
+        }
+    }
+
     /** Public metadata (never the on-disk path). */
     public static function present(array $r): array
     {

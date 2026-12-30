@@ -57,6 +57,7 @@ try {
     $router->add('PUT',  '/api/roles/{id}',        [UsersController::class, 'role']);
     $router->add('POST', '/api/files',             [FilesController::class, 'upload']);
     $router->add('GET',  '/api/files',             [FilesController::class, 'index']);
+    $router->add('GET',  '/api/files/pack',        [FilesController::class, 'pack']);   // before {id}
     $router->add('GET',  '/api/files/{id}',        [FilesController::class, 'download']);
     $router->add('POST', '/api/admin/restore',     [RestoreController::class, 'restore']);
     $router->add('POST', '/api/admin/restore/part', [RestoreController::class, 'part']);

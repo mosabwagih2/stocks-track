@@ -408,6 +408,16 @@ ok('the original is downloaded byte for byte', $s === 200 && $raw === $png);
 ok('the display copy is a JPEG', $s === 200 && str_starts_with($raw, "\xFF\xD8"), $s);
 [$s] = $anon->call('GET', "/api/files/$fid");
 ok('files need a session (401)', $s === 401);
+// a catalogue photo: small, many in one answer; nothing else is served that way
+[$s, $j] = $admin->call('POST', '/api/files', null, ['file' => new CURLFile($tmp . '/note.png', 'image/png', 'BR1-GRY.png'), 'kind' => 'model_img', 'owner_type' => 'model', 'owner_id' => 'BR1-GRY']);
+$mid = (int)($j['file']['id'] ?? 0);
+[$s, $j] = $packer->call('GET', "/api/files/pack?ids=$mid,$fid,999999,x,$mid");
+$pic = $j['pics'][(string)$mid] ?? '';
+ok('small catalogue photos come in one answer, and no other kind of file', $s === 200 && array_keys($j['pics']) === [$mid] && str_starts_with((string)base64_decode(substr($pic, 23)), "\xFF\xD8") && str_starts_with($pic, 'data:image/jpeg;base64,'), $j);
+[$s, $j] = $packer->call('GET', '/api/files/pack?ids=');
+ok('... an empty list is an empty answer', $s === 200 && $j['pics'] === [], $j);
+[$s] = $anon->call('GET', "/api/files/pack?ids=$mid");
+ok('... and it needs a session (401)', $s === 401);
 $path = (string)Database::value('SELECT path FROM files WHERE id = ?', [$fid]);
 ok('stored under a random name outside the web root', preg_match('#^\d{4}/\d{2}/[0-9a-f]{40}\.png$#', $path) === 1 && !str_contains($path, 'png.') && is_file($tmp . '/storage/files/' . $path), $path);
 [$s, $j] = $sup->call('GET', '/api/files?owner_type=doc&owner_id=d1');

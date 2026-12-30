@@ -17,6 +17,7 @@ import { QuickStock } from '@/femini/components/QuickStock';
 import { useSwipeMenu } from '@/femini/components/useSwipeMenu';
 import { lockPage, resetPageLock } from '@/femini/components/ui';
 import { useWorkplacePing } from '@/femini/components/WorkplacePing';
+import { savesData, usePhotoPack } from './photoPack';
 import { useDerived, useLiveSync } from '@/femini/hooks/data';
 import { useMarketAutoPost } from '@/femini/hooks/market';
 import { useInboxAutoSettle } from '@/femini/hooks/inbox';
@@ -79,7 +80,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     mo.observe(document.body, { childList: true, subtree: true });
     return () => mo.disconnect();
   }, []);
-  const { d } = useDerived();
+  const { d } = useDerived(); usePhotoPack(savesData() ? null : d);   // the small photos come once, in one request, before a form needs them
   useMarketAutoPost(d);   // Amazon / noon lines that left go out of the stock by themselves
   useInboxAutoSettle(factoryOnly ? null : d);   // the admin's page records the settlement sheets that came from WhatsApp
   useLiveSync();   // everyone's changes show up on every open page by itself

@@ -7,7 +7,7 @@ import { useAct } from '@/femini/hooks/data';
 import { useRef, useState } from 'react';
 import { Camera, Plus, Trash2 } from 'lucide-react';
 import { ColorDot } from './ColorDot';
-import { served } from './preloadPhotos';
+import { served, useSmallPhoto } from './photoPack';
 import type { Model } from '@/femini/domain/types';
 
 const direct = (v: string) => /^(data:|blob:|https?:)/.test(v);
@@ -25,7 +25,7 @@ function useImageUrl(value?: string | null): string | null {
  */
 export function Thumb({ model, color, size = 32, className }: { model?: Pick<Model, 'code' | 'image' | 'photos'>; color?: string; size?: number; className?: string }) {
   const own = color !== undefined && model?.photos && Object.hasOwn(model.photos, color) ? model.photos[color] : null;
-  const url = useImageUrl(own ?? model?.image ?? Object.values(model?.photos ?? {})[0]);
+  const value = own ?? model?.image ?? Object.values(model?.photos ?? {})[0]; const small = useSmallPhoto(size <= 84 ? value : null); const full = useImageUrl(small ? null : value); const url = small ?? full;
   const st = { width: size, height: size, fontSize: Math.max(9, Math.round(size / 4)) };
   return url
     ? <img src={url} alt={own ? `${model?.code ?? ''} ${color}` : model?.code ?? ''} style={st} decoding={own ? 'sync' : undefined} className={cn('inline-block shrink-0 rounded-lg border border-line bg-surface object-contain align-middle', className)} />

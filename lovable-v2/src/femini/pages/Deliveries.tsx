@@ -3,7 +3,6 @@ import { searchable } from '@/femini/i18n';
 import { useMemo, useRef, useState } from 'react';
 import { FilePen, FileSpreadsheet, MessageSquare, PencilLine, Save, Search, PackageCheck, PackageX, PackageOpen, Plus, Send, Trash2 } from 'lucide-react';
 import { useAct, useDerived, type Derived } from '@/femini/hooks/data';
-import { usePreloadAll } from '@/femini/components/preloadPhotos';
 import { repo, serverEdition } from '@/femini/data';
 import { can } from '@/femini/data/cpanel/ops';
 import { PageHead } from '@/femini/components/PageHead';
@@ -51,7 +50,7 @@ function narrow(d: Derived, x: FactoryDelivery, no: number | undefined, q: strin
 }
 
 export default function Deliveries() {
-  const { d, isLoading, error } = useDerived(); usePreloadAll(d);
+  const { d, isLoading, error } = useDerived();
   const [filter, setFilter] = useState<Filter>('all');
   // the new-delivery form: closed, a new one (true), or a draft carried on
   const [newOpen, setNewOpen] = useState<boolean | FactoryDelivery>(false);
