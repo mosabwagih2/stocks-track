@@ -24,3 +24,15 @@ export function validateNewModel(input: { code: string; name: string; min: strin
   if (input.min.trim() && (!Number.isInteger(Number(input.min)) || Number(input.min) < 0)) errors.min = 'حد التنبيه يجب أن يكون عددًا صحيحًا غير سالب.';
   return errors;
 }
+
+/** What Vendoor calls each colour, as typed («اخضر، فستقي» beside our colour), read as { their name: ours }; `error` says why it cannot be saved. */
+export function theirColorsOf(typed: Record<string, string>, own: string[]): { map: Record<string, string>; error: string } {
+  const map: Record<string, string> = {}; let error = '';
+  for (const c of own) for (const v of (typed[c] ?? '').split(/[,،\n]/).map((x) => x.trim()).filter(Boolean)) {
+    if (v === c) continue;   // the same name on both sides needs nothing
+    if (own.includes(v)) error ||= `«${v}» لون موجود في الموديل نفسه، فمينفعش يبقى اسم للون تاني.`;
+    else if (Object.hasOwn(map, v) && map[v] !== c) error ||= `«${v}» مكتوب قدام لونين.`;
+    else map[v] = c;
+  }
+  return { map, error };
+}

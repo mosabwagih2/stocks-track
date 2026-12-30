@@ -217,7 +217,7 @@ function closeV(c: DayClose & { id?: string }, orig: Row | undefined, ctx: { id:
   ]);
 }
 
-// catalog: server {skus:[{id,m,c,s,min,open}], models:[{code,name,colors,sizes}], colors, sizes, arch, names, ext, hex, ren (renamed models: first code -> present code)}
+// catalog: server {skus:[{id,m,c,s,min,open}], models:[{code,name,colors,sizes}], colors, sizes, arch, names, ext, hex, ren (renamed models: first code -> present code), vc (Vendoor's colour names: first code -> {theirs: ours})}
 type Cat = State['cat'];
 function catL(c: Row | undefined): Cat {
   const x = c ?? {};
@@ -226,6 +226,7 @@ function catL(c: Row | undefined): Cat {
     models: (x.models ?? []).map((m: Row) => ({ code: String(m.code), name: String(m.name ?? m.code) })),
     archived: { ...(x.arch ?? {}) }, names: { ...(x.names ?? {}) }, colors: (x.colors ?? []).map((k: Row) => ({ code: String(k.code), ar: String(k.ar) })), sizes: [...(x.sizes ?? [])],
     ren: Object.fromEntries(Object.entries(x.ren ?? {}).map(([a, b]) => [a, String(b)])), hex: Object.fromEntries(Object.entries(x.hex ?? {}).map(([a, b]) => [a, String(b)])),
+    vc: Object.fromEntries(Object.entries(x.vc ?? {}).map(([a, b]) => [a, Object.fromEntries(Object.entries((b ?? {}) as Row).map(([v, c]) => [v, String(c)]))])),
   };
 }
 function catV(c: Cat, orig: Row | undefined): Row {
@@ -238,6 +239,7 @@ function catV(c: Cat, orig: Row | undefined): Row {
   if (!L || !same(L.sizes, c.sizes)) row.sizes = [...c.sizes];
   if (!same(L?.ren ?? {}, c.ren ?? {})) row.ren = { ...c.ren };
   if (!same(L?.hex ?? {}, c.hex ?? {})) row.hex = { ...c.hex };
+  if (!same(L?.vc ?? {}, c.vc ?? {})) row.vc = structuredClone(c.vc ?? {});
   return row;
 }
 

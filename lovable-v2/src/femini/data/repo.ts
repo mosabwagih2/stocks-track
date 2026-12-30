@@ -66,7 +66,7 @@ export interface Repo {
   setModelImage(code: string, file: File | null): Promise<void>;
   catalogNewModel(i: { code: string; name: string; colors: string[]; sizes: string[]; minAlert: number; /** keep the code exactly as written (from a pickup) */ exact?: boolean; /** dots picked by hand, by colour name */ hex?: Record<string, string> }): Promise<{ model: string; skus: number }>;
   /** `newCode`: the model's code from now on, shown everywhere; its items' own codes, and so every move and order, stay as they are */
-  catalogEditModel(i: { code: string; newCode?: string; name: string; add: { color: string; size: string }[]; remove: string[]; hex?: Record<string, string> }): Promise<{ added: number; removed: number; model: string }>;
+  catalogEditModel(i: { code: string; newCode?: string; name: string; add: { color: string; size: string }[]; remove: string[]; hex?: Record<string, string>; /** colours of this model called by another name from now on: present name -> new. Items, moves and balances stay; the old name is still read. */ renameColors?: Record<string, string>; /** Vendoor's names for this model's colours: their name -> ours (as renamed). All of them, when given. */ theirColors?: Record<string, string> }): Promise<{ added: number; removed: number; model: string }>;
   catalogRemoveModel(code: string): Promise<number>;
   catalogRestore(i: { model: string; sku?: string }): Promise<number>;
   /** links unmatched items of open orders to the catalog; returns how many items were linked */

@@ -45,10 +45,12 @@ export function itemMapper(skus: Sku[], alias: Record<string, string> = {}) {
   const toModel = (code: string): string | null => {
     const k = String(code); if (!seen.has(k)) seen.set(k, resolveModel(models, k, alias, old)); return seen.get(k) ?? null;
   };
+  // Vendoor's own name for a colour of a model (Sku.vc); a colour the model has under that very name always comes first
+  const has = new Set(skus.map((s) => `${s.model}|${s.color}`)); const theirs = new Map(skus.flatMap((s) => (s.vc ?? []).map((v) => [`${s.model}|${v}`, s.color] as const)));
   const free = freeTargets(skus);   // a free-size model + colour: every size is its one variant (the five-piece bundle)
   return (code: string, size: string, color: string) => {
     const model = toModel(code); if (!model) return { model, id: undefined };
-    const c = String(color).trim();
+    const said = String(color).trim(); const c = has.has(`${model}|${said}`) ? said : theirs.get(`${model}|${said}`) ?? said;
     return { model, id: free.get(`${model}|${c}`) ?? idx.get(`${model}|${c}|${String(size).trim()}`) };
   };
 }

@@ -25,7 +25,7 @@ import { shopFixDoc, shopNotes } from '@/femini/domain/shop';
 import { freeFold, isFreeSize, sizeCode, validSkuId } from '@/femini/domain/freeSize';
 import { applyFac, emptyFac, facOf, type FacState } from '@/femini/domain/factory';
 
-interface Catalog { skus: Sku[]; models: Model[]; archived: Record<string, true | { by: string; at: string }>; names: Record<string, string>; colors: { code: string; ar: string }[]; sizes: string[]; /** renamed models: first code -> present code. Everything stored goes by the first one; only `snapshot` and `allSkus` show the present one. */ ren?: Record<string, string>; hex?: Record<string, string> }
+interface Catalog { skus: Sku[]; models: Model[]; archived: Record<string, true | { by: string; at: string }>; names: Record<string, string>; colors: { code: string; ar: string }[]; sizes: string[]; /** renamed models: first code -> present code. Everything stored goes by the first one; only `snapshot` and `allSkus` show the present one. */ ren?: Record<string, string>; hex?: Record<string, string>; /** Vendoor's names for colours: a model's first code -> { their name: ours } */ vc?: Record<string, Record<string, string>> }
 export interface State {
   v: 2; mid: number; sid: number; moves: Move[]; pickups: Pickup[]; orders: Order[]; supplies: Supply[]; log: SupplyEntry[]; docs: Doc[]; seq: Record<string, number>; costs?: Record<string,{cost:number;price:number}>;
   images: Record<string, string | null>; cat: Catalog; drafts?: OpDraft[]; shops?: string[]; files?: OriginalFile[]; archivedPickups?: { pickup: Pickup; orders: Order[]; by?: string; at?: string; fresh?: string }[]; archivedDrafts?: OpDraft[]; closes?: DayClose[]; autoClose?: boolean; lastBackup?: string; holds?: Hold[]; settles?: Settlement[]; recipes?: Recipe[]; mkposts?: MkPost[];
@@ -198,7 +198,9 @@ export function createMemoryRepo(backend?: Backend): Repo {
   const shownOf = (m: string): string => (S.cat.ren && Object.hasOwn(S.cat.ren, m) ? S.cat.ren[m] : m);
   /** a model's first code (what the stored data goes by) from the code shown now */
   const firstOf = (m: string): string => Object.entries(S.cat.ren ?? {}).find(([, now]) => now === m)?.[0] ?? m;
-  const allSkus = (): Sku[] => { const all = baseSkus.concat(S.cat.skus); return Object.keys(S.cat.ren ?? {}).length ? all.map((k) => { const now = shownOf(k.model); return now === k.model ? k : { ...k, model: now, was: k.model }; }) : all; };
+  const allSkus = (): Sku[] => { const plain = baseSkus.concat(S.cat.skus); const vc = S.cat.vc ?? {};
+    const all = Object.keys(vc).length ? plain.map((k) => { const v = Object.hasOwn(vc, k.model) ? Object.keys(vc[k.model]).filter((x) => vc[k.model][x] === k.color) : []; return v.length ? { ...k, vc: v } : k; }) : plain;
+    return Object.keys(S.cat.ren ?? {}).length ? all.map((k) => { const now = shownOf(k.model); return now === k.model ? k : { ...k, model: now, was: k.model }; }) : all; };
   /** is this code any model's, now or before it was renamed? `but`: the first code of the model that may keep it */
   const codeTaken = (c: string, but?: string): boolean => baseModels.concat(S.cat.models).some((m) => m.code !== but && [m.code, shownOf(m.code)].some((x) => x.toUpperCase() === c.toUpperCase()));
   const pickHex = (hex?: Record<string, string>) => { for (const [c, h] of Object.entries(hex ?? {})) if (c.trim() && /^#[0-9a-f]{6}$/i.test(h)) (S.cat.hex ??= {})[c.trim()] = h.toLowerCase(); };
@@ -853,7 +855,7 @@ export function createMemoryRepo(backend?: Backend): Repo {
       for (const x of ids) { S.cat.skus.push({ id: x.id, model: c, color: x.col, size: x.z, minAlert }); n++; }
       relink(); save(); return { model: c, skus: n };
     },
-    async catalogEditModel({ code: shown, newCode, name, add, remove, hex }) {
+    async catalogEditModel({ code: shown, newCode, name, add, remove, hex, renameColors, theirColors }) {
       const code = firstOf(shown); if (!baseModels.concat(S.cat.models).some((m) => m.code === code)) fail('موديل غير معروف');
       const to = newCode?.trim() ?? shown;
       if (to !== shown) {
@@ -862,13 +864,34 @@ export function createMemoryRepo(backend?: Backend): Repo {
       }
       // checked before anything is written, so a refused edit leaves the model as it was
       for (const id of remove) { const b = blockers(id); if (b) fail(`لا يمكن إزالته: ${b}`); }
+      const theirs: Record<string, string> | undefined = theirColors && Object.fromEntries(Object.entries(theirColors).map(([v, c]) => [v.trim(), c]).filter(([v]) => v));
+      const recolor = Object.fromEntries(Object.entries(renameColors ?? {}).map(([o, n]) => [o, n.trim()]).filter(([o, n]) => o !== n)); const called = (c: string) => (Object.hasOwn(recolor, c) ? recolor[c] : c);
+      if (Object.keys(recolor).length) {
+        const mine = allSkus().filter((k) => (k.was ?? k.model) === code); const all = [...new Set(mine.map((k) => k.color))];
+        for (const [o, n] of Object.entries(recolor)) {
+          if (!n) fail('اكتب اسم اللون.'); if (!all.includes(o)) fail(`«${o}» مش لون في الموديل ده`);
+          if (baseSkus.some((k) => k.model === code && k.color === o)) fail(`اسم «${o}» ثابت في الموديل ده. اكتب اسم فيندور في «أسماء تانية».`);
+        }
+        const now = all.map(called).concat(add.map((x) => x.color)); const twice = now.find((c, i) => now.indexOf(c) !== i && !all.includes(c)) ?? all.map(called).find((c, i, l) => l.indexOf(c) !== i); if (twice) fail(`«${twice}» اسم للونين في نفس الموديل`);
+      }
+      if (theirs) {
+        const own = new Set(allSkus().filter((k) => (k.was ?? k.model) === code && !S.cat.archived[k.id] && !remove.includes(k.id)).map((k) => called(k.color)).concat(add.map((x) => x.color)));
+        for (const [v, c] of Object.entries(theirs)) { if (own.has(v)) fail(`«${v}» لون موجود في الموديل نفسه، فمينفعش يبقى اسم للون تاني`); if (!own.has(c)) fail(`«${c}» مش لون في الموديل ده`); }
+      }
       if (to !== shown) { const ren = { ...(S.cat.ren ?? {}) }; if (to === code) delete ren[code]; else ren[code] = to; S.cat.ren = ren; }
       pickHex(hex);
+      if (Object.keys(recolor).length) {
+        S.cat.skus = S.cat.skus.map((k) => (k.model === code && Object.hasOwn(recolor, k.color) ? { ...k, color: recolor[k.color] } : k));
+        // sheets that still say the old name are read too, unless another colour of the model has taken it
+        const own = new Set(S.cat.skus.filter((k) => k.model === code).map((k) => k.color)); const was = theirs ?? Object.fromEntries(Object.entries(S.cat.vc?.[code] ?? {}).map(([v, c]) => [v, called(c)]));
+        const names = Object.fromEntries([...Object.entries(was), ...Object.entries(recolor)].filter(([v]) => !own.has(v))); S.cat.vc = { ...(S.cat.vc ?? {}), [code]: names };
+      } else if (theirs) { const vc = { ...(S.cat.vc ?? {}) }; if (Object.keys(theirs).length) vc[code] = theirs; else delete vc[code]; S.cat.vc = vc; }
       if (name.trim()) S.cat.names[code] = name.trim(); let a = 0; let r = 0;
       for (const x of add) {
         if (![...seed.sizes, ...S.cat.sizes].includes(x.size)) S.cat.sizes.push(x.size);
         const ex = allSkus().find((k) => (k.was ?? k.model) === code && k.color === x.color && k.size === x.size);
-        if (ex) { if (S.cat.archived[ex.id]) { delete S.cat.archived[ex.id]; a++; } } else { const id = `${skuPrefix(code)}-${colorCode(x.color)}-${sizeCode(x.size)}`; if (id.length > 40) fail('الكود طويل: اسم الصنف بيعدّي 40 حرف'); S.cat.skus.push({ id, model: code, color: x.color, size: x.size, minAlert: 0 }); a++; }
+        if (ex) { if (S.cat.archived[ex.id]) { delete S.cat.archived[ex.id]; a++; } } else { const part = colorCode(x.color); const has = new Set(allSkus().map((k) => k.id)); const make = (n: number) => `${skuPrefix(code)}-${part}${n > 1 ? `V${n}` : ''}-${sizeCode(x.size)}`; let i = 1; while (has.has(make(i))) i++;   // taken when a renamed colour's items still go by this colour's code
+          const id = make(i); if (id.length > 40) fail('الكود طويل: اسم الصنف بيعدّي 40 حرف'); S.cat.skus.push({ id, model: code, color: x.color, size: x.size, minAlert: 0 }); a++; }
       }
       for (const id of remove) { S.cat.archived[id] = { by: actor(), at: new Date().toISOString() }; r++; }
       relink(); save(); return { added: a, removed: r, model: to };
