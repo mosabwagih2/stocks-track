@@ -3,9 +3,8 @@ export type ExtLoc = 'EXT_OPEN' | 'EXT_FACTORY' | 'EXT_CH' | 'EXT_SHOP' | 'EXT_A
 export type AnyLoc = Loc | ExtLoc;
 
 export interface Model { code: string; name: string; /** data URL (demo) or storage path (Supabase) of the square product photo */ image?: string | null }
-/** `was`: the model's first code, when it was renamed. The item's own code (`id`) keeps it for good: moves and orders are written by it.
- * `vc`: what Vendoor calls this colour of this model, when it is another name («اخضر» for our «مينت جرين»). */
-export interface Sku { id: string; model: string; color: string; size: string; minAlert: number; was?: string; vc?: string[] }
+/** `was`: the model's first code, when it was renamed. The item's own code (`id`) keeps it for good: moves and orders are written by it. */
+export interface Sku { id: string; model: string; color: string; size: string; minAlert: number; was?: string }
 
 export interface Move {
   id: number; ts: string; date: string; sku: string; qty: number;

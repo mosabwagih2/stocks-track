@@ -8,7 +8,7 @@ import { repo } from '@/femini/data';
 import { totalOwned } from '@/femini/domain/ledger';
 import { cn, fmt } from '@/femini/cn';
 import { friendlyError } from '@/femini/data/errors';
-import { normalizeModelCode, renameError, theirColorsOf, validateNewModel, modelCodeOf } from './catalog-validation';
+import { normalizeModelCode, renameError, validateNewModel, modelCodeOf } from './catalog-validation';
 import { AddColor, ColorDot, PickDot } from './ColorDot';
 import { swatchOf } from './swatch';
 import { colorsOf, UNKNOWN_DOT } from '@/femini/domain/colors';
@@ -85,35 +85,30 @@ export function EditCatalogSheet({ d, initial, onClose, addVariant, addVariants 
   const m = d.modelMap.get(model); const ms = useMemo(() => d.snap.skus.filter((s) => s.model === model), [d, model]);
   const [name, setName] = useState(m?.name ?? ''); const [want, setWant] = useState<Record<string, boolean>>(() => ({ ...Object.fromEntries(ms.map((s) => [`${s.color}|${s.size}`, true])), ...Object.fromEntries(adds.map((v) => [`${v.color}|${v.size}`, true])) }));
   const [extraC, setExtraC] = useState<string[]>([...new Set(adds.filter((v) => !ms.some((s) => s.color === v.color)).map((v) => v.color))]); const [extraS, setExtraS] = useState<string[]>([...new Set(adds.filter((v) => !ms.some((s) => s.size === v.size)).map((v) => v.size))]); const [ns, setNs] = useState(''); const [confirmRm, setConfirmRm] = useState(false);
-  // Vendoor's names for the colours, as typed beside each of ours
-  const typedOf = (list: typeof ms) => Object.fromEntries(list.filter((s) => s.vc?.length).map((s) => [s.color, s.vc!.join('، ')]));
-  const [theirs, setTheirs] = useState<Record<string, string>>(() => typedOf(ms));
   const [names, setNames] = useState<Record<string, string>>({}); const called = (c: string) => (names[c] ?? c).trim();   // a colour's new name, by its present one
-  const pick = (code: string) => { const x = d.snap.skus.filter((s) => s.model === code); setTheirs(typedOf(x)); setNames({}); setModel(code); setCode(code); setHex({}); setName(d.modelMap.get(code)?.name ?? ''); setWant(Object.fromEntries(x.map((s) => [`${s.color}|${s.size}`, true]))); setExtraC([]); setExtraS([]); setConfirmRm(false); setTried(false); setSaveError(''); };
+  const pick = (code: string) => { const x = d.snap.skus.filter((s) => s.model === code); setNames({}); setModel(code); setCode(code); setHex({}); setName(d.modelMap.get(code)?.name ?? ''); setWant(Object.fromEntries(x.map((s) => [`${s.color}|${s.size}`, true]))); setExtraC([]); setExtraS([]); setConfirmRm(false); setTried(false); setSaveError(''); };
   const own = [...new Set(ms.map((s) => s.color))]; const asked = [...new Set(adds.map((v) => v.color))].filter((c) => model === initial && !own.includes(c));   // colours of the pickup this model does not have
-  const read = (t: Record<string, string>) => theirColorsOf(Object.fromEntries(Object.entries(t).map(([c, v]) => [called(c), v])), own.map(called));
-  const { map: theirMap, error: theirError } = read(theirs); const theirDirty = JSON.stringify(Object.entries(theirMap).sort()) !== JSON.stringify(Object.entries(read(typedOf(ms)).map).sort());
   const renamed = Object.fromEntries(own.filter((c) => called(c) !== c).map((c) => [c, called(c)])); const recolored = Object.keys(renamed).length > 0;
-  const taken = [...own.map(called), ...extraC]; const twice = own.map(called).find((c) => c && taken.indexOf(c) !== taken.lastIndexOf(c)); const nameError = own.some((c) => !called(c)) ? 'اكتب اسم اللون.' : twice ? `«${twice}» اسم للونين في نفس الموديل` : '';
-  const nameIt = (v: string, c: string) => setTheirs((t) => { const x = Object.fromEntries(Object.entries(t).map(([k, s]) => [k, s.split(/[,،]/).map((y) => y.trim()).filter((y) => y && y !== v).join('، ')])); if (c) x[c] = [x[c], v].filter(Boolean).join('، '); return x; });
-  const colors = own.concat([...new Set(extraC)].filter((c) => !own.includes(c) && !Object.hasOwn(theirMap, c))); const sizes = [...new Set(d.snap.sizes.filter((z) => ms.some((s) => s.size === z)).concat(extraS))].sort((a, b) => d.snap.sizes.indexOf(a) - d.snap.sizes.indexOf(b));
+  const twice = own.map(called).find((c, i, l) => l.indexOf(c) !== i); const nameError = own.some((c) => !called(c)) ? 'اكتب اسم اللون.' : twice ? `«${twice}» اسم للونين في نفس الموديل` : '';
+  const nameIt = (v: string, c: string) => setNames((t) => ({ ...Object.fromEntries(Object.entries(t).filter(([, n]) => n.trim() !== v)), ...(c ? { [c]: v } : {}) }));   // one of ours takes the pickup's name
+  const colors = own.concat([...new Set(extraC)].filter((c) => !own.includes(c) && !own.some((o) => called(o) === c))); const sizes = [...new Set(d.snap.sizes.filter((z) => ms.some((s) => s.size === z)).concat(extraS))].sort((a, b) => d.snap.sizes.indexOf(a) - d.snap.sizes.indexOf(b));
   const by = new Map(ms.map((s) => [`${s.color}|${s.size}`, s])); const busy = (id: string) => totalOwned(d.snap.balances, id) !== 0 || (d.openAll[id] ?? 0) !== 0;
   const add: { color: string; size: string }[] = []; const remove: string[] = []; let locked = 0;
   for (const c of colors) for (const z of sizes) { const s = by.get(`${c}|${z}`); const on = !!want[`${c}|${z}`]; if (s) { if (busy(s.id)) locked++; else if (!on) remove.push(s.id); } else if (on) add.push({ color: c, size: z }); }
   const nameChanged = name.trim() !== (m?.name ?? ''); const to = code.trim(); const recoded = to !== model; const first = ms[0]?.was;
   const codeError = recoded ? renameError(to, [...d.snap.skus, ...d.snap.archivedSkus].filter((s) => s.model !== model).flatMap((s) => [s.model, s.was ?? s.model]), first) : '';
-  const picked = Object.keys(hex).filter((c) => hex[c] !== swatchOf(c)); const dirty = add.length || remove.length || nameChanged || recoded || picked.length || theirDirty || recolored;
+  const picked = Object.keys(hex).filter((c) => hex[c] !== swatchOf(c)); const dirty = add.length || remove.length || nameChanged || recoded || picked.length || recolored;
   const known = useMemo(() => [...new Set(d.snap.colors.map((c) => c.ar).concat(d.snap.skus.map((s) => s.color)))], [d]);
   const blockers = ms.filter((s) => busy(s.id)); const bTot = blockers.reduce((a, s) => a + totalOwned(d.snap.balances, s.id), 0); const bDem = blockers.reduce((a, s) => a + (d.openAll[s.id] ?? 0), 0);
   if (!m) return null;
   const close = () => { if (!saving) onClose(); };
   const save = async () => {
     setTried(true); setSaveError('');
-    if (!name.trim() || codeError || theirError || nameError || !dirty || saving) return;
+    if (!name.trim() || codeError || nameError || !dirty || saving) return;
     setSaving(true);
     try {
       const r = await act(async () => {
-        try { return await repo.catalogEditModel({ code: model, newCode: to, name: name.trim(), add, remove, hex, ...(recolored ? { renameColors: renamed } : {}), ...(theirDirty ? { theirColors: theirMap } : {}) }); }
+        try { return await repo.catalogEditModel({ code: model, newCode: to, name: name.trim(), add, remove, hex, ...(recolored ? { renameColors: renamed } : {}) }); }
         catch (e) { setSaveError(friendlyError(e)); throw e; }
       }, (x) => (x.model === model ? `تم حفظ تعديلات الموديل ${model} بنجاح` : `الموديل ${model} بقى اسمه ${x.model} في كل الصفحات`));
       if (r) onClose();
@@ -129,8 +124,8 @@ export function EditCatalogSheet({ d, initial, onClose, addVariant, addVariants 
       <Field label="كود الموديل"><input aria-label="كود الموديل" aria-invalid={!!codeError} aria-describedby={codeError ? 'edit-code-error' : undefined} dir="ltr" className="font-mono" autoComplete="off" disabled={saving} value={code} onChange={(e) => setCode(e.target.value)} />{codeError && <small id="edit-code-error" role="alert" className="text-crit">{codeError}</small>}</Field>
       {recoded && !codeError && <Alert>«<bdi>{model}</bdi>» هيبقى «<bdi>{to}</bdi>» في كل الصفحات: المخزون والأوردرات والسجل والتقارير، القديم والجديد. الأرصدة والحركات مش بتتأثر، والبيك أب اللي مكتوب فيه «<bdi>{first ?? model}</bdi>» أو «<bdi>{to}</bdi>» هيتربط بيه.{lineOf(to) !== lineOf(model) && <b className="mt-1 block">خد بالك: القسم بيتعرف من أول الكود، فالموديل هينتقل من «{lineOf(model)}» لـ «{lineOf(to)}» في الفلاتر والتقارير.</b>}</Alert>}
       <Field label="النوع / الاسم"><input aria-label="النوع / الاسم" aria-invalid={tried && !name.trim()} value={name} onChange={(e) => setName(e.target.value)} />{tried && !name.trim() && <small role="alert" className="text-crit">أدخل اسم الموديل قبل الحفظ.</small>}</Field>
-      {asked.length > 0 && <Alert tone="warn"><b>البيك أب فيه لون مش موجود في الموديل.</b> لو هو لون عندك بس فيندور مسمّيه اسم تاني، اختاره، والرصيد يفضل زي ما هو:
-        <div className="mt-2 grid gap-2">{asked.map((v) => <label key={v} className="flex flex-wrap items-center gap-2"><b>{v}</b><select aria-label={`«${v}» هو أنهي لون عندك`} className="min-w-0 flex-1" disabled={saving} value={own.find((c) => called(c) === theirMap[v]) ?? ''} onChange={(e) => nameIt(v, e.target.value)}><option value="">لون جديد</option>{own.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>)}</div></Alert>}
+      {asked.length > 0 && <Alert tone="warn"><b>البيك أب فيه لون مش موجود في الموديل.</b> لو هو لون عندك بس فيندور مسمّيه اسم تاني، اختاره وهياخد اسم فيندور، والرصيد يفضل زي ما هو:
+        <div className="mt-2 grid gap-2">{asked.map((v) => <label key={v} className="flex flex-wrap items-center gap-2"><b>{v}</b><select aria-label={`«${v}» هو أنهي لون عندك`} className="min-w-0 flex-1" disabled={saving} value={own.find((c) => names[c]?.trim() === v) ?? ''} onChange={(e) => nameIt(v, e.target.value)}><option value="">لون جديد</option>{own.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>)}</div></Alert>}
       <div className="min-w-0"><div className="mb-1.5 text-xs font-medium text-muted">الأصناف (لون × مقاس). اضغط الخانة للإضافة أو الإزالة.</div>
         <div className="overflow-x-auto rounded-xl border border-line p-2"><table className="border-separate border-spacing-1 w-auto"><thead><tr><th />{sizes.map((z) => <th key={z} className="px-1 text-center text-xs text-muted">{z}</th>)}</tr></thead>
           <tbody>{colors.map((c) => (
@@ -146,12 +141,12 @@ export function EditCatalogSheet({ d, initial, onClose, addVariant, addVariants 
         <div className="flex min-w-0 gap-2"><input className="min-w-0 flex-1" dir="ltr" list="cats" value={ns} onChange={(e) => setNs(e.target.value)} placeholder="مقاس جديد" /><datalist id="cats">{d.snap.sizes.filter((z) => !sizes.includes(z)).map((z) => <option key={z} value={z} />)}</datalist>
           <Button size="sm" onClick={() => { const v = ns.trim().toUpperCase(); if (!v || sizes.includes(v)) return; setExtraS((a) => [...a, v]); setWant((w) => { const x = { ...w }; for (const c of colors) x[`${c}|${v}`] = true; return x; }); setNs(''); }}>+ مقاس</Button></div>
       </div>
-      <details key={model} open={ms.some((s) => s.vc?.length) || undefined} className="rounded-xl border border-line p-3"><summary className="cursor-pointer text-sm font-medium">أسماء الألوان</summary>
-        <p className="mt-1 text-xs text-muted">غيّر اسم اللون من الخانة الأولى: الرصيد والحركات زي ما هم. وفي التانية اكتب أي اسم تاني بيتكتب بيه في الشيتات (أكتر من اسم؟ افصل بينهم بفاصلة).</p>
-        <div className="mt-2 grid gap-2">{own.map((c) => <div key={c} className="grid grid-cols-[auto_1fr_1fr] items-center gap-2 text-sm"><ColorDot c={called(c) || c} hex={hex[c]} /><input aria-label={`اسم اللون ${c}`} disabled={saving} value={names[c] ?? c} onChange={(e) => setNames((t) => ({ ...t, [c]: e.target.value }))} /><input aria-label={`أسماء تانية للون ${c}`} disabled={saving} value={theirs[c] ?? ''} onChange={(e) => setTheirs((t) => ({ ...t, [c]: e.target.value }))} placeholder="أسماء تانية" /></div>)}</div>
-        {(nameError || theirError) && <small role="alert" className="text-crit">{nameError || theirError}</small>}</details>
+      <details key={model} className="rounded-xl border border-line p-3"><summary className="cursor-pointer text-sm font-medium">أسماء الألوان</summary>
+        <p className="mt-1 text-xs text-muted">غيّر اسم اللون من هنا، زي ما فيندور كاتبه. الرصيد والحركات زي ما هم.</p>
+        <div className="mt-2 grid gap-2">{own.map((c) => <div key={c} className="grid grid-cols-[auto_1fr] items-center gap-2 text-sm"><ColorDot c={called(c) || c} hex={hex[c]} /><input aria-label={`اسم اللون ${c}`} disabled={saving} value={names[c] ?? c} onChange={(e) => setNames((t) => ({ ...t, [c]: e.target.value }))} /></div>)}</div>
+        {nameError && <small role="alert" className="text-crit">{nameError}</small>}</details>
       <div className="flex flex-wrap gap-4 text-xs text-muted"><span><i className="me-1.5 inline-block size-2.5 rounded-full bg-ready" />موجود</span><span><i className="me-1.5 inline-block size-2.5 rounded-full bg-factory" />جديد</span><span><i className="me-1.5 inline-block size-2.5 rounded-full bg-scrap" />سيُزال</span><span>محجوز = عليه رصيد أو طلب</span></div>
-      <Alert>{dirty ? <>التعديلات: {add.length ? <b>+{add.length} صنف جديد </b> : null}{remove.length ? <b>−{remove.length} صنف سيُزال </b> : null}{[recoded && 'تغيير الكود', nameChanged && 'تغيير الاسم', picked.length > 0 && 'تغيير لون الدايرة', (theirDirty || recolored) && 'أسماء الألوان'].filter(Boolean).join(' · ')}</> : 'لا توجد تعديلات بعد.'}</Alert>
+      <Alert>{dirty ? <>التعديلات: {add.length ? <b>+{add.length} صنف جديد </b> : null}{remove.length ? <b>−{remove.length} صنف سيُزال </b> : null}{[recoded && 'تغيير الكود', nameChanged && 'تغيير الاسم', picked.length > 0 && 'تغيير لون الدايرة', recolored && 'أسماء الألوان'].filter(Boolean).join(' · ')}</> : 'لا توجد تعديلات بعد.'}</Alert>
       <div><Button variant="danger" disabled={saving} onClick={() => setConfirmRm(true)}>أرشفة الموديل</Button></div>
       {confirmRm && (blockers.length
         ? <Alert tone="warn"><b>مينفعش يتأرشف دلوقتي.</b> عليه {bTot ? <>رصيد <b>{fmt(bTot)}</b> قطعة</> : null}{bTot && bDem ? ' و' : ''}{bDem ? <>طلب مفتوح <b>{fmt(bDem)}</b></> : null}. صفّر الرصيد (بجرد أو شطب أو تسليم للمصنع) وأنهِ الأوردرات المفتوحة أولًا.</Alert>
