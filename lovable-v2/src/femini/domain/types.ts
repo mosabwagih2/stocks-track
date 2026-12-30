@@ -2,7 +2,7 @@ export type Loc = 'READY' | 'DIRTY' | 'FACTORY' | 'SCRAP' | 'LOST';
 export type ExtLoc = 'EXT_OPEN' | 'EXT_FACTORY' | 'EXT_CH' | 'EXT_SHOP' | 'EXT_ADJ' | 'EXT_OFF' | 'EXT_HOLD' | 'EXT_COMP';
 export type AnyLoc = Loc | ExtLoc;
 
-export interface Model { code: string; name: string; /** data URL (demo) or storage path (Supabase) of the square product photo */ image?: string | null }
+export interface Model { code: string; name: string; /** data URL (demo) or storage path (Supabase) of the square product photo */ image?: string | null; /** colour → its own photo, for the colours that have one (domain/colourPhoto.ts) */ photos?: Record<string, string> }
 /** `was`: the model's first code, when it was renamed. The item's own code (`id`) keeps it for good: moves and orders are written by it. */
 export interface Sku { id: string; model: string; color: string; size: string; minAlert: number; was?: string }
 

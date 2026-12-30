@@ -64,7 +64,7 @@ final class Restore
             // it. Files uploaded after the backup (while testing) go. Without a backup time, nothing is kept beyond the backup.
             $cut = isset($b->at) && is_numeric($b->at) ? gmdate('Y-m-d H:i:s', intdiv((int)$b->at, 1000)) : null;
             $older = $cut === null ? [] : Database::all('SELECT * FROM files WHERE uploaded_at <= ? ORDER BY id', [$cut]);
-            $named = Database::all("SELECT id, kind, owner_type, owner_id, sha256 FROM files WHERE kind IN ('ticket', 'ret_photo')");   // tickets and returns name these by number
+            $named = Database::all("SELECT id, kind, owner_type, owner_id, sha256 FROM files WHERE kind IN ('ticket', 'ret_photo', 'model_img')");   // tickets, returns and the catalog (a colour's photo) name these by number
             foreach (['moves', 'docs', 'pickups', 'orders', 'coll_rows', 'meta', 'files'] as $t) {
                 Database::run("DELETE FROM `$t`");   // DELETE, not TRUNCATE: TRUNCATE would end the transaction
             }

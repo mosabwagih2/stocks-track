@@ -237,7 +237,7 @@ export default function Stock() {
       {sku && <SkuSheet d={d} sku={sku} start={loc} onClose={() => setSku(null)} />}
       {catSheet === 'new' && <NewModelSheet d={d} onClose={() => setCatSheet(null)} onCreated={() => setView('all')} />}
       {editModel && <EditCatalogSheet key={editModel} d={d} initial={editModel} onClose={() => setEditModel(null)} />}
-      {imgModel && (() => { const model = d.modelMap.get(imgModel); return model ? <ModelImageSheet model={model} onClose={() => setImgModel(null)} /> : null; })()}
+      {imgModel && (() => { const model = d.modelMap.get(imgModel); return model ? <ModelImageSheet key={imgModel} model={model} colors={sortColors([...new Set(d.snap.skus.filter((s) => s.model === imgModel).map((s) => s.color))])} onClose={() => setImgModel(null)} /> : null; })()}
     </>
   );
 }

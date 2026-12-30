@@ -13,6 +13,7 @@ function fakeServer(): Plugin {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let srv: any = null;
   const answered = new Set<string>();
+  const uploaded = new Map<number, { type: string; data: Buffer }>();
   const inboxState = new Map<number, { status: string; result: string }>();
   return {
     name: 'femini-fake-server',
@@ -62,12 +63,19 @@ function fakeServer(): Plugin {
         // files from the backup (tools/backup-to-boot.mjs wrote them to .local/files); thumbnails are the file itself
         const fileGet = /^\/api\/files\/(\d+)/.exec(url);
         if (fileGet && req.method === 'GET') {
+          const up = uploaded.get(Number(fileGet[1])); if (up) { res.setHeader('Content-Type', up.type); return res.end(up.data); }
           const f = path.join(path.dirname(BOOT), 'files', fileGet[1]);
           if (!fs.existsSync(f)) return json(res, 404, { ok: false, message: 'not in the local test server' });
           const type = fs.existsSync(`${f}.type`) ? fs.readFileSync(`${f}.type`, 'utf8') : 'application/octet-stream';
           res.setHeader('Content-Type', type); return res.end(fs.readFileSync(f));
         }
-        if (url.startsWith('/api/files') && req.method === 'POST') { await read(req); return json(res, 201, { ok: true, file: { id: Date.now() % 100000, name: 'file', mime: 'image/jpeg', size: 1, hasThumb: false, uploadedAt: '2026-11-08 10:00:00' } }); }
+        if (url.startsWith('/api/files') && req.method === 'POST') {   // kept in memory until a restart, so an uploaded photo shows
+          const body = await new Promise<Buffer>((ok) => { const b: Buffer[] = []; req.on('data', (c) => b.push(c)); req.on('end', () => ok(Buffer.concat(b))); });
+          const mark = `--${/boundary=(.+)$/.exec(String(req.headers['content-type']))?.[1] ?? ''}`; const text = body.toString('latin1'); const id = 800_000 + uploaded.size;
+          const part = text.split(mark).find((x) => /name="file"/.test(x)) ?? ''; const at = part.indexOf('\r\n\r\n');
+          const type = /content-type:\s*(\S+)/i.exec(part)?.[1] ?? 'image/jpeg'; const data = Buffer.from(part.slice(at + 4, -2), 'latin1'); uploaded.set(id, { type, data });
+          return json(res, 201, { ok: true, file: { id, name: 'file', mime: type, size: data.length, hasThumb: false, uploadedAt: '2026-11-08 10:00:00' } });
+        }
         // Amazon / noon orders with their history: samples next to the boot file (.local/trial/market-orders.json, never committed)
         if (url.startsWith('/api/market/')) {
           const f = path.join(path.dirname(BOOT), 'market-orders.json');

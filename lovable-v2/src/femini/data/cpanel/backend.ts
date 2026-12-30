@@ -29,6 +29,8 @@ export interface Backend {
   refresh(): Promise<State | null>;
   /** a file attached by the action being saved: uploaded right after that action is accepted */
   queueFile(owner: FileOwner, kind: FileKind, file: File, path?: string): void;
+  /** a file sent on its own, before the save that names it by its number */
+  upload(file: Blob, name: string, kind: 'model_img', ownerType: 'model', ownerId: string): Promise<ServerFile>;
   /** every file the server holds (originals and photos), as known to this page */
   files(): ServerFile[];
   fileUrl(path: string): Promise<string | null>;
@@ -118,6 +120,7 @@ export function createServerBackend(boot: Boot, transport: Transport = httpTrans
       applyPull(m, p); if (restored()) { reloadPage(); return null; } return toLovable(m);
     },
     queueFile(owner, kind, file) { pending.push({ owner, kind, file }); },
+    upload: (file, name, kind, ownerType, ownerId) => transport.upload(file, name, kind, ownerType, ownerId),
     files: () => [...m.files],
     async fileUrl(path) {
       const direct = /^srvfile:(\d+)$/.exec(path); if (direct) return `/api/files/${direct[1]}`;

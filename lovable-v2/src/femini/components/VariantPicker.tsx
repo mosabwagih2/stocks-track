@@ -33,7 +33,7 @@ export function VariantPicker({ d, onAdd, from, pick, addLabel, emptyQty, narrow
           onKeyDown={(e) => { if (e.key === 'Enter' && sku && q) { onAdd(sku.id, q); if (emptyQty) setQ(''); } }} className={narrow ? 'w-full' : 'w-20'} /></Field>}
         <Button variant="primary" disabled={!sku || (!pick && !q)} onClick={() => { if (!sku || (!pick && !q)) return; onAdd(sku.id, pick ? 1 : (q as number)); if (emptyQty) setQ(''); }} className={narrow ? 'col-span-2' : undefined}><Plus className="size-4" /> {addLabel ?? 'إضافة'}</Button>
       </div>
-      {sku && <p className="flex items-center gap-2 text-xs text-muted"><Thumb model={d.modelMap.get(model)} size={52} />{from ? `المتاح في ${LOC_AR[from]}` : 'جاهز حاليًا'}: <b className="font-mono">{qty(d.snap.balances, sku.id, from ?? 'READY')}</b></p>}
+      {sku && <p className="flex items-center gap-2 text-xs text-muted"><Thumb model={d.modelMap.get(model)} color={c} size={52} />{from ? `المتاح في ${LOC_AR[from]}` : 'جاهز حاليًا'}: <b className="font-mono">{qty(d.snap.balances, sku.id, from ?? 'READY')}</b></p>}
     </div>
   );
 }
