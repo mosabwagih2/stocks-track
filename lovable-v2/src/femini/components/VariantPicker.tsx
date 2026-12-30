@@ -6,6 +6,7 @@ import type { Loc } from '@/femini/domain/types';
 import { qty } from '@/femini/domain/ledger';
 import { LOC_AR, sortColors } from '@/femini/domain/constants';
 import { Thumb } from './Thumb';
+import { photoUrls, usePreload, usePreloadAll } from './preloadPhotos';
 
 /** model -> color -> size selectors (three separate fields, never a typed code) */
 export function VariantPicker({ d, onAdd, from, pick, addLabel, emptyQty, narrow }: { d: Derived; onAdd: (sku: string, q: number) => void; from?: Loc; /** choose a variant only: no quantity */ pick?: boolean; addLabel?: string;
@@ -21,6 +22,7 @@ export function VariantPicker({ d, onAdd, from, pick, addLabel, emptyQty, narrow
   const c = colors.includes(color) ? color : colors[0] ?? ''; const here = only ? sizes.filter((x) => ms.some((s) => s.color === c && s.size === x)) : sizes;
   const z = here.includes(size) ? size : here[0] ?? '';
   const sku = ms.find((s) => s.color === c && s.size === z);
+  usePreloadAll(d); usePreload(photoUrls(d.modelMap.get(model)), []);   // this model's colours go ahead of the others: ready before one is chosen
   if (only && !models.length) return null;
   return (
     <div className="grid gap-2 rounded-xl border border-line bg-lav p-3">

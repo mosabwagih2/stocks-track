@@ -7,11 +7,10 @@ import { useAct } from '@/femini/hooks/data';
 import { useRef, useState } from 'react';
 import { Camera, Plus, Trash2 } from 'lucide-react';
 import { ColorDot } from './ColorDot';
+import { served } from './preloadPhotos';
 import type { Model } from '@/femini/domain/types';
 
 const direct = (v: string) => /^(data:|blob:|https?:)/.test(v);
-/** a file of the server by its number: its address is known at once, so changing the colour never shows an empty box in between */
-const served = (v: string) => { const n = /^srvfile:(\d+)$/.exec(v)?.[1]; return n ? `/api/files/${n}` : null; };
 /** data URLs show as they are; storage paths are turned into signed URLs once and cached. */
 function useImageUrl(value?: string | null): string | null {
   const now = !value ? null : direct(value) ? value : served(value);
@@ -29,7 +28,7 @@ export function Thumb({ model, color, size = 32, className }: { model?: Pick<Mod
   const url = useImageUrl(own ?? model?.image ?? Object.values(model?.photos ?? {})[0]);
   const st = { width: size, height: size, fontSize: Math.max(9, Math.round(size / 4)) };
   return url
-    ? <img src={url} alt={own ? `${model?.code ?? ''} ${color}` : model?.code ?? ''} style={st} className={cn('inline-block shrink-0 rounded-lg border border-line bg-surface object-contain align-middle', className)} />
+    ? <img src={url} alt={own ? `${model?.code ?? ''} ${color}` : model?.code ?? ''} style={st} decoding={own ? 'sync' : undefined} className={cn('inline-block shrink-0 rounded-lg border border-line bg-surface object-contain align-middle', className)} />
     : <span style={st} className={cn('inline-grid shrink-0 place-items-center rounded-lg border border-line bg-lav align-middle font-mono font-semibold text-accent', className)}>{model?.code ?? '—'}</span>;
 }
 
