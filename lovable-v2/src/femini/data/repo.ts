@@ -64,6 +64,8 @@ export interface Repo {
   photoUrl(path: string): Promise<string | null>;
   // ---- product images, catalog ----
   setModelImage(code: string, file: File | null): Promise<void>;
+  /** a photo for one colour of the model; null takes it away (the model's own photo shows again) */
+  setColorImage(code: string, color: string, file: File | null): Promise<void>;
   catalogNewModel(i: { code: string; name: string; colors: string[]; sizes: string[]; minAlert: number; /** keep the code exactly as written (from a pickup) */ exact?: boolean; /** dots picked by hand, by colour name */ hex?: Record<string, string> }): Promise<{ model: string; skus: number }>;
   /** `newCode`: the model's code from now on, shown everywhere; its items' own codes, and so every move and order, stay as they are */
   catalogEditModel(i: { code: string; newCode?: string; name: string; add: { color: string; size: string }[]; remove: string[]; hex?: Record<string, string>; /** colours of this model called by another name from now on: present name -> new. Items, moves and balances stay. */ renameColors?: Record<string, string>; }): Promise<{ added: number; removed: number; model: string }>;

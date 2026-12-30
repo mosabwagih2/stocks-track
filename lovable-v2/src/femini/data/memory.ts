@@ -14,6 +14,7 @@ import { marketDrafts, MK_NAME, recipeId, stockFrom, sumPieces, type Channel, ty
 import { addDays, cairoDay, cairoToday } from '@/femini/domain/dates';
 import { clearPhotos, getPhoto, putPhoto, shrinkImage } from './photos';
 import { blobToDataUrl, squareImage } from './image';
+import { colourKeys, photosByModel } from '@/femini/domain/colourPhoto';
 import { exportMedia, replaceMedia } from './photos';
 import { validateBackup } from './backup';
 import type { Backend } from './cpanel/backend';
@@ -25,7 +26,7 @@ import { shopFixDoc, shopNotes } from '@/femini/domain/shop';
 import { freeFold, isFreeSize, sizeCode, validSkuId } from '@/femini/domain/freeSize';
 import { applyFac, emptyFac, facOf, type FacState } from '@/femini/domain/factory';
 
-interface Catalog { skus: Sku[]; models: Model[]; archived: Record<string, true | { by: string; at: string }>; names: Record<string, string>; colors: { code: string; ar: string }[]; sizes: string[]; /** renamed models: first code -> present code. Everything stored goes by the first one; only `snapshot` and `allSkus` show the present one. */ ren?: Record<string, string>; hex?: Record<string, string> }
+interface Catalog { skus: Sku[]; models: Model[]; archived: Record<string, true | { by: string; at: string }>; names: Record<string, string>; colors: { code: string; ar: string }[]; sizes: string[]; /** renamed models: first code -> present code. Everything stored goes by the first one; only `snapshot` and `allSkus` show the present one. */ ren?: Record<string, string>; hex?: Record<string, string>; /** a colour's own photo: colourKey -> srvfile:<number> (a data URL in the browser edition) */ pics?: Record<string, string> }
 export interface State {
   v: 2; mid: number; sid: number; moves: Move[]; pickups: Pickup[]; orders: Order[]; supplies: Supply[]; log: SupplyEntry[]; docs: Doc[]; seq: Record<string, number>; costs?: Record<string,{cost:number;price:number}>;
   images: Record<string, string | null>; cat: Catalog; drafts?: OpDraft[]; shops?: string[]; files?: OriginalFile[]; archivedPickups?: { pickup: Pickup; orders: Order[]; by?: string; at?: string; fresh?: string }[]; archivedDrafts?: OpDraft[]; closes?: DayClose[]; autoClose?: boolean; lastBackup?: string; holds?: Hold[]; settles?: Settlement[]; recipes?: Recipe[]; mkposts?: MkPost[];
@@ -272,7 +273,8 @@ export function createMemoryRepo(backend?: Backend): Repo {
       const all = allSkus(); const skus = all.filter((k) => !S.cat.archived[k.id]); const archivedSkus = all.filter((k) => S.cat.archived[k.id]);
       const archivedSkuBy = Object.fromEntries(archivedSkus.map((k) => { const v = S.cat.archived[k.id]; return [k.id, typeof v === 'object' ? v.by : '']; }));
       const active = new Set(skus.map((k) => k.model));
-      const modelOf = (m: Model) => ({ code: shownOf(m.code), name: S.cat.names[m.code] ?? m.name, image: m.code in S.images ? S.images[m.code] : seedImg[m.code] ?? null });
+      const photos = photosByModel(all, S.cat.pics);
+      const modelOf = (m: Model): Model => { const p = photos.get(shownOf(m.code)); return { code: shownOf(m.code), name: S.cat.names[m.code] ?? m.name, image: m.code in S.images ? S.images[m.code] : seedImg[m.code] ?? null, ...(p ? { photos: p } : {}) }; };
       const models = baseModels.concat(S.cat.models).filter((m) => active.has(shownOf(m.code))).map(modelOf);
       // removed models keep their name and photo for the archive list
       const gone = new Set(archivedSkus.map((k) => k.model).filter((c) => !active.has(c)));
@@ -836,6 +838,13 @@ export function createMemoryRepo(backend?: Backend): Repo {
     // ---------- product images ----------
     async setModelImage(shown, file) {
       const code = firstOf(shown); S.images[code] = file ? await blobToDataUrl(await squareImage(file)) : null; save();
+    },
+    async setColorImage(model, color, file) {
+      const keys = colourKeys(allSkus(), model, color); if (!keys.length) return fail(`«${color}» مش لون في الموديل ده`);
+      let path: string | null = null;
+      if (file) { const img = await squareImage(file); path = backend ? `srvfile:${(await backend.upload(img, `${keys[0]}.jpg`, 'model_img', 'model', keys[0])).id}` : await blobToDataUrl(img); }
+      const pics = Object.fromEntries(Object.entries(S.cat.pics ?? {}).filter(([k]) => !keys.includes(k)));   // read after the upload: another one may have been saved meanwhile
+      S.cat.pics = path ? { ...pics, [keys[0]]: path } : pics; save();
     },
     // ---------- catalog ----------
     async catalogNewModel({ code, name, colors: c0, sizes: z0, minAlert, exact, hex }) {
